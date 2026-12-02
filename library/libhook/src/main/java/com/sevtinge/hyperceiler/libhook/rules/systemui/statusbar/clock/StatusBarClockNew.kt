@@ -18,10 +18,14 @@
 */
 package com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.clock
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.util.TypedValue
 import android.view.Choreographer
 import android.view.View
@@ -508,6 +512,12 @@ object StatusBarClockNew : BaseHook() {
         @Volatile
         private var active = false
 
+        @Volatile
+        private var appContext: Context? = null
+
+        @Volatile
+        private var screenReceiver: BroadcastReceiver? = null
+
         /**
          * Bind to the main thread's Choreographer and start the per-second tick after the
          * first clock is registered. Safe to call from any thread.
@@ -518,14 +528,28 @@ object StatusBarClockNew : BaseHook() {
                 val target = Choreographer.getInstance()
                 choreographer = target
                 active = true
-                if (!scheduled) {
+                if (!scheduled && isInteractive()) {
                     scheduled = true
                     target.postFrameCallback(this)
                 }
             }
         }
 
+        private fun pause() {
+            runOnMainThread {
+                scheduled = false
+                choreographer?.removeFrameCallback(this)
+            }
+        }
+
         fun dispose() {
+            val receiver = screenReceiver
+            val context = appContext
+            screenReceiver = null
+            appContext = null
+            if (receiver != null && context != null) {
+                runCatching { context.unregisterReceiver(receiver) }
+            }
             runOnMainThread {
                 active = false
                 scheduled = false
@@ -539,7 +563,7 @@ object StatusBarClockNew : BaseHook() {
             val target = choreographer ?: return
 
             scheduled = false
-            if (!active || clockMap.isEmpty()) return
+            if (!active || clockMap.isEmpty() || !isInteractive()) return
 
             for (entry in clockMap) {
                 val view = entry.key
@@ -556,7 +580,7 @@ object StatusBarClockNew : BaseHook() {
         }
 
         private fun scheduleNext(target: Choreographer) {
-            if (!active || scheduled || clockMap.isEmpty()) return
+            if (!active || scheduled || clockMap.isEmpty() || !isInteractive()) return
             scheduled = true
             target.postFrameCallbackDelayed(
                 this,
@@ -564,10 +588,43 @@ object StatusBarClockNew : BaseHook() {
             )
         }
 
+        private fun isInteractive(): Boolean {
+            val pm = appContext?.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            return pm?.isInteractive ?: true
+        }
+
+        @Synchronized
+        private fun ensureScreenTracking(context: Context) {
+            val appCtx = context.applicationContext ?: context
+            if (appContext == null) {
+                appContext = appCtx
+            }
+            if (screenReceiver != null) return
+
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(context: Context?, intent: Intent?) {
+                    when (intent?.action) {
+                        Intent.ACTION_SCREEN_ON -> start()
+                        Intent.ACTION_SCREEN_OFF -> pause()
+                    }
+                }
+            }
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_SCREEN_OFF)
+            }
+            runCatching {
+                appCtx.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+                screenReceiver = receiver
+                BaseHook.registerReceiverHotReloadCleanup(appCtx, receiver)
+            }
+        }
+
         fun registerClock(textView: TextView, updateTimeMethod: Method) {
             updateTimeMethod.isAccessible = true
             if (clockMap.putIfAbsent(textView, updateTimeMethod) != null) return
             addClockViewState(textView)
+            ensureScreenTracking(textView.context)
             start()
             val listener = object : View.OnAttachStateChangeListener {
                 override fun onViewAttachedToWindow(v: View) {}
