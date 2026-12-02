@@ -563,7 +563,7 @@ object StatusBarClockNew : BaseHook() {
             val target = choreographer ?: return
 
             scheduled = false
-            if (!active || clockMap.isEmpty() || !isInteractive()) return
+            if (!canTick()) return
 
             for (entry in clockMap) {
                 val view = entry.key
@@ -580,12 +580,17 @@ object StatusBarClockNew : BaseHook() {
         }
 
         private fun scheduleNext(target: Choreographer) {
-            if (!active || scheduled || clockMap.isEmpty() || !isInteractive()) return
+            if (scheduled || !canTick()) return
             scheduled = true
             target.postFrameCallbackDelayed(
                 this,
                 1000 - (System.currentTimeMillis() % 1000)
             )
+        }
+
+        private fun canTick(): Boolean {
+            if (!active || clockMap.isEmpty()) return false
+            return isInteractive()
         }
 
         private fun isInteractive(): Boolean {
@@ -602,7 +607,7 @@ object StatusBarClockNew : BaseHook() {
             if (screenReceiver != null) return
 
             val receiver = object : BroadcastReceiver() {
-                override fun onReceive(context: Context?, intent: Intent?) {
+                override fun onReceive(receiverContext: Context?, intent: Intent?) {
                     when (intent?.action) {
                         Intent.ACTION_SCREEN_ON -> start()
                         Intent.ACTION_SCREEN_OFF -> pause()
