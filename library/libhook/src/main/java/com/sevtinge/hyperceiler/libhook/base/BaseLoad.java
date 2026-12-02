@@ -73,7 +73,7 @@ public abstract class BaseLoad {
      * 初始化 Xposed 运行时入口。
      * 统一分发给 BaseLoad、日志、EzXposed 和内部 Hook API。
      */
-    public static void init(XposedInterface xposed, String processName) {
+    public static void init(XposedInterface xposed) {
         sXposed = xposed;
         XposedLog.init(xposed);
     }

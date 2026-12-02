@@ -1928,8 +1928,10 @@
     <string name="carlink">CarWith</string>
     <string name="carlink_experience_apps_category">Experience apps</string>
     <string name="carlink_experience_apps_enable">Unlock custom experience apps</string>
-    <string name="carlink_experience_apps_enable_desc">Add selected installed apps to the CarWith experience app page. Some apps may not support embedding and may show a black screen.</string>
-    <string name="carlink_experience_apps_select">Custom experience apps</string>
+    <string name="carlink_experience_apps_enable_desc">Assign installed apps to a real CarWith appMode. Mode 6 is recommended; some apps may not support embedding and may show a black screen.</string>
+    <string name="carlink_experience_apps_mode_6">Experience apps · appMode 6 (recommended)</string>
+    <string name="carlink_experience_apps_mode_4">Experience apps · appMode 4</string>
+    <string name="carlink_experience_apps_mode_7">Window cast apps · appMode 7</string>
     <string name="carlink_experience_apps_empty">No apps selected</string>
     <string name="carlink_experience_apps_count">%1$d apps selected</string>
 </resources>

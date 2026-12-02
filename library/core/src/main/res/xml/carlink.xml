@@ -32,6 +32,18 @@
             android:dependency="prefs_key_carlink_experience_apps_enable"
             android:key="prefs_key_carlink_experience_apps"
             android:summary="@string/carlink_experience_apps_empty"
-            android:title="@string/carlink_experience_apps_select" />
+            android:title="@string/carlink_experience_apps_mode_6" />
+
+        <Preference
+            android:dependency="prefs_key_carlink_experience_apps_enable"
+            android:key="prefs_key_carlink_experience_apps_mode_4"
+            android:summary="@string/carlink_experience_apps_empty"
+            android:title="@string/carlink_experience_apps_mode_4" />
+
+        <Preference
+            android:dependency="prefs_key_carlink_experience_apps_enable"
+            android:key="prefs_key_carlink_experience_apps_mode_7"
+            android:summary="@string/carlink_experience_apps_empty"
+            android:title="@string/carlink_experience_apps_mode_7" />
     </PreferenceCategory>
 </PreferenceScreen>

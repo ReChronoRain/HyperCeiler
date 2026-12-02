@@ -32,9 +32,13 @@ import com.sevtinge.hyperceiler.sub.SubPickerActivity;
 import java.util.Set;
 
 public class CarlinkFragment extends DashboardFragment {
-    private static final String PREF_SELECTED_APPS = "prefs_key_carlink_experience_apps";
+    private static final String PREF_MODE_4_APPS = "prefs_key_carlink_experience_apps_mode_4";
+    private static final String PREF_MODE_6_APPS = "prefs_key_carlink_experience_apps";
+    private static final String PREF_MODE_7_APPS = "prefs_key_carlink_experience_apps_mode_7";
 
-    private Preference mSelectedApps;
+    private Preference mMode4Apps;
+    private Preference mMode6Apps;
+    private Preference mMode7Apps;
 
     @Override
     public int getPreferenceScreenResId() {
@@ -43,19 +47,26 @@ public class CarlinkFragment extends DashboardFragment {
 
     @Override
     public void initPrefs() {
-        mSelectedApps = findPreference(PREF_SELECTED_APPS);
-        if (mSelectedApps == null) {
+        mMode4Apps = findPreference(PREF_MODE_4_APPS);
+        mMode6Apps = findPreference(PREF_MODE_6_APPS);
+        mMode7Apps = findPreference(PREF_MODE_7_APPS);
+        setupAppPicker(mMode4Apps);
+        setupAppPicker(mMode6Apps);
+        setupAppPicker(mMode7Apps);
+        updateSelectedAppsSummary();
+    }
+
+    private void setupAppPicker(Preference preference) {
+        if (preference == null) {
             return;
         }
-
-        mSelectedApps.setOnPreferenceClickListener(preference -> {
+        preference.setOnPreferenceClickListener(selectedPreference -> {
             Intent intent = new Intent(getActivity(), SubPickerActivity.class);
             intent.putExtra("mode", ALL_APPS_MODE);
-            intent.putExtra("key", preference.getKey());
+            intent.putExtra("key", selectedPreference.getKey());
             startActivity(intent);
             return true;
         });
-        updateSelectedAppsSummary();
     }
 
     @Override
@@ -65,12 +76,18 @@ public class CarlinkFragment extends DashboardFragment {
     }
 
     private void updateSelectedAppsSummary() {
-        if (mSelectedApps == null) {
+        updateSelectedAppsSummary(mMode4Apps, PREF_MODE_4_APPS);
+        updateSelectedAppsSummary(mMode6Apps, PREF_MODE_6_APPS);
+        updateSelectedAppsSummary(mMode7Apps, PREF_MODE_7_APPS);
+    }
+
+    private void updateSelectedAppsSummary(Preference preference, String prefKey) {
+        if (preference == null) {
             return;
         }
-        Set<String> selectedApps = PrefsBridge.getStringSet(PREF_SELECTED_APPS);
+        Set<String> selectedApps = PrefsBridge.getStringSet(prefKey);
         int count = selectedApps == null ? 0 : selectedApps.size();
-        mSelectedApps.setSummary(
+        preference.setSummary(
             count == 0
                 ? getString(R.string.carlink_experience_apps_empty)
                 : getString(R.string.carlink_experience_apps_count, count)

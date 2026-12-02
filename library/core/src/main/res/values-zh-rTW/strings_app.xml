@@ -1695,8 +1695,10 @@
     <string name="carlink">CarWith</string>
     <string name="carlink_experience_apps_category">體驗應用</string>
     <string name="carlink_experience_apps_enable">解鎖自訂體驗應用</string>
-    <string name="carlink_experience_apps_enable_desc">將已安裝的所選應用加入 CarWith 體驗應用頁面。部分應用可能不支援嵌入顯示，開啟後可能出現黑屏。</string>
-    <string name="carlink_experience_apps_select">自訂體驗應用</string>
+    <string name="carlink_experience_apps_enable_desc">為已安裝應用寫入真實的 CarWith appMode。建議使用模式 6；部分應用可能不支援嵌入顯示，開啟後可能出現黑屏。</string>
+    <string name="carlink_experience_apps_mode_6">體驗應用 · appMode 6（建議）</string>
+    <string name="carlink_experience_apps_mode_4">體驗應用 · appMode 4</string>
+    <string name="carlink_experience_apps_mode_7">視窗投放應用 · appMode 7</string>
     <string name="carlink_experience_apps_empty">尚未選擇應用</string>
     <string name="carlink_experience_apps_count">已選擇 %1$d 個應用</string>
 </resources>
