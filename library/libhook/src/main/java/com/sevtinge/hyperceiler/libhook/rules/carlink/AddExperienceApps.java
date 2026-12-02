@@ -18,17 +18,23 @@
  */
 package com.sevtinge.hyperceiler.libhook.rules.carlink;
 
+import android.app.Application;
+import android.content.pm.PackageManager;
+
 import com.sevtinge.hyperceiler.common.log.XposedLog;
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
 import com.sevtinge.hyperceiler.libhook.base.BaseHook;
 
 import org.luckypray.dexkit.query.FindClass;
+import org.luckypray.dexkit.query.FindMethod;
 import org.luckypray.dexkit.query.matchers.ClassMatcher;
+import org.luckypray.dexkit.query.matchers.MethodMatcher;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -42,6 +48,7 @@ public class AddExperienceApps extends BaseHook {
     private static final String PREF_MODE_7 = "prefs_key_carlink_experience_apps_mode_7";
 
     private Method mBuildAppLists;
+    private Method mBuildExperienceAppList;
     private Constructor<?> mAppWhiteItemConstructor;
     private Method mGetPackageName;
     private Method mSetAppMode;
@@ -49,6 +56,16 @@ public class AddExperienceApps extends BaseHook {
     @Override
     protected boolean useDexKit() {
         return true;
+    }
+
+    private static Application getApplication(Object viewModel) {
+        try {
+            Object application = viewModel.getClass().getMethod("getApplication").invoke(viewModel);
+            return application instanceof Application ? (Application) application : null;
+        } catch (ReflectiveOperationException e) {
+            XposedLog.w("AddExperienceApps", "Unable to resolve AppsViewModel application", e);
+            return null;
+        }
     }
 
     @Override
@@ -79,40 +96,20 @@ public class AddExperienceApps extends BaseHook {
         );
         mGetPackageName = findMethodExactIfExists(appWhiteItemClass, "getPackageName");
         mSetAppMode = findMethodExactIfExists(appWhiteItemClass, "setAppMode", int.class);
-        if (mBuildAppLists == null || mGetPackageName == null || mSetAppMode == null) {
+        mBuildExperienceAppList = requiredMember("ExperienceListBuilder", bridge ->
+            bridge.findMethod(FindMethod.create()
+                .matcher(MethodMatcher.create()
+                    .usingStrings("buildExperienceApps: totalExperiencePkgs=")
+                    .returnType(List.class)
+                    .paramCount(4)
+                )).singleOrNull()
+        );
+        if (mBuildAppLists == null
+            || mGetPackageName == null
+            || mSetAppMode == null) {
             throw new IllegalStateException("Required CarWith appMode methods were not found");
         }
         return true;
-    }
-
-    @Override
-    public void init() {
-        hookMethod(mBuildAppLists, new IMethodHook() {
-            @Override
-            public void before(HookParam param) {
-                Map<String, Integer> overrides = getAppModeOverrides();
-                Object[] args = param.getArgs();
-                if (overrides.isEmpty()
-                    || args == null
-                    || args.length == 0
-                    || !(args[0] instanceof List<?> appList)) {
-                    return;
-                }
-
-                List<Object> merged = new ArrayList<>(appList);
-                for (Map.Entry<String, Integer> entry : overrides.entrySet()) {
-                    String packageName = entry.getKey();
-                    int appMode = entry.getValue();
-                    Object existingItem = findByPackageName(merged, packageName);
-                    if (existingItem != null) {
-                        setAppMode(existingItem, appMode);
-                    } else {
-                        merged.add(createAppWhiteItem(packageName, appMode));
-                    }
-                }
-                args[0] = merged;
-            }
-        });
     }
 
     private Map<String, Integer> getAppModeOverrides() {
@@ -131,6 +128,78 @@ public class AddExperienceApps extends BaseHook {
         for (String packageName : packages) {
             overrides.put(packageName, appMode);
         }
+    }
+
+    @Override
+    public void init() {
+        hookMethod(mBuildAppLists, new IMethodHook() {
+            @Override
+            public void before(HookParam param) {
+                Map<String, Integer> overrides = getAppModeOverrides();
+                Object[] args = param.getArgs();
+                if (overrides.isEmpty()
+                    || args == null
+                    || args.length == 0
+                    || !(args[0] instanceof List<?> appList)) {
+                    return;
+                }
+
+                XposedLog.d(TAG, "Applying appMode overrides: " + overrides);
+                List<Object> merged = new ArrayList<>(appList);
+                for (Map.Entry<String, Integer> entry : overrides.entrySet()) {
+                    String packageName = entry.getKey();
+                    int appMode = entry.getValue();
+                    Object existingItem = findByPackageName(merged, packageName);
+                    if (existingItem != null) {
+                        setAppMode(existingItem, appMode);
+                    } else {
+                        merged.add(createAppWhiteItem(packageName, appMode));
+                    }
+                }
+                args[0] = merged;
+            }
+        });
+
+        hookMethod(mBuildExperienceAppList, new IMethodHook() {
+            @Override
+            public void after(HookParam param) {
+                Set<String> selectedApps = getNormalModeApps();
+                if (selectedApps.isEmpty() || !(param.getResult() instanceof List<?> resultList)) {
+                    return;
+                }
+
+                Application application = getApplication(param.getThisObject());
+                if (application == null) {
+                    return;
+                }
+                PackageManager packageManager = application.getPackageManager();
+                LinkedHashSet<String> merged = new LinkedHashSet<>();
+                for (Object packageName : resultList) {
+                    if (packageName instanceof String value) {
+                        merged.add(value);
+                    }
+                }
+                int originalSize = merged.size();
+                for (String packageName : selectedApps) {
+                    try {
+                        packageManager.getApplicationInfo(packageName, 0);
+                        merged.add(packageName);
+                    } catch (PackageManager.NameNotFoundException | SecurityException ignored) {
+                        XposedLog.w(TAG, "Selected app is unavailable: " + packageName);
+                    }
+                }
+                if (merged.size() != originalSize) {
+                    param.setResult(new ArrayList<>(merged));
+                }
+            }
+        });
+    }
+
+    private Set<String> getNormalModeApps() {
+        LinkedHashSet<String> packages = new LinkedHashSet<>();
+        addPackages(packages, PREF_MODE_4);
+        addPackages(packages, PREF_MODE_6);
+        return packages;
     }
 
     private Object findByPackageName(List<Object> appList, String packageName) {
@@ -171,6 +240,13 @@ public class AddExperienceApps extends BaseHook {
             );
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException("Unable to create CarWith AppWhiteItem", e);
+        }
+    }
+
+    private void addPackages(Set<String> packages, String prefKey) {
+        Set<String> selectedPackages = PrefsBridge.getStringSet(prefKey);
+        if (selectedPackages != null) {
+            packages.addAll(selectedPackages);
         }
     }
 
