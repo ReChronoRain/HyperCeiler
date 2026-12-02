@@ -1925,4 +1925,11 @@
     <string name="system_ui_status_bar_follow_summary">Experimental: restart SystemUI and the system process to apply. May affect system stability.</string>
     <string name="system_ui_status_bar_boot_fuse_reset_title">Reset status-bar boot fuse</string>
     <string name="system_ui_status_bar_boot_fuse_reset_summary">Explicitly clear a tripped boot fuse. Restart the target process after resetting.</string>
+    <string name="carlink">CarWith</string>
+    <string name="carlink_experience_apps_category">Experience apps</string>
+    <string name="carlink_experience_apps_enable">Unlock custom experience apps</string>
+    <string name="carlink_experience_apps_enable_desc">Add selected installed apps to the CarWith experience app page. Some apps may not support embedding and may show a black screen.</string>
+    <string name="carlink_experience_apps_select">Custom experience apps</string>
+    <string name="carlink_experience_apps_empty">No apps selected</string>
+    <string name="carlink_experience_apps_count">%1$d apps selected</string>
 </resources>

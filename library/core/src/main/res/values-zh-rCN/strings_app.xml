@@ -1885,4 +1885,11 @@
     <string name="system_ui_status_bar_follow_summary">实验性功能：需重启 SystemUI 和系统进程后生效，可能影响系统稳定性。</string>
     <string name="system_ui_status_bar_boot_fuse_reset_title">重置状态栏开机熔断</string>
     <string name="system_ui_status_bar_boot_fuse_reset_summary">显式清除已熔断的开机保护。重置后需重启目标进程。</string>
+    <string name="carlink">CarWith</string>
+    <string name="carlink_experience_apps_category">体验应用</string>
+    <string name="carlink_experience_apps_enable">解锁自定义体验应用</string>
+    <string name="carlink_experience_apps_enable_desc">将已安装的所选应用添加到 CarWith 体验应用页面。部分应用可能不支持嵌入显示，打开后可能出现黑屏。</string>
+    <string name="carlink_experience_apps_select">自定义体验应用</string>
+    <string name="carlink_experience_apps_empty">未选择应用</string>
+    <string name="carlink_experience_apps_count">已选择 %1$d 个应用</string>
 </resources>

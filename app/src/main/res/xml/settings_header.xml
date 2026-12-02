@@ -199,6 +199,13 @@
         app:inflatedXml="@xml/analytics"/>
 
     <header
+        android:id="@+id/carlink"
+        android:fragment="com.sevtinge.hyperceiler.hooker.CarlinkFragment"
+        android:icon="@drawable/ic_default"
+        android:summary="com.miui.carlink"
+        android:title="@string/carlink" />
+
+    <header
         android:fragment="com.sevtinge.hyperceiler.hooker.AodFragment"
         android:icon="@drawable/ic_default"
         android:id="@+id/aod"
