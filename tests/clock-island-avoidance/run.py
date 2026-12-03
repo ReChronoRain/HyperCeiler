@@ -2,7 +2,7 @@
 import argparse
 import os
 from pathlib import Path
-import subprocess
+import subprocess  # nosec B404
 import sys
 import tempfile
 
@@ -28,33 +28,29 @@ def main() -> None:
     )
     with tempfile.TemporaryDirectory(prefix='hc-clock-island-') as output:
         jar = Path(output) / 'test.jar'
-        subprocess.run(
-            [
-                a.java,
-                '-cp',
-                str(a.kotlin_home / 'lib/kotlin-compiler.jar'),
-                'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler',
-                '-kotlin-home',
-                str(a.kotlin_home),
-                '-Werror',
-                '-jvm-target',
-                '17',
-                '-d',
-                str(jar),
-                str(production),
-                str(test / 'ClockIslandAvoidanceTest.kt'),
-            ],
-            check=True,
-        )
-        subprocess.run(
-            [
-                a.java,
-                '-cp',
-                os.pathsep.join([str(jar), str(a.kotlin_home / 'lib/kotlin-stdlib.jar')]),
-                'com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.clock.support.ClockIslandAvoidanceTestKt',
-            ],
-            check=True,
-        )
+        compile_cmd = [
+            a.java,
+            '-cp',
+            str(a.kotlin_home / 'lib/kotlin-compiler.jar'),
+            'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler',
+            '-kotlin-home',
+            str(a.kotlin_home),
+            '-Werror',
+            '-jvm-target',
+            '17',
+            '-d',
+            str(jar),
+            str(production),
+            str(test / 'ClockIslandAvoidanceTest.kt'),
+        ]
+        subprocess.run(compile_cmd, check=True)  # nosec B603
+        run_cmd = [
+            a.java,
+            '-cp',
+            os.pathsep.join([str(jar), str(a.kotlin_home / 'lib/kotlin-stdlib.jar')]),
+            'com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.clock.support.ClockIslandAvoidanceTestKt',
+        ]
+        subprocess.run(run_cmd, check=True)  # nosec B603
 
 
 if __name__ == '__main__':

@@ -27,8 +27,6 @@ import com.sevtinge.hyperceiler.dashboard.DashboardFragment;
 
 public class NewClockIndicatorLayoutSettings extends DashboardFragment {
 
-    private SwitchPreference mAvoidIsland;
-
     @Override
     public int getPreferenceScreenResId() {
         return R.xml.system_ui_status_bar_new_clock_indicator_1;
@@ -36,9 +34,9 @@ public class NewClockIndicatorLayoutSettings extends DashboardFragment {
 
     @Override
     public void initPrefs() {
-        mAvoidIsland = findPreference("prefs_key_system_ui_statusbar_clock_avoid_island");
-        if (mAvoidIsland != null && !isMoreHyperOSVersion(3f)) {
-            setPreVisible(mAvoidIsland, false);
+        SwitchPreference avoidIsland = findPreference("prefs_key_system_ui_statusbar_clock_avoid_island");
+        if (avoidIsland != null && !isMoreHyperOSVersion(3f)) {
+            setPreVisible(avoidIsland, false);
         }
     }
 }

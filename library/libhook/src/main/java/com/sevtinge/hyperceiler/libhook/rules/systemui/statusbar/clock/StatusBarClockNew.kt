@@ -33,6 +33,7 @@ import android.view.View
 import android.widget.TextView
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
+import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.clock.support.ClockFormatSession
 import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.clock.support.ClockIslandAvoidanceController
 import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.clock.support.ClockIslandAvoidancePolicy
 import com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreAndroidVersion
@@ -57,6 +58,11 @@ import java.util.concurrent.Executors
 
 object StatusBarClockNew : BaseHook() {
     private const val STATE_CLOCK_VIEWS = "StatusBarClockNew.clockViews"
+    private const val CLOCK_VIEW_NAME = "clock"
+    private const val BIG_TIME_VIEW_NAME = "big_time"
+    private const val PAD_CLOCK_VIEW_NAME = "pad_clock"
+    private const val DATE_TIME_VIEW_NAME = "date_time"
+    private const val UPDATE_TIME_METHOD_NAME = "updateTime"
 
     private val statusBarClass by lazy {
         loadClass("com.android.systemui.statusbar.views.MiuiClock")
@@ -263,7 +269,7 @@ object StatusBarClockNew : BaseHook() {
                     // horizontal_time 横屏通知中心时钟
                     // date_time 通知中心日期时钟
                     // pad_clock Pad 状态栏日期时钟
-                    if (miuiClockName == "pad_clock" && isHidePClock) {
+                    if (miuiClockName == PAD_CLOCK_VIEW_NAME && isHidePClock) {
                         miuiClock.apply {
                             setTextSize(
                                 TypedValue.COMPLEX_UNIT_DIP,
@@ -273,12 +279,11 @@ object StatusBarClockNew : BaseHook() {
                         }
                     }
 
-                    if (getClockStyle != 0 && miuiClockName == "clock") {
-                        miuiClock.isSingleLine = false
-                        miuiClock.maxLines = 2
-                    }
-
-                    if (miuiClockName == "clock") {
+                    if (miuiClockName == CLOCK_VIEW_NAME) {
+                        if (getClockStyle != 0) {
+                            miuiClock.isSingleLine = false
+                            miuiClock.maxLines = 2
+                        }
                         avoidanceController.registerClockIfNeeded(miuiClock)
                     }
 
@@ -291,7 +296,7 @@ object StatusBarClockNew : BaseHook() {
             }
 
         // 设置格式
-        statusBarClass.beforeHookMethod("updateTime") {
+        statusBarClass.beforeHookMethod(UPDATE_TIME_METHOD_NAME) {
             runCatching {
                 applyMiuiClockStyleAndFormat(it)
             }
@@ -299,7 +304,7 @@ object StatusBarClockNew : BaseHook() {
 
         if (!isMoreAndroidVersion(36)) {
             // 在 Android 16 的 OS2.0.230.12.WOCCNXM 版本中，未发现此类名
-            mNewClockClass.beforeHookMethod("updateTime") {
+            mNewClockClass.beforeHookMethod(UPDATE_TIME_METHOD_NAME) {
                 runCatching {
                     applyMiuiClockStyleAndFormat(it)
                 }
@@ -314,10 +319,10 @@ object StatusBarClockNew : BaseHook() {
         val context = textV.context
         val miuiClockName = textV.resources.getResourceEntryName(textV.id) ?: return
         val isHide =
-            (isHidePClock && miuiClockName == "pad_clock") || miuiClockName == "normal_control_center_date_view"
+            (isHidePClock && miuiClockName == PAD_CLOCK_VIEW_NAME) || miuiClockName == "normal_control_center_date_view"
         val isEmpty = setOf(
-            getFormatN.isEmpty() && miuiClockName == "date_time",
-            getFormatP.isEmpty() && miuiClockName == "pad_clock",
+            getFormatN.isEmpty() && miuiClockName == DATE_TIME_VIEW_NAME,
+            getFormatP.isEmpty() && miuiClockName == PAD_CLOCK_VIEW_NAME,
             miuiClockName == "horizontal_time"
         ).any { it }
 
@@ -330,31 +335,31 @@ object StatusBarClockNew : BaseHook() {
     }
 
     private fun setMiuiClockStyle(name: String, text: TextView) {
-        if (getClockStyle != 0 && name == "clock" && text.maxLines != 2) {
+        if (getClockStyle != 0 && name == CLOCK_VIEW_NAME && text.maxLines != 2) {
             text.isSingleLine = false
             text.maxLines = 2
         }
 
         val shouldUseBold = setOf(
-            sBold && name == "clock",
-            bBold && name == "big_time",
-            nBold && name in setOf("date_time", "horizontal_time"),
-            pBold && name == "pad_clock"
+            sBold && name == CLOCK_VIEW_NAME,
+            bBold && name == BIG_TIME_VIEW_NAME,
+            nBold && name in setOf(DATE_TIME_VIEW_NAME, "horizontal_time"),
+            pBold && name == PAD_CLOCK_VIEW_NAME
         ).any { it }
 
         val expectedTextSize = when {
-            clockSizeS != 12 && name == "clock" -> clockSizeS.toFloat()
+            clockSizeS != 12 && name == CLOCK_VIEW_NAME -> clockSizeS.toFloat()
             // TODO：通知中心大时钟无法调整字体大小，待排查
-            clockSizeB != 50 && name == "big_time" -> clockSizeB.toFloat()
+            clockSizeB != 50 && name == BIG_TIME_VIEW_NAME -> clockSizeB.toFloat()
             clockSizeN != 12 && name in setOf(
-                "date_time",
+                DATE_TIME_VIEW_NAME,
                 "horizontal_time"
             ) -> clockSizeN.toFloat()
-            clockSizeP != 12 && name == "pad_clock" -> clockSizeP.toFloat()
+            clockSizeP != 12 && name == PAD_CLOCK_VIEW_NAME -> clockSizeP.toFloat()
             else -> -1f
         }
 
-        val expectedAlign = if (getClockStyle != 0 && name == "clock") {
+        val expectedAlign = if (getClockStyle != 0 && name == CLOCK_VIEW_NAME) {
             when (clockAlign) {
                 1 -> View.TEXT_ALIGNMENT_CENTER
                 2 -> View.TEXT_ALIGNMENT_TEXT_END
@@ -363,27 +368,27 @@ object StatusBarClockNew : BaseHook() {
         } else null
 
         val expectedLineSpacingMult =
-            if (getClockStyle != 0 && name == "clock") clockTextSpacing * 0.05f else null
+            if (getClockStyle != 0 && name == CLOCK_VIEW_NAME) clockTextSpacing * 0.05f else null
 
         val left = when (name) {
-            "clock" -> dp2px(sClockLeftMargin.toFloat())
-            "big_time" -> dp2px(bClockLeftMargin.toFloat())
-            "pad_clock" -> dp2px(pClockLeftMargin.toFloat())
+            CLOCK_VIEW_NAME -> dp2px(sClockLeftMargin.toFloat())
+            BIG_TIME_VIEW_NAME -> dp2px(bClockLeftMargin.toFloat())
+            PAD_CLOCK_VIEW_NAME -> dp2px(pClockLeftMargin.toFloat())
             else -> dp2px(nClockLeftMargin.toFloat())
         }
         val right = when (name) {
-            "clock" -> dp2px(sClockRightMargin.toFloat())
-            "big_time" -> dp2px(bClockRightMargin.toFloat())
-            "pad_clock" -> dp2px(pClockRightMargin.toFloat())
+            CLOCK_VIEW_NAME -> dp2px(sClockRightMargin.toFloat())
+            BIG_TIME_VIEW_NAME -> dp2px(bClockRightMargin.toFloat())
+            PAD_CLOCK_VIEW_NAME -> dp2px(pClockRightMargin.toFloat())
             else -> dp2px(nClockRightMargin.toFloat())
         }
         val top = when (name) {
-            "clock" -> if (sClockVerticalOffset != 12) dp2px((sClockVerticalOffset - 12) * 0.5f) else 0
-            "big_time" -> if (bClockVerticalOffset != 12) dp2px((bClockVerticalOffset - 12) * 0.5f) else 0
-            "pad_clock" -> if (pClockVerticalOffset != 12) dp2px((pClockVerticalOffset - 12) * 0.5f) else 0
+            CLOCK_VIEW_NAME -> if (sClockVerticalOffset != 12) dp2px((sClockVerticalOffset - 12) * 0.5f) else 0
+            BIG_TIME_VIEW_NAME -> if (bClockVerticalOffset != 12) dp2px((bClockVerticalOffset - 12) * 0.5f) else 0
+            PAD_CLOCK_VIEW_NAME -> if (pClockVerticalOffset != 12) dp2px((pClockVerticalOffset - 12) * 0.5f) else 0
             else -> if (nClockVerticalOffset != 12) dp2px((nClockVerticalOffset - 12) * 0.5f) else 0
         }
-        val fixedWidthPx = if (name == "clock" && fixedWidth > 30) {
+        val fixedWidthPx = if (name == CLOCK_VIEW_NAME && fixedWidth > 30) {
             (text.resources.displayMetrics.density * fixedWidth).toInt()
         } else -1
 
@@ -417,9 +422,9 @@ object StatusBarClockNew : BaseHook() {
         val cachedData = resolveClockData(textV) ?: return
 
         val baseFormat = when (name) {
-            "clock" -> sClockName
-            "big_time" -> if (isSync) safeFormatB else safeFormatS
-            "pad_clock" -> safeFormatP
+            CLOCK_VIEW_NAME -> sClockName
+            BIG_TIME_VIEW_NAME -> if (isSync) safeFormatB else safeFormatS
+            PAD_CLOCK_VIEW_NAME -> safeFormatP
             else -> safeFormatN
         }
 
@@ -430,15 +435,11 @@ object StatusBarClockNew : BaseHook() {
         val setTimeMethod = cachedData.setTimeMethod
         val formatMethod = cachedData.formatMethod
 
-        if (name == "clock" && avoidanceController.submitClockFormat(
-                context = context,
-                textV = textV,
-                calendarObj = calendarObj,
-                setTimeMethod = setTimeMethod,
-                formatMethod = formatMethod,
-                formatExecutor = formatExecutor,
-                onError = { clockDataCache.remove(textV) }
-            )
+        val session = ClockFormatSession(context, textV, calendarObj, setTimeMethod, formatMethod)
+        if (name == CLOCK_VIEW_NAME &&
+            avoidanceController.submitClockFormat(session, formatExecutor) {
+                clockDataCache.remove(textV)
+            }
         ) {
             return
         }
@@ -449,9 +450,7 @@ object StatusBarClockNew : BaseHook() {
                 invokeCalendarSetTime(calendarObj, setTimeMethod, System.currentTimeMillis())
                 val final = invokeCalendarFormat(calendarObj, formatMethod, context, localFormatSb)
                 textV.post {
-                    if (!TextUtils.equals(textV.text, final)) {
-                        textV.text = final
-                    }
+                    if (!TextUtils.equals(textV.text, final)) textV.text = final
                 }
             } catch (_: Throwable) {
                 clockDataCache.remove(textV)
@@ -461,24 +460,30 @@ object StatusBarClockNew : BaseHook() {
 
     private fun resolveClockData(textV: TextView): CachedClockData? {
         clockDataCache[textV]?.let { return it }
-        return runCatching {
-            val controller = textV.getObjectField("mMiuiStatusBarClockController") ?: return@runCatching null
-            val calendar = controller.getObjectField("mCalendar") ?: return@runCatching null
-            val calClass = calendar.javaClass
-            CachedClockData(
-                controllerRef = WeakReference(controller),
-                calendarRef = WeakReference(calendar),
-                calendarClass = calClass,
-                setTimeMethod = findMethodInHierarchy(calClass, "setTimeInMillis", Long::class.java),
-                formatMethod = findMethodInHierarchy(
-                    calClass,
-                    "format",
-                    Context::class.java,
-                    StringBuilder::class.java,
-                    StringBuilder::class.java
-                )
-            ).also { clockDataCache[textV] = it }
-        }.getOrNull()
+        return try {
+            val controller = textV.getObjectField("mMiuiStatusBarClockController")
+            val calendar = controller?.getObjectField("mCalendar")
+            if (controller == null || calendar == null) {
+                null
+            } else {
+                val calClass = calendar.javaClass
+                CachedClockData(
+                    controllerRef = WeakReference(controller),
+                    calendarRef = WeakReference(calendar),
+                    calendarClass = calClass,
+                    setTimeMethod = findMethodInHierarchy(calClass, "setTimeInMillis", Long::class.java),
+                    formatMethod = findMethodInHierarchy(
+                        calClass,
+                        "format",
+                        Context::class.java,
+                        StringBuilder::class.java,
+                        StringBuilder::class.java
+                    )
+                ).also { clockDataCache[textV] = it }
+            }
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     internal fun triggerClockUpdateTime(clock: TextView) {
@@ -488,7 +493,9 @@ object StatusBarClockNew : BaseHook() {
 
     private fun findUpdateTimeMethod(cls: Class<*>): Method? {
         updateTimeMethodCache[cls]?.let { return it }
-        val resolved = runCatching { findMethodInHierarchy(cls, "updateTime") }.getOrNull() ?: return null
+        val resolved = runCatching {
+            findMethodInHierarchy(cls, UPDATE_TIME_METHOD_NAME)
+        }.getOrNull() ?: return null
         resolved.isAccessible = true
         updateTimeMethodCache.putIfAbsent(cls, resolved)
         return resolved
@@ -587,10 +594,10 @@ object StatusBarClockNew : BaseHook() {
     }
 
     private fun shouldTickClockName(miuiClockName: String): Boolean = when (miuiClockName) {
-        "clock" -> ClockIslandAvoidancePolicy.hasUnquotedSeconds(sClockName)
-        "big_time" -> ClockIslandAvoidancePolicy.hasUnquotedSeconds(if (isSync) safeFormatB else safeFormatS)
-        "date_time" -> ClockIslandAvoidancePolicy.hasUnquotedSeconds(safeFormatN)
-        "pad_clock" -> ClockIslandAvoidancePolicy.hasUnquotedSeconds(safeFormatP)
+        CLOCK_VIEW_NAME -> ClockIslandAvoidancePolicy.hasUnquotedSeconds(sClockName)
+        BIG_TIME_VIEW_NAME -> ClockIslandAvoidancePolicy.hasUnquotedSeconds(if (isSync) safeFormatB else safeFormatS)
+        DATE_TIME_VIEW_NAME -> ClockIslandAvoidancePolicy.hasUnquotedSeconds(safeFormatN)
+        PAD_CLOCK_VIEW_NAME -> ClockIslandAvoidancePolicy.hasUnquotedSeconds(safeFormatP)
         else -> false
     }
 
@@ -598,11 +605,7 @@ object StatusBarClockNew : BaseHook() {
         return str?.split("\n")?.firstOrNull() ?: ""
     }
 
-    /**
-     * Run [block] on the main thread. Falls back to an inline call when the Looper is
-     * already ours; otherwise posts (and falls back to the caller path if
-     * the main Looper is not ready yet, which can happen during very early boot).
-     */
+    // Run on main thread inline if already on it; fall back directly if Looper isn't initialized yet.
     internal fun runOnMainThread(block: () -> Unit) {
         val mainLooper = Looper.getMainLooper()
         if (mainLooper == null) {

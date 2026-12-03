@@ -21,6 +21,19 @@ package com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.clock.support
 import kotlin.math.max
 import kotlin.math.roundToInt
 
+internal data class ClockAnchorBounds(
+    val isRtl: Boolean,
+    val leftPx: Int,
+    val widthPx: Int,
+    val translationX: Float
+)
+
+internal data class IslandHorizontalBounds(
+    val leftPx: Int,
+    val rightPx: Int,
+    val paddingPx: Int
+)
+
 /**
  * Pure format tokenization, progressive fallback selection, and island collision geometry
  * for status bar clocks. Free of Android runtime dependencies for host-side JVM testing.
@@ -39,33 +52,126 @@ internal object ClockIslandAvoidancePolicy {
         ')', '）', ']', '】', '」', '》', '>'
     )
 
-    private fun isAsciiPatternLetter(c: Char): Boolean = c in 'A'..'Z' || c in 'a'..'z'
+    private val BOUNDARY_PUNCTUATION = charArrayOf(
+        '，', '、', '。', '：', '；', '\''
+    )
 
-    private fun isUnitFollowingBoundary(c: Char): Boolean =
-        c.isWhitespace() || isAsciiPatternLetter(c) || c == '\'' ||
-            c in QUOTED_LEADING_SEPS || c in CLOSING_ENCLOSURES ||
-            c == '，' || c == '、' || c == '。' || c == '：' || c == '；'
+    private class LineTokenizer(private val line: String) {
+        private val tokens = ArrayList<String>()
+        private val pendingSep = StringBuilder()
+        private var index = 0
 
-    private fun shouldAttachCjkUnitToPrevious(
-        line: String,
-        index: Int,
-        ch: Char,
-        pendingSep: CharSequence
-    ): Boolean {
-        if (ch !in CJK_UNIT_SUFFIXES || !pendingSep.all { it.isWhitespace() }) {
-            return false
+        fun tokenize(): List<String> {
+            val length = line.length
+            while (index < length) {
+                val ch = line[index]
+                val canAttach = tokens.isNotEmpty() && pendingSep.all { it.isWhitespace() }
+                when {
+                    ch == '\'' -> consumeQuotedLiteral()
+                    ch in 'A'..'Z' || ch in 'a'..'z' -> consumePatternRun(ch)
+                    canAttach && ch in CLOSING_ENCLOSURES -> {
+                        tokens[tokens.lastIndex] = tokens[tokens.lastIndex] + pendingSep + ch
+                        pendingSep.setLength(0)
+                        index++
+                    }
+                    canAttach && shouldAttachCjkUnit(ch) -> {
+                        tokens[tokens.lastIndex] = tokens[tokens.lastIndex] + pendingSep + ch
+                        pendingSep.setLength(0)
+                        index++
+                    }
+                    else -> {
+                        pendingSep.append(ch)
+                        index++
+                    }
+                }
+            }
+            flushTrailingLiteral()
+            return tokens
         }
-        val nextIdx = index + 1
-        if (nextIdx < line.length) {
+
+        private fun consumeQuotedLiteral() {
+            val start = index++
+            val unquoted = StringBuilder()
+            val length = line.length
+            while (index < length) {
+                val ch = line[index]
+                if (ch != '\'') {
+                    unquoted.append(ch)
+                    index++
+                    continue
+                }
+                if (index + 1 < length && line[index + 1] == '\'') {
+                    unquoted.append('\'')
+                    index += 2
+                } else {
+                    index++
+                    break
+                }
+            }
+            appendQuotedToken(line.substring(start, index), unquoted.toString())
+        }
+
+        private fun appendQuotedToken(rawQuoted: String, inner: String) {
+            if (inner.isEmpty()) {
+                pendingSep.append(rawQuoted)
+                return
+            }
+            val canAttach = tokens.isNotEmpty() && pendingSep.all { it.isWhitespace() }
+            when {
+                canAttach && isQuotedAttachment(inner) -> {
+                    tokens[tokens.lastIndex] = tokens[tokens.lastIndex] + pendingSep + rawQuoted
+                    pendingSep.setLength(0)
+                }
+                tokens.isEmpty() || inner.all { it in QUOTED_LEADING_SEPS } -> pendingSep.append(rawQuoted)
+                else -> {
+                    tokens.add(if (pendingSep.isNotEmpty()) pendingSep.toString() + rawQuoted else rawQuoted)
+                    pendingSep.setLength(0)
+                }
+            }
+        }
+
+        private fun isQuotedAttachment(inner: String): Boolean {
+            val hasClosing = inner.any { it in CLOSING_ENCLOSURES } &&
+                inner.all { it in CLOSING_ENCLOSURES || it.isWhitespace() }
+            if (hasClosing) return true
+            return inner.any { it in CJK_UNIT_SUFFIXES } &&
+                inner.all { it in CJK_UNIT_SUFFIXES || it.isWhitespace() }
+        }
+
+        private fun consumePatternRun(ch: Char) {
+            val start = index
+            val length = line.length
+            while (index < length && line[index] == ch) {
+                index++
+            }
+            val run = line.substring(start, index)
+            tokens.add(if (pendingSep.isNotEmpty()) pendingSep.toString() + run else run)
+            pendingSep.setLength(0)
+        }
+
+        private fun shouldAttachCjkUnit(ch: Char): Boolean {
+            if (ch !in CJK_UNIT_SUFFIXES) return false
+            val nextIdx = index + 1
+            if (nextIdx >= line.length) return true
             val nextChar = line[nextIdx]
-            if ((ch == '周' || ch == '週') && (nextChar == 'E' || nextChar == 'e')) {
-                return false
-            }
-            if (pendingSep.isNotEmpty() && !isUnitFollowingBoundary(nextChar)) {
-                return false
+            val isWeekPrefix = ch == '周' || ch == '週'
+            val isWeekdayPattern = nextChar == 'E' || nextChar == 'e'
+            if (isWeekPrefix && isWeekdayPattern) return false
+            return pendingSep.isEmpty() || isUnitFollowingBoundary(nextChar)
+        }
+
+        private fun isUnitFollowingBoundary(c: Char): Boolean {
+            if (c.isWhitespace() || c in 'A'..'Z' || c in 'a'..'z') return true
+            return c in QUOTED_LEADING_SEPS || c in CLOSING_ENCLOSURES || c in BOUNDARY_PUNCTUATION
+        }
+
+        private fun flushTrailingLiteral() {
+            if (pendingSep.isEmpty()) return
+            val tail = pendingSep.toString()
+            if (tokens.isEmpty() || tail.any { !it.isWhitespace() }) {
+                tokens.add(tail)
             }
         }
-        return true
     }
 
     /**
@@ -74,92 +180,8 @@ internal object ClockIslandAvoidancePolicy {
      * without slicing multi-character Chinese words or stripping leading labels down
      * to a digitless literal. Splits pattern runs on letter change (e.g. "yyyyMd").
      */
-    fun tokenizeLine(line: String): List<String> {
-        if (line.isEmpty()) return emptyList()
-        val tokens = ArrayList<String>()
-        val pendingSep = StringBuilder()
-        var i = 0
-        val n = line.length
-
-        while (i < n) {
-            val ch = line[i]
-            when {
-                ch == '\'' -> {
-                    val start = i++
-                    val unquoted = StringBuilder()
-                    while (i < n) {
-                        val c = line[i]
-                        if (c == '\'') {
-                            if (i + 1 < n && line[i + 1] == '\'') {
-                                unquoted.append('\'')
-                                i += 2
-                            } else {
-                                i++
-                                break
-                            }
-                        } else {
-                            unquoted.append(c)
-                            i++
-                        }
-                    }
-                    val rawQuoted = line.substring(start, i)
-                    val inner = unquoted.toString()
-                    val canAttach = tokens.isNotEmpty() && pendingSep.all { it.isWhitespace() } && inner.isNotEmpty()
-                    when {
-                        inner.isEmpty() -> pendingSep.append(rawQuoted)
-                        canAttach && (inner.any { it in CLOSING_ENCLOSURES } && inner.all { it in CLOSING_ENCLOSURES || it.isWhitespace() }) -> {
-                            tokens[tokens.lastIndex] = tokens[tokens.lastIndex] + pendingSep + rawQuoted
-                            pendingSep.setLength(0)
-                        }
-                        canAttach && (inner.any { it in CJK_UNIT_SUFFIXES } && inner.all { it in CJK_UNIT_SUFFIXES || it.isWhitespace() }) -> {
-                            tokens[tokens.lastIndex] = tokens[tokens.lastIndex] + pendingSep + rawQuoted
-                            pendingSep.setLength(0)
-                        }
-                        tokens.isEmpty() || inner.all { it in QUOTED_LEADING_SEPS } -> {
-                            pendingSep.append(rawQuoted)
-                        }
-                        else -> {
-                            tokens.add(if (pendingSep.isNotEmpty()) pendingSep.toString() + rawQuoted else rawQuoted)
-                            pendingSep.setLength(0)
-                        }
-                    }
-                }
-
-                isAsciiPatternLetter(ch) -> {
-                    val start = i
-                    while (i < n && line[i] == ch) i++
-                    val run = line.substring(start, i)
-                    tokens.add(if (pendingSep.isNotEmpty()) pendingSep.toString() + run else run)
-                    pendingSep.setLength(0)
-                }
-
-                tokens.isNotEmpty() && pendingSep.all { it.isWhitespace() } && ch in CLOSING_ENCLOSURES -> {
-                    tokens[tokens.lastIndex] = tokens[tokens.lastIndex] + pendingSep + ch
-                    pendingSep.setLength(0)
-                    i++
-                }
-
-                tokens.isNotEmpty() && shouldAttachCjkUnitToPrevious(line, i, ch, pendingSep) -> {
-                    tokens[tokens.lastIndex] = tokens[tokens.lastIndex] + pendingSep + ch
-                    pendingSep.setLength(0)
-                    i++
-                }
-
-                else -> {
-                    pendingSep.append(ch)
-                    i++
-                }
-            }
-        }
-
-        if (pendingSep.isNotEmpty()) {
-            val tail = pendingSep.toString()
-            if (tokens.isEmpty() || tail.any { !it.isWhitespace() }) {
-                tokens.add(tail)
-            }
-        }
-        return tokens
-    }
+    fun tokenizeLine(line: String): List<String> =
+        if (line.isEmpty()) emptyList() else LineTokenizer(line).tokenize()
 
     /**
      * Builds progressive single-line fallback candidates ordered from longest (original)
@@ -224,11 +246,10 @@ internal object ClockIslandAvoidancePolicy {
         clockBottomPx: Int,
         islandTopPx: Int,
         islandBottomPx: Int
-    ): Boolean =
-        clockBottomPx > clockTopPx &&
-            islandBottomPx > islandTopPx &&
-            islandTopPx < clockBottomPx &&
-            islandBottomPx > clockTopPx
+    ): Boolean {
+        if (clockBottomPx <= clockTopPx || islandBottomPx <= islandTopPx) return false
+        return islandTopPx < clockBottomPx && islandBottomPx > clockTopPx
+    }
 
     /**
      * Computes maximum allowed clock width (px) before the Super Island using Xiaomi's steady-state
@@ -237,24 +258,19 @@ internal object ClockIslandAvoidancePolicy {
      * island does not horizontally constrain the clock.
      */
     fun computeAvailableWidthPx(
-        isRtl: Boolean,
-        clockLeftPx: Int,
-        clockWidthPx: Int,
-        translationX: Float,
-        islandLeftPx: Int,
-        islandRightPx: Int,
-        paddingPx: Int
+        clock: ClockAnchorBounds,
+        island: IslandHorizontalBounds
     ): Int? {
-        if (clockWidthPx < 0 || islandRightPx <= islandLeftPx) return null
-        val tx = translationX.roundToInt()
-        return if (!isRtl) {
-            val steadyLeft = clockLeftPx - tx
-            if (islandRightPx <= steadyLeft) null
-            else max(0, (islandLeftPx - paddingPx) - steadyLeft)
+        if (clock.widthPx < 0 || island.rightPx <= island.leftPx) return null
+        val tx = clock.translationX.roundToInt()
+        return if (!clock.isRtl) {
+            val steadyLeft = clock.leftPx - tx
+            if (island.rightPx <= steadyLeft) null
+            else max(0, (island.leftPx - island.paddingPx) - steadyLeft)
         } else {
-            val steadyRight = (clockLeftPx + clockWidthPx) - tx
-            if (islandLeftPx >= steadyRight) null
-            else max(0, steadyRight - (islandRightPx + paddingPx))
+            val steadyRight = (clock.leftPx + clock.widthPx) - tx
+            if (island.leftPx >= steadyRight) null
+            else max(0, steadyRight - (island.rightPx + island.paddingPx))
         }
     }
 
