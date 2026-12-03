@@ -711,6 +711,8 @@
     <string name="system_ui_statusbar_clock_editor_b">通知中心大時鐘格式</string>
     <string name="system_ui_statusbar_clock_editor_n">通知中心迷你時鐘格式</string>
     <string name="system_ui_statusbar_clock_style_f">狀態欄時鐘排列</string>
+    <string name="system_ui_statusbar_clock_avoid_island">自動避讓超級島</string>
+    <string name="system_ui_statusbar_clock_avoid_island_desc">逐步回退內容，設置固定寬度後不生效</string>
     <string name="system_ui_status_bar_strong_toast_layout">佈局</string>
     <string name="system_ui_status_bar_strong_toast_text">訊息</string>
     <string name="system_ui_status_bar_strong_toast_test">偵錯</string>

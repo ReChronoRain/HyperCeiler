@@ -26,23 +26,28 @@ import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Choreographer
 import android.view.View
 import android.widget.TextView
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
+import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.clock.support.ClockIslandAvoidanceController
+import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.clock.support.ClockIslandAvoidancePolicy
 import com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreAndroidVersion
+import com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreHyperOSVersion
 import com.sevtinge.hyperceiler.libhook.utils.api.DisplayUtils.dp2px
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.LazyClass.mNewClockClass
-import io.github.lingqiqi5211.ezhooktool.xposed.dsl.beforeHookMethod
 import io.github.lingqiqi5211.ezhooktool.core.callMethod
-import io.github.lingqiqi5211.ezhooktool.xposed.dsl.getObjectField
-import io.github.lingqiqi5211.ezhooktool.core.loadClass
 import io.github.lingqiqi5211.ezhooktool.core.java.Constructors
+import io.github.lingqiqi5211.ezhooktool.core.loadClass
 import io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam
+import io.github.lingqiqi5211.ezhooktool.xposed.dsl.beforeHookMethod
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createAfterHook
+import io.github.lingqiqi5211.ezhooktool.xposed.dsl.getObjectField
 import java.lang.ref.WeakReference
+import java.lang.reflect.Field
 import java.lang.reflect.Method
 import java.util.Collections
 import java.util.WeakHashMap
@@ -52,11 +57,10 @@ import java.util.concurrent.Executors
 
 object StatusBarClockNew : BaseHook() {
     private const val STATE_CLOCK_VIEWS = "StatusBarClockNew.clockViews"
+
     private val statusBarClass by lazy {
         loadClass("com.android.systemui.statusbar.views.MiuiClock")
     }
-
-    private val ssRegex by lazy { Regex("(ss|s)") }
 
     private val secondsFrameCallback = SecondsFrameCallback()
 
@@ -213,6 +217,15 @@ object StatusBarClockNew : BaseHook() {
         }
     }
 
+    private val avoidIsland by lazy {
+        PrefsBridge.getBoolean("system_ui_statusbar_clock_avoid_island", false)
+    }
+
+    private val avoidanceController = ClockIslandAvoidanceController(
+        isConfigured = { isMoreHyperOSVersion(3f) && avoidIsland && fixedWidth <= 30 },
+        baseFormatProvider = { sClockName }
+    )
+
     override fun init() {
         registerHotReloadCleanup { secondsFrameCallback.dispose() }
         registerHotReloadCleanup {
@@ -221,12 +234,14 @@ object StatusBarClockNew : BaseHook() {
             }
         }
 
-        val restoredClocks = BaseHook.getHotReloadRuntimeState(STATE_CLOCK_VIEWS, List::class.java)
-            ?.let { views -> synchronized(views) { views.filterIsInstance<TextView>() } }
-            ?: emptyList()
+        val restoredClocks = getHotReloadClockViews(STATE_CLOCK_VIEWS)
         for (clock in restoredClocks) {
-            runCatching { findMethodInHierarchy(clock.javaClass, "updateTime") }
-                .getOrNull()
+            val name = resolveClockEntryName(clock) ?: continue
+            if (!shouldTickClockName(name)) {
+                updateHotReloadViewState(STATE_CLOCK_VIEWS, clock, add = false)
+                continue
+            }
+            findUpdateTimeMethod(clock.javaClass)
                 ?.let { secondsFrameCallback.registerClock(clock, it) }
         }
 
@@ -237,19 +252,10 @@ object StatusBarClockNew : BaseHook() {
             }.first().createAfterHook { param ->
                 runCatching {
                     val miuiClock = param.thisObject as TextView
-                    val miuiClockName = miuiClock.resources.getResourceEntryName(miuiClock.id)
+                    val miuiClockName = resolveClockEntryName(miuiClock)
                         ?: return@createAfterHook
 
-                    val isSec = setOf(
-                        ssRegex.containsMatchIn(getFormatS) && isSync && miuiClockName == "clock",
-                        ssRegex.containsMatchIn(getFormatS) && !isSync && miuiClockName in setOf(
-                            "clock",
-                            "big_time"
-                        ),
-                        ssRegex.containsMatchIn(getFormatB) && isSync && miuiClockName == "big_time",
-                        ssRegex.containsMatchIn(getFormatN) && miuiClockName == "date_time",
-                        ssRegex.containsMatchIn(getFormatP) && miuiClockName == "pad_clock"
-                    ).any { it }
+                    val isSec = shouldTickClockName(miuiClockName)
 
                     // miuiClockName 内部标签分类如下
                     // clock 竖屏状态栏时钟
@@ -267,18 +273,19 @@ object StatusBarClockNew : BaseHook() {
                         }
                     }
 
-                    if (getClockStyle != 0 && miuiClockName == "clock")
+                    if (getClockStyle != 0 && miuiClockName == "clock") {
                         miuiClock.isSingleLine = false
+                        miuiClock.maxLines = 2
+                    }
+
+                    if (miuiClockName == "clock") {
+                        avoidanceController.registerClockIfNeeded(miuiClock)
+                    }
 
                     if (isSec) {
-                        val updateTimeMethod =
-                            updateTimeMethodCache.computeIfAbsent(miuiClock.javaClass) { cls ->
-                                runCatching {
-                                    findMethodInHierarchy(cls, "updateTime")
-                                }.getOrNull()!!
-                            }
-
-                        secondsFrameCallback.registerClock(miuiClock, updateTimeMethod)
+                        findUpdateTimeMethod(miuiClock.javaClass)?.let { updateTimeMethod ->
+                            secondsFrameCallback.registerClock(miuiClock, updateTimeMethod)
+                        }
                     }
                 }
             }
@@ -298,6 +305,8 @@ object StatusBarClockNew : BaseHook() {
                 }
             }
         }
+
+        avoidanceController.init()
     }
 
     private fun applyMiuiClockStyleAndFormat(hook: HookParam) {
@@ -321,6 +330,11 @@ object StatusBarClockNew : BaseHook() {
     }
 
     private fun setMiuiClockStyle(name: String, text: TextView) {
+        if (getClockStyle != 0 && name == "clock" && text.maxLines != 2) {
+            text.isSingleLine = false
+            text.maxLines = 2
+        }
+
         val shouldUseBold = setOf(
             sBold && name == "clock",
             bBold && name == "big_time",
@@ -369,9 +383,9 @@ object StatusBarClockNew : BaseHook() {
             "pad_clock" -> if (pClockVerticalOffset != 12) dp2px((pClockVerticalOffset - 12) * 0.5f) else 0
             else -> if (nClockVerticalOffset != 12) dp2px((nClockVerticalOffset - 12) * 0.5f) else 0
         }
-        val expectedWidth = if (name == "clock" && fixedWidth > 30) {
+        val fixedWidthPx = if (name == "clock" && fixedWidth > 30) {
             (text.resources.displayMetrics.density * fixedWidth).toInt()
-        } else text.width
+        } else -1
 
         val old = styleSnapshotMap[text]
         val newSnapshot = StyleSnapshot(
@@ -382,7 +396,7 @@ object StatusBarClockNew : BaseHook() {
             paddingLeft = left,
             paddingTop = top,
             paddingRight = right,
-            width = expectedWidth
+            width = fixedWidthPx
         )
 
         if (old == newSnapshot) return
@@ -392,7 +406,7 @@ object StatusBarClockNew : BaseHook() {
         if (expectedAlign != null) text.textAlignment = expectedAlign
         if (expectedLineSpacingMult != null) text.setLineSpacing(0f, expectedLineSpacingMult)
         text.setPaddingRelative(left, top, right, 0)
-        if (expectedWidth != text.width && expectedWidth > 0) text.width = expectedWidth
+        if (fixedWidthPx > 0 && text.width != fixedWidthPx) text.width = fixedWidthPx
 
         styleSnapshotMap[text] = newSnapshot
     }
@@ -400,40 +414,13 @@ object StatusBarClockNew : BaseHook() {
     private fun setMiuiClockFormat(context: Context?, name: String, textV: TextView?) {
         if (context == null || textV == null) return
 
-        // 尝试从缓存获取 controller / calendar / method
-        val cached = clockDataCache[textV]
-        val cachedData = runCatching {
-            if (cached != null) return@runCatching cached
-            // 通过反射取 controller & calendar，仅在首次或缓存失效时执行
-            val controller =
-                textV.getObjectField("mMiuiStatusBarClockController") ?: return@runCatching null
-            val calendar = controller.getObjectField("mCalendar") ?: return@runCatching null
-            val calClass = calendar.javaClass
-            val setTime = findMethodInHierarchy(calClass, "setTimeInMillis", Long::class.java)
-            val format = findMethodInHierarchy(
-                calClass,
-                "format",
-                Context::class.java,
-                StringBuilder::class.java,
-                StringBuilder::class.java
-            )
-            val cd = CachedClockData(
-                WeakReference(controller),
-                WeakReference(calendar),
-                calClass,
-                setTime,
-                format
-            )
-            clockDataCache[textV] = cd
-            cd
-        }.getOrNull() ?: return
+        val cachedData = resolveClockData(textV) ?: return
 
-        val localFormatSb = StringBuilder(64)
-        when (name) {
-            "clock" -> localFormatSb.append(sClockName)
-            "big_time" -> if (isSync) localFormatSb.append(safeFormatB) else localFormatSb.append(safeFormatS)
-            "pad_clock" -> localFormatSb.append(safeFormatP)
-            else -> localFormatSb.append(safeFormatN)
+        val baseFormat = when (name) {
+            "clock" -> sClockName
+            "big_time" -> if (isSync) safeFormatB else safeFormatS
+            "pad_clock" -> safeFormatP
+            else -> safeFormatN
         }
 
         val calendarObj = cachedData.calendarRef.get() ?: run {
@@ -443,40 +430,113 @@ object StatusBarClockNew : BaseHook() {
         val setTimeMethod = cachedData.setTimeMethod
         val formatMethod = cachedData.formatMethod
 
+        if (name == "clock" && avoidanceController.submitClockFormat(
+                context = context,
+                textV = textV,
+                calendarObj = calendarObj,
+                setTimeMethod = setTimeMethod,
+                formatMethod = formatMethod,
+                formatExecutor = formatExecutor,
+                onError = { clockDataCache.remove(textV) }
+            )
+        ) {
+            return
+        }
+
+        val localFormatSb = StringBuilder(baseFormat)
         formatExecutor.submit {
             try {
-                if (setTimeMethod != null) {
-                    setTimeMethod.isAccessible = true
-                    setTimeMethod.invoke(calendarObj, System.currentTimeMillis())
-                } else {
-                    calendarObj.callMethod("setTimeInMillis", System.currentTimeMillis())
-                }
-
-                if (formatMethod != null) {
-                    val tb = StringBuilder(128)
-                    formatMethod.isAccessible = true
-                    formatMethod.invoke(calendarObj, context, tb, localFormatSb)
-                    val final = tb.toString()
-                    textV.post { textV.text = final }
-                } else {
-                    val tb = StringBuilder(128)
-                    calendarObj.callMethod("format", context, tb, localFormatSb)
-                    val final = tb.toString()
-                    textV.post { textV.text = final }
+                invokeCalendarSetTime(calendarObj, setTimeMethod, System.currentTimeMillis())
+                val final = invokeCalendarFormat(calendarObj, formatMethod, context, localFormatSb)
+                textV.post {
+                    if (!TextUtils.equals(textV.text, final)) {
+                        textV.text = final
+                    }
                 }
             } catch (_: Throwable) {
-                // 若失败，移除缓存以后续重试
                 clockDataCache.remove(textV)
             }
         }
     }
 
-
-    private fun safeSplitFirst(str: String?): String {
-        return str?.split("\n")?.firstOrNull() ?: ""
+    private fun resolveClockData(textV: TextView): CachedClockData? {
+        clockDataCache[textV]?.let { return it }
+        return runCatching {
+            val controller = textV.getObjectField("mMiuiStatusBarClockController") ?: return@runCatching null
+            val calendar = controller.getObjectField("mCalendar") ?: return@runCatching null
+            val calClass = calendar.javaClass
+            CachedClockData(
+                controllerRef = WeakReference(controller),
+                calendarRef = WeakReference(calendar),
+                calendarClass = calClass,
+                setTimeMethod = findMethodInHierarchy(calClass, "setTimeInMillis", Long::class.java),
+                formatMethod = findMethodInHierarchy(
+                    calClass,
+                    "format",
+                    Context::class.java,
+                    StringBuilder::class.java,
+                    StringBuilder::class.java
+                )
+            ).also { clockDataCache[textV] = it }
+        }.getOrNull()
     }
 
-    private fun findMethodInHierarchy(
+    internal fun triggerClockUpdateTime(clock: TextView) {
+        val method = findUpdateTimeMethod(clock.javaClass) ?: return
+        runCatching { method.invoke(clock) }
+    }
+
+    private fun findUpdateTimeMethod(cls: Class<*>): Method? {
+        updateTimeMethodCache[cls]?.let { return it }
+        val resolved = runCatching { findMethodInHierarchy(cls, "updateTime") }.getOrNull() ?: return null
+        resolved.isAccessible = true
+        updateTimeMethodCache.putIfAbsent(cls, resolved)
+        return resolved
+    }
+
+    internal fun invokeCalendarSetTime(
+        calendarObj: Any,
+        setTimeMethod: Method?,
+        timeMillis: Long
+    ) {
+        if (setTimeMethod != null) {
+            setTimeMethod.isAccessible = true
+            setTimeMethod.invoke(calendarObj, timeMillis)
+        } else {
+            calendarObj.callMethod("setTimeInMillis", timeMillis)
+        }
+    }
+
+    internal fun invokeCalendarFormat(
+        calendarObj: Any,
+        formatMethod: Method?,
+        context: Context,
+        formatSb: StringBuilder
+    ): String {
+        val tb = StringBuilder(128)
+        if (formatMethod != null) {
+            formatMethod.isAccessible = true
+            formatMethod.invoke(calendarObj, context, tb, formatSb)
+        } else {
+            calendarObj.callMethod("format", context, tb, formatSb)
+        }
+        return tb.toString()
+    }
+
+    internal fun findFieldInHierarchy(cls: Class<*>, name: String): Field? {
+        var c: Class<*>? = cls
+        while (c != null) {
+            try {
+                return c.getDeclaredField(name)
+            } catch (_: NoSuchFieldException) {
+                // continue to superclass
+            }
+            c = c.superclass
+        }
+        return null
+    }
+
+    internal fun findMethodInHierarchy(
         cls: Class<*>,
         name: String,
         vararg params: Class<*>
@@ -484,14 +544,78 @@ object StatusBarClockNew : BaseHook() {
         var c: Class<*>? = cls
         while (c != null) {
             try {
-                val m = c.getDeclaredMethod(name, *params)
-                return m
+                return c.getDeclaredMethod(name, *params)
             } catch (_: NoSuchMethodException) {
                 // continue to superclass
             }
             c = c.superclass
         }
         return null
+    }
+
+    internal fun updateHotReloadViewState(key: String, view: TextView, add: Boolean) {
+        val views = getHotReloadClockList(key)
+        synchronized(views) {
+            if (add) {
+                if (!views.contains(view)) views.add(view)
+            } else {
+                views.remove(view)
+                BaseHook.putHotReloadRuntimeState(key, if (views.isEmpty()) null else views)
+            }
+        }
+    }
+
+    internal fun getHotReloadClockViews(key: String): List<TextView> {
+        val existing = BaseHook.getHotReloadRuntimeState(key, List::class.java) ?: return emptyList()
+        return synchronized(existing) { existing.filterIsInstance<TextView>() }
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun getHotReloadClockList(key: String): MutableList<TextView> {
+        val existing = BaseHook.getHotReloadRuntimeState(key, List::class.java)
+        if (existing is MutableList<*>) {
+            return existing as MutableList<TextView>
+        }
+        return Collections.synchronizedList(ArrayList<TextView>()).also {
+            BaseHook.putHotReloadRuntimeState(key, it)
+        }
+    }
+
+    private fun resolveClockEntryName(clock: TextView): String? {
+        if (clock.id == View.NO_ID) return null
+        return runCatching { clock.resources.getResourceEntryName(clock.id) }.getOrNull()
+    }
+
+    private fun shouldTickClockName(miuiClockName: String): Boolean = when (miuiClockName) {
+        "clock" -> ClockIslandAvoidancePolicy.hasUnquotedSeconds(sClockName)
+        "big_time" -> ClockIslandAvoidancePolicy.hasUnquotedSeconds(if (isSync) safeFormatB else safeFormatS)
+        "date_time" -> ClockIslandAvoidancePolicy.hasUnquotedSeconds(safeFormatN)
+        "pad_clock" -> ClockIslandAvoidancePolicy.hasUnquotedSeconds(safeFormatP)
+        else -> false
+    }
+
+    private fun safeSplitFirst(str: String?): String {
+        return str?.split("\n")?.firstOrNull() ?: ""
+    }
+
+    /**
+     * Run [block] on the main thread. Falls back to an inline call when the Looper is
+     * already ours; otherwise posts (and falls back to the caller path if
+     * the main Looper is not ready yet, which can happen during very early boot).
+     */
+    internal fun runOnMainThread(block: () -> Unit) {
+        val mainLooper = Looper.getMainLooper()
+        if (mainLooper == null) {
+            // Main Looper unavailable (extremely early boot): defer via the handler-less
+            // path instead of throwing on this thread.
+            runCatching { block() }
+            return
+        }
+        if (mainLooper == Looper.myLooper()) {
+            block()
+            return
+        }
+        Handler(mainLooper).post { runCatching { block() } }
     }
 
     private class SecondsFrameCallback : Choreographer.FrameCallback {
@@ -568,7 +692,7 @@ object StatusBarClockNew : BaseHook() {
             for (entry in clockMap) {
                 val view = entry.key
                 val method = entry.value
-                if (!view.isAttachedToWindow)
+                if (!view.isAttachedToWindow || !avoidanceController.shouldTickSeconds(view))
                     continue
 
                 runCatching {
@@ -628,74 +752,23 @@ object StatusBarClockNew : BaseHook() {
         fun registerClock(textView: TextView, updateTimeMethod: Method) {
             updateTimeMethod.isAccessible = true
             if (clockMap.putIfAbsent(textView, updateTimeMethod) != null) return
-            addClockViewState(textView)
+            updateHotReloadViewState(STATE_CLOCK_VIEWS, textView, add = true)
             ensureScreenTracking(textView.context)
             start()
+            val textViewRef = WeakReference(textView)
             val listener = object : View.OnAttachStateChangeListener {
                 override fun onViewAttachedToWindow(v: View) {}
 
                 override fun onViewDetachedFromWindow(v: View) {
                     clockMap.remove(v)
-                    removeClockViewState(textView)
+                    textViewRef.get()?.let { updateHotReloadViewState(STATE_CLOCK_VIEWS, it, add = false) }
                     v.removeOnAttachStateChangeListener(this)
                 }
             }
             textView.addOnAttachStateChangeListener(listener)
             BaseHook.registerHotReloadCleanup {
-                textView.removeOnAttachStateChangeListener(listener)
+                textViewRef.get()?.removeOnAttachStateChangeListener(listener)
             }
-        }
-
-        private fun addClockViewState(textView: TextView) {
-            val views = getClockViews()
-            synchronized(views) {
-                if (!views.contains(textView)) {
-                    views.add(textView)
-                }
-            }
-        }
-
-        private fun removeClockViewState(textView: TextView) {
-            val views = getClockViews()
-            synchronized(views) {
-                views.remove(textView)
-                if (views.isEmpty()) {
-                    BaseHook.putHotReloadRuntimeState(STATE_CLOCK_VIEWS, null)
-                } else {
-                    BaseHook.putHotReloadRuntimeState(STATE_CLOCK_VIEWS, views)
-                }
-            }
-        }
-
-        @Suppress("UNCHECKED_CAST")
-        private fun getClockViews(): MutableList<TextView> {
-            val existing = BaseHook.getHotReloadRuntimeState(STATE_CLOCK_VIEWS, List::class.java)
-            if (existing is MutableList<*>) {
-                return existing as MutableList<TextView>
-            }
-            return Collections.synchronizedList(ArrayList<TextView>()).also {
-                BaseHook.putHotReloadRuntimeState(STATE_CLOCK_VIEWS, it)
-            }
-        }
-
-        /**
-         * Run [block] on the main thread. Falls back to an inline call when the Looper is
-         * already ours; otherwise posts (and falls back to [Choreographer]'s own post path if
-         * the main Looper is not ready yet, which can happen during very early boot).
-         */
-        private fun runOnMainThread(block: () -> Unit) {
-            val mainLooper = Looper.getMainLooper()
-            if (mainLooper == null) {
-                // Main Looper unavailable (extremely early boot): defer via the handler-less
-                // path instead of throwing on this thread.
-                runCatching { block() }
-                return
-            }
-            if (mainLooper == Looper.myLooper()) {
-                block()
-                return
-            }
-            Handler(mainLooper).post { runCatching { block() } }
         }
     }
 }
