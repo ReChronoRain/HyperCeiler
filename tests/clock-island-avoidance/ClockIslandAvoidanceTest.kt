@@ -4,6 +4,7 @@ private var passedCount = 0
 
 private const val FORMAT_HM = "HH:mm"
 private const val FORMAT_HMS = "HH:mm:ss"
+private const val FORMAT_DATE_WEEKDAY_HM = "M/d EEEE HH:mm"
 
 private fun test(name: String, block: () -> Unit) {
     block()
@@ -26,7 +27,7 @@ private fun testBasicAndEnclosureFallbacks() {
         assertSingleFallbacks("hh:mm:ss", "hh:mm", "hh")
     }
     test("date weekday time progressive fallback") {
-        assertSingleFallbacks("M/d EEEE $FORMAT_HM", "M/d EEEE HH", "M/d EEEE", "M/d", "M")
+        assertSingleFallbacks(FORMAT_DATE_WEEKDAY_HM, "M/d EEEE HH", "M/d EEEE", "M/d", "M")
     }
     test("paired enclosures stay intact without dangling open brackets") {
         assertSingleFallbacks("$FORMAT_HM (E)", FORMAT_HM, "HH")
@@ -74,9 +75,9 @@ private fun testQuotesAndMultiLine() {
         assertSingleFallbacks("M月d日，$FORMAT_HM", "M月d日，HH", "M月d日", "M月")
     }
     test("double-line formats keep independent per-line fallback chains") {
-        val chains = ClockIslandAvoidancePolicy.buildPerLineFallbacks("M/d EEEE $FORMAT_HM\nM/d (E)")
+        val chains = ClockIslandAvoidancePolicy.buildPerLineFallbacks("$FORMAT_DATE_WEEKDAY_HM\nM/d (E)")
         assertEquals(2, chains.size)
-        assertEquals(listOf("M/d EEEE $FORMAT_HM", "M/d EEEE HH", "M/d EEEE", "M/d", "M"), chains[0])
+        assertEquals(listOf(FORMAT_DATE_WEEKDAY_HM, "M/d EEEE HH", "M/d EEEE", "M/d", "M"), chains[0])
         assertEquals(listOf("M/d (E)", "M/d", "M"), chains[1])
     }
 }
@@ -85,7 +86,7 @@ private fun testSecondsAndOverlap() {
     test("unquoted seconds ignores literal s inside single quotes") {
         assertEquals(true, ClockIslandAvoidancePolicy.hasUnquotedSeconds(FORMAT_HMS))
         assertEquals(true, ClockIslandAvoidancePolicy.hasUnquotedSeconds("$FORMAT_HM:s"))
-        assertEquals(false, ClockIslandAvoidancePolicy.hasUnquotedSeconds("M/d EEEE $FORMAT_HM"))
+        assertEquals(false, ClockIslandAvoidancePolicy.hasUnquotedSeconds(FORMAT_DATE_WEEKDAY_HM))
         assertEquals(false, ClockIslandAvoidancePolicy.hasUnquotedSeconds("'sec' $FORMAT_HM"))
         assertEquals(false, ClockIslandAvoidancePolicy.hasUnquotedSeconds("'It''s' $FORMAT_HM"))
         assertEquals(true, ClockIslandAvoidancePolicy.hasUnquotedSeconds("'sec' $FORMAT_HMS"))

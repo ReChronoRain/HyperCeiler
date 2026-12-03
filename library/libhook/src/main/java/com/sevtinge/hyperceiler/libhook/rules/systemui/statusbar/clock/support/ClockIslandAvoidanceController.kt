@@ -441,12 +441,11 @@ private class AvoidanceMeasureWorker(
         }
 
         val (measured, calendarAtNow) = obtainMeasuredCache(
-            session,
-            state,
-            paint,
-            styleKey,
-            now,
-            baseFormat
+            request = request,
+            paint = paint,
+            styleKey = styleKey,
+            now = now,
+            baseFormat = baseFormat
         )
         val hysteresisPx = session.view.resources.displayMetrics.density * ISLAND_HYSTERESIS_DP
         val nextIndices = resolveSelectedIndices(measured, state.selectedIndices, availableWidthPx, hysteresisPx)
@@ -487,13 +486,14 @@ private class AvoidanceMeasureWorker(
     }
 
     private fun obtainMeasuredCache(
-        session: ClockFormatSession,
-        state: ClockAvoidanceState,
+        request: PendingFormatRequest,
         paint: TextPaint,
         styleKey: ClockMeasureStyleKey,
         now: Long,
         baseFormat: String
     ): Pair<ClockMeasureCache, Boolean> {
+        val session = request.session
+        val state = request.state
         val minuteBucket = now / MILLIS_PER_MINUTE
         val existing = state.cachedMeasure
         if (existing != null && existing.styleKey == styleKey && existing.minuteBucket == minuteBucket) {
