@@ -609,6 +609,8 @@ public class SunlightModeTile extends TileUtils {
      * 注册内容观察者
      */
     private void registerContentObserver(TileContext ctx, Context context) {
+        unregisterContentObserver(ctx, context);
+
         // 确保自定义亮度模式设置存在
         getCustomBrightnessMode(context);
 

@@ -28,17 +28,18 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import android.os.Message
-import android.os.PowerManager
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.sevtinge.hyperceiler.common.log.XposedLog
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
+import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.StatusBarRefreshClock
 import com.sevtinge.hyperceiler.libhook.utils.api.DisplayUtils.dp2px
 import com.sevtinge.hyperceiler.libhook.utils.api.PropUtils
 import io.github.lingqiqi5211.ezhooktool.core.callMethod
@@ -55,11 +56,14 @@ import io.github.lingqiqi5211.ezhooktool.xposed.dsl.setObjectField
 import java.io.File
 import java.io.FileInputStream
 import java.lang.ref.WeakReference
+import java.lang.reflect.Field
+import java.lang.reflect.Method
 import java.util.Collections
 import java.util.Locale
 import java.util.Properties
 import java.util.WeakHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Hook rule to display real-time battery detail info (temperature, current, wattage) in status bar.
@@ -72,6 +76,7 @@ object BatteryDetailIndicator : BaseHook() {
     private const val ICON_TYPE = 91
     private const val MSG_DATA_UPDATE = 100021
     private const val MSG_WORKER_TICK = 200021
+    private const val MSG_WORKER_IMMEDIATE = 200022
 
     private const val TAG_SLOT_TEXT_ICON = "slot_text_icon"
     private const val TAG_NETWORK_SPEED_NUMBER = "network_speed_number"
@@ -119,9 +124,13 @@ object BatteryDetailIndicator : BaseHook() {
     private const val UNIT_A = "A"
     private const val KEY_TEMP_SOURCE = "system_ui_statusbar_battery_detail_temp_source"
     private const val KEY_CUSTOM_TEMP_PATH = "system_ui_statusbar_battery_detail_custom_temp_path"
+    private const val KEY_POSITIVE = "system_ui_statusbar_battery_detail_positive"
+    private const val KEY_WATT_POSITIVE = "system_ui_statusbar_battery_detail_watt_positive"
+
+    private const val STATE_BATTERY_VIEWS = "BatteryDetailIndicator.views"
 
     private val isBatteryAtRight by lazy {
-        PrefsBridge.getBoolean("system_ui_statusbar_battery_detail_at_right")
+        PrefsBridge.getBoolean("system_ui_statusbar_battery_detail_at_right", true)
     }
     private val content by lazy {
         PrefsBridge.getStringAsInt("system_ui_statusbar_battery_detail_content", 1)
@@ -136,9 +145,10 @@ object BatteryDetailIndicator : BaseHook() {
     private val tempDecimal by lazy {
         PrefsBridge.getBoolean("system_ui_statusbar_battery_detail_temp_decimal")
     }
-    private val positive by lazy {
-        PrefsBridge.getBoolean("system_ui_statusbar_battery_detail_positive")
-    }
+    @Volatile
+    private var positive: Boolean = false
+    @Volatile
+    private var wattPositive: Boolean = false
     private val fixCurrentRatio by lazy {
         PrefsBridge.getBoolean("system_ui_statusbar_battery_detail_fix_current_ratio")
     }
@@ -154,8 +164,14 @@ object BatteryDetailIndicator : BaseHook() {
     private val updateSpacing by lazy {
         PrefsBridge.getInt("system_ui_statusbar_battery_detail_update_spacing", 2).coerceIn(1, 10)
     }
+    private val fontSizeEnable by lazy {
+        PrefsBridge.getBoolean("system_ui_statusbar_battery_detail_font_size_enable")
+    }
     private val fontSize by lazy {
-        PrefsBridge.getInt("system_ui_statusbar_battery_detail_font_size", 14)
+        PrefsBridge.getInt("system_ui_statusbar_battery_detail_font_size", 13)
+    }
+    private val lineSpacing by lazy {
+        PrefsBridge.getInt("system_ui_statusbar_battery_detail_spacing_margin", 16)
     }
     private val bold by lazy {
         PrefsBridge.getBoolean("system_ui_statusbar_battery_detail_bold")
@@ -167,13 +183,13 @@ object BatteryDetailIndicator : BaseHook() {
         PrefsBridge.getInt("system_ui_statusbar_battery_detail_fixed_width", 10)
     }
     private val leftMargin by lazy {
-        PrefsBridge.getInt("system_ui_statusbar_battery_detail_left_margin", 4)
+        PrefsBridge.getInt("system_ui_statusbar_battery_detail_left_margin", 0)
     }
     private val rightMargin by lazy {
-        PrefsBridge.getInt("system_ui_statusbar_battery_detail_right_margin", 4)
+        PrefsBridge.getInt("system_ui_statusbar_battery_detail_right_margin", 0)
     }
     private val verticalOffset by lazy {
-        PrefsBridge.getInt("system_ui_statusbar_battery_detail_vertical_offset", 8)
+        PrefsBridge.getInt("system_ui_statusbar_battery_detail_vertical_offset_v2", 40)
     }
 
     private val textIconTagId = getFakeResId("battery_text_icon_tag")
@@ -181,10 +197,40 @@ object BatteryDetailIndicator : BaseHook() {
     private val mStatusbarTextIcons = CopyOnWriteArrayList<View>()
     private val clockCache = Collections.synchronizedMap(WeakHashMap<View, WeakReference<TextView>>())
     @Volatile private var cachedClockId = -1
+    @Volatile private var screenListenerRegistered = false
+    @Volatile var isCreatingCustomIcon = false
 
     private var workerThread: HandlerThread? = null
     private var workerHandler: Handler? = null
     private var mainHandler: Handler? = null
+    private val pendingSample = AtomicReference<TextIconInfo?>()
+
+    private val frameTickListener = object : StatusBarRefreshClock.FrameTickListener {
+        override fun getIntervalMs(): Long {
+            return if (mStatusbarTextIcons.isNotEmpty()) updateSpacing * 1000L else 0L
+        }
+
+        override fun onFrameTick(nowMs: Long, alignedBoundaryMs: Long) {
+            val ready = pendingSample.getAndSet(null) ?: return
+            updateStatusbarViews(ready)
+        }
+    }
+
+    private val screenStateListener = object : StatusBarRefreshClock.ScreenStateListener {
+        override fun onScreenOn() {
+            workerHandler?.let { handler ->
+                handler.removeMessages(MSG_WORKER_TICK)
+                handler.removeMessages(MSG_WORKER_IMMEDIATE)
+                handler.sendEmptyMessage(MSG_WORKER_IMMEDIATE)
+            }
+        }
+
+        override fun onScreenOff() {
+            pendingSample.set(null)
+            workerHandler?.removeMessages(MSG_WORKER_TICK)
+            workerHandler?.removeMessages(MSG_WORKER_IMMEDIATE)
+        }
+    }
 
     private data class TextIconInfo(
         var iconShow: Boolean = true,
@@ -206,25 +252,81 @@ object BatteryDetailIndicator : BaseHook() {
             LeftSideHookHelper.setup(nsvCls)
         }
 
+        restoreTrackedViewsAfterHotReload()
         startDataCollection()
         setupHotReloadCleanup()
+    }
+
+    private fun trackStatusbarView(view: View) {
+        if (!mStatusbarTextIcons.contains(view)) {
+            mStatusbarTextIcons.add(view)
+        }
+        ensureScreenTracking(view.context)
+        persistTrackedViews()
+    }
+
+    private fun persistTrackedViews() {
+        val refs = ArrayList<WeakReference<View>>(mStatusbarTextIcons.size)
+        for (v in mStatusbarTextIcons) {
+            refs.add(WeakReference(v))
+        }
+        putHotReloadRuntimeState(STATE_BATTERY_VIEWS, refs)
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun restoreTrackedViewsAfterHotReload() {
+        val saved = getHotReloadRuntimeState(STATE_BATTERY_VIEWS, ArrayList::class.java) as? List<*> ?: return
+        for (item in saved) {
+            val view = (item as? WeakReference<*>)?.get() as? View ?: continue
+            if (!mStatusbarTextIcons.contains(view)) {
+                mStatusbarTextIcons.add(view)
+            }
+            ensureScreenTracking(view.context)
+            view.post {
+                val lp = view.layoutParams ?: LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+                ViewHelper.initStatusbarTextIcon(view.context, lp, view, isBatteryAtRight)
+            }
+        }
+    }
+
+    @Synchronized
+    private fun ensureScreenTracking(context: Context?) {
+        if (screenListenerRegistered || context == null) return
+        screenListenerRegistered = true
+        StatusBarRefreshClock.registerScreenListener(context, screenStateListener)
+        StatusBarRefreshClock.registerFrameTickListener(context, frameTickListener)
     }
 
     private val prefChangeListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         when (key?.removePrefix("prefs_key_")) {
             KEY_TEMP_SOURCE -> {
                 tempSource = PrefsBridge.getStringAsInt(KEY_TEMP_SOURCE, 0)
-                workerHandler?.sendEmptyMessage(MSG_WORKER_TICK)
+                workerHandler?.sendEmptyMessage(MSG_WORKER_IMMEDIATE)
             }
             KEY_CUSTOM_TEMP_PATH -> {
                 customTempPath = PrefsBridge.getString(KEY_CUSTOM_TEMP_PATH, "")
-                workerHandler?.sendEmptyMessage(MSG_WORKER_TICK)
+                workerHandler?.sendEmptyMessage(MSG_WORKER_IMMEDIATE)
+            }
+            KEY_POSITIVE -> {
+                positive = PrefsBridge.getBoolean(KEY_POSITIVE)
+                workerHandler?.sendEmptyMessage(MSG_WORKER_IMMEDIATE)
+            }
+            KEY_WATT_POSITIVE -> {
+                wattPositive = PrefsBridge.getBoolean(KEY_WATT_POSITIVE)
+                workerHandler?.sendEmptyMessage(MSG_WORKER_IMMEDIATE)
             }
         }
     }
 
     private fun setupHotReloadCleanup() {
         registerHotReloadCleanup {
+            StatusBarRefreshClock.unregisterScreenListener(screenStateListener)
+            StatusBarRefreshClock.unregisterFrameTickListener(frameTickListener)
+            pendingSample.set(null)
+            screenListenerRegistered = false
             runCatching {
                 PrefsBridge.getSharedPreferences()?.unregisterOnSharedPreferenceChangeListener(prefChangeListener)
             }
@@ -258,9 +360,15 @@ object BatteryDetailIndicator : BaseHook() {
                 if (nsView != null && ViewHelper.isCustomTextIcon(nsView)) {
                     val state = param.args[0] as? Int ?: 0
                     val visible = state != 2
+                    val container = nsView.getObjectFieldOrNullAs<View>(FIELD_CONTAINER)
                     val number = nsView.getObjectFieldOrNullAs<TextView>(FIELD_NETWORK_SPEED_NUMBER_TEXT) ?: (nsView as? TextView)
-                    if (visible && number != null && number.visibility != View.VISIBLE) {
-                        number.visibility = View.VISIBLE
+                    if (visible) {
+                        if (container != null && container.visibility != View.VISIBLE) {
+                            container.visibility = View.VISIBLE
+                        }
+                        if (number != null && number.visibility != View.VISIBLE) {
+                            number.visibility = View.VISIBLE
+                        }
                     }
                     if (visible && nsView.alpha >= 0.99f) {
                         clearBlurEffect(nsView, number)
@@ -269,6 +377,23 @@ object BatteryDetailIndicator : BaseHook() {
             }
         }.onFailure {
             XposedLog.e(HOOK_TAG, lpparam.packageName, "Failed to hook NetworkSpeedView.setVisibleState: ${it.message}")
+        }
+
+        runCatching {
+            nsvCls.declaredMethods.filter { it.name == "updateNetworkSpeed" && it.parameterCount == 0 }.createBeforeHooks { param ->
+                val nsView = param.thisObject as? View ?: return@createBeforeHooks
+                if (!ViewHelper.isCustomTextIcon(nsView)) return@createBeforeHooks
+                val number = nsView.getObjectFieldOrNullAs<TextView>(FIELD_NETWORK_SPEED_NUMBER_TEXT)
+                    ?: (nsView as? TextView)
+                val targetText = nsView.getObjectFieldOrNull("mNetworkSpeedNumber") as? CharSequence ?: ""
+                if (number != null && !TextUtils.equals(targetText, number.text)) {
+                    number.text = targetText
+                }
+                if (!TextUtils.equals(targetText, nsView.contentDescription)) {
+                    nsView.contentDescription = targetText
+                }
+                param.result = null
+            }
         }
 
         runCatching {
@@ -371,6 +496,8 @@ object BatteryDetailIndicator : BaseHook() {
     private fun startDataCollection() {
         tempSource = PrefsBridge.getStringAsInt(KEY_TEMP_SOURCE, 0)
         customTempPath = PrefsBridge.getString(KEY_CUSTOM_TEMP_PATH, "")
+        positive = PrefsBridge.getBoolean(KEY_POSITIVE)
+        wattPositive = PrefsBridge.getBoolean(KEY_WATT_POSITIVE)
         runCatching {
             PrefsBridge.getSharedPreferences()?.registerOnSharedPreferenceChangeListener(prefChangeListener)
         }
@@ -390,7 +517,13 @@ object BatteryDetailIndicator : BaseHook() {
         workerThread = thread
         val handler = BatteryWorkerHandler(thread.looper)
         workerHandler = handler
-        handler.sendEmptyMessage(MSG_WORKER_TICK)
+        val existingCtx = mStatusbarTextIcons.firstOrNull()?.context
+        if (existingCtx != null) {
+            ensureScreenTracking(existingCtx)
+        }
+        if (StatusBarRefreshClock.isScreenInteractive(existingCtx)) {
+            handler.sendEmptyMessage(MSG_WORKER_IMMEDIATE)
+        }
     }
 
     private fun clearBlurEffect(iconView: View, numberView: View?) {
@@ -446,11 +579,193 @@ object BatteryDetailIndicator : BaseHook() {
     }
 
     private object RightSideHookHelper {
+        @Volatile private var layoutSyncResolved = false
+        private var getViewStateMethod: Method? = null
+        private var resetToTranslationXMethod: Method? = null
+        private var stateTranslationXField: Field? = null
+        private var stateVisibleStateField: Field? = null
+        private var txAnimTag = 0
+        private var alphaAnimTag = 0
+        private var scaleXAnimTag = 0
+        private var blurAnimTag = 0
+
         fun setup(nsvCls: Class<*>) {
             setupStatusBarIconList()
             setupNetworkSpeedController()
             setupStatusBarIconControllerImpl()
             setupIconManager(nsvCls)
+            setupStatusIconContainerLayoutSync()
+        }
+
+        private fun resolveLayoutSyncReflection() {
+            if (layoutSyncResolved) return
+            layoutSyncResolved = true
+            runCatching {
+                val companionCls = loadClassOrNull(
+                    "com.android.systemui.statusbar.views.MiuiStatusIconContainer\$Companion",
+                    lpparam.classLoader
+                )
+                getViewStateMethod = companionCls?.declaredMethods?.firstOrNull { method ->
+                    method.parameterCount == 1 &&
+                        method.parameterTypes[0] == View::class.java &&
+                        (method.name.contains("getViewStateFromChild") || method.returnType.name.endsWith("NewStatusIconState"))
+                }?.apply { isAccessible = true }
+            }
+            runCatching {
+                val folmeStateCls = loadClassOrNull(
+                    "com.android.systemui.statusbar.anim.MiuiStatusBarFolmeViewState",
+                    lpparam.classLoader
+                )
+                stateTranslationXField = folmeStateCls?.getDeclaredField("translationX")?.apply { isAccessible = true }
+                resetToTranslationXMethod = folmeStateCls?.getDeclaredMethod(
+                    "resetToTranslationX",
+                    Float::class.javaPrimitiveType,
+                    View::class.java
+                )?.apply { isAccessible = true }
+            }
+            runCatching {
+                val newStateCls = loadClassOrNull(
+                    "com.android.systemui.statusbar.views.NewStatusIconState",
+                    lpparam.classLoader
+                )
+                stateVisibleStateField = newStateCls?.getDeclaredField("visibleState")?.apply { isAccessible = true }
+            }
+            runCatching {
+                val propCompanionCls = loadClassOrNull(
+                    "com.android.systemui.statusbar.anim.FolmeAnimatableProperty\$Companion",
+                    lpparam.classLoader
+                )
+                if (propCompanionCls != null) {
+                    fun readTag(fieldName: String): Int {
+                        val prop = runCatching { propCompanionCls.getDeclaredField(fieldName).apply { isAccessible = true }.get(null) }.getOrNull()
+                        return runCatching { prop?.getIntField("animatorTag") ?: 0 }.getOrDefault(0)
+                    }
+                    txAnimTag = readTag("TRANSLATION_X")
+                    alphaAnimTag = readTag("ALPHA")
+                    scaleXAnimTag = readTag("SCALE_X")
+                    blurAnimTag = readTag("BLUR")
+                }
+            }
+        }
+
+        private fun hasAnyFolmeAnim(view: View): Boolean {
+            return (txAnimTag != 0 && view.getTag(txAnimTag) != null) ||
+                (alphaAnimTag != 0 && view.getTag(alphaAnimTag) != null) ||
+                (scaleXAnimTag != 0 && view.getTag(scaleXAnimTag) != null) ||
+                (blurAnimTag != 0 && view.getTag(blurAnimTag) != null)
+        }
+
+        private fun snapTranslationX(view: View, targetTx: Float) {
+            val delta = targetTx - view.translationX
+            val resetMethod = resetToTranslationXMethod
+            if (resetMethod != null) {
+                runCatching { resetMethod.invoke(null, delta, view) }
+            }
+            if (txAnimTag != 0 && view.getTag(txAnimTag) != null) {
+                view.setTag(txAnimTag, null)
+            }
+            if (Math.abs(view.translationX - targetTx) > 0.5f) {
+                view.translationX = targetTx
+            }
+        }
+
+        private fun setupStatusIconContainerLayoutSync() {
+            val containerCls = loadClassOrNull(
+                "com.android.systemui.statusbar.views.MiuiStatusIconContainer",
+                lpparam.classLoader
+            ) ?: return
+
+            resolveLayoutSyncReflection()
+
+            runCatching {
+                containerCls.declaredMethods.filter {
+                    it.name == "onLayout" && it.parameterCount == 5
+                }.createAfterHooks { param ->
+                    val container = param.thisObject as? ViewGroup ?: return@createAfterHooks
+                    val childCount = container.childCount
+                    if (childCount <= 1) return@createAfterHooks
+
+                    var battIndex = -1
+                    var battView: View? = null
+                    for (i in 0 until childCount) {
+                        val child = container.getChildAt(i)
+                        if (child != null && ViewHelper.isCustomTextIcon(child)) {
+                            battIndex = i
+                            battView = child
+                            break
+                        }
+                    }
+                    if (battView == null || battView.visibility != View.VISIBLE || battView.width <= 0) {
+                        return@createAfterHooks
+                    }
+
+                    // Do not interfere while the battery indicator itself is appearing/disappearing/island-blurring
+                    if ((alphaAnimTag != 0 && battView.getTag(alphaAnimTag) != null) ||
+                        (scaleXAnimTag != 0 && battView.getTag(scaleXAnimTag) != null) ||
+                        (blurAnimTag != 0 && battView.getTag(blurAnimTag) != null)
+                    ) {
+                        return@createAfterHooks
+                    }
+
+                    val battState = runCatching { getViewStateMethod?.invoke(null, battView) }.getOrNull()
+                        ?: return@createAfterHooks
+                    val battVis = runCatching { stateVisibleStateField?.getInt(battState) ?: 0 }.getOrDefault(0)
+                    if (battVis == 2) return@createAfterHooks
+
+                    val targetTx = runCatching { stateTranslationXField?.getFloat(battState) }.getOrNull()
+                        ?: return@createAfterHooks
+                    val currentTx = battView.translationX
+                    val hasTxAnim = txAnimTag != 0 && battView.getTag(txAnimTag) != null
+                    if (!hasTxAnim && Math.abs(targetTx - currentTx) <= 0.5f) {
+                        return@createAfterHooks
+                    }
+
+                    var anyRightAnimating = false
+                    var nearestRightNeighbor: View? = null
+                    for (j in (battIndex + 1) until childCount) {
+                        val sibling = container.getChildAt(j) ?: continue
+                        if (hasAnyFolmeAnim(sibling)) {
+                            anyRightAnimating = true
+                        }
+                        if (nearestRightNeighbor == null &&
+                            sibling.visibility == View.VISIBLE &&
+                            sibling.width > 0 &&
+                            sibling.alpha >= 0.5f
+                        ) {
+                            val sibState = runCatching { getViewStateMethod?.invoke(null, sibling) }.getOrNull()
+                            val sibVis = if (sibState != null) {
+                                runCatching { stateVisibleStateField?.getInt(sibState) ?: 0 }.getOrDefault(0)
+                            } else {
+                                0
+                            }
+                            if (sibVis != 2) {
+                                nearestRightNeighbor = sibling
+                            }
+                        }
+                    }
+
+                    val isOverlappingNeighbor = if (nearestRightNeighbor != null) {
+                        if (container.layoutDirection == View.LAYOUT_DIRECTION_RTL) {
+                            currentTx < nearestRightNeighbor.translationX + nearestRightNeighbor.width - 0.5f &&
+                                targetTx > currentTx
+                        } else {
+                            currentTx + battView.width > nearestRightNeighbor.translationX + 0.5f &&
+                                targetTx < currentTx
+                        }
+                    } else {
+                        false
+                    }
+
+                    // If no right-side sibling is animating, the layout shift came from a sibling's
+                    // immediate width change (e.g., NetworkSpeedView widening/shrinking). Snap in lockstep
+                    // instead of lagging behind in a Folme MOVE spring, preventing text overlap/ghosting.
+                    if (!anyRightAnimating || isOverlappingNeighbor) {
+                        snapTranslationX(battView, targetTx)
+                    }
+                }
+            }.onFailure {
+                XposedLog.e(HOOK_TAG, lpparam.packageName, "Failed to hook MiuiStatusIconContainer.onLayout: ${it.message}")
+            }
         }
 
         private fun setupStatusBarIconList() {
@@ -466,12 +781,7 @@ object BatteryDetailIndicator : BaseHook() {
                         if (slots != null) {
                             val slotList = ArrayList(slots.toList())
                             if (!slotList.contains(SLOT_NAME)) {
-                                val netSpeedIndex = slotList.indexOf(SLOT_NETWORK_SPEED)
-                                if (netSpeedIndex >= 0) {
-                                    slotList.add(netSpeedIndex + 1, SLOT_NAME)
-                                } else {
-                                    slotList.add(SLOT_NAME)
-                                }
+                                slotList.add(0, SLOT_NAME)
                                 param.args[0] = slotList.toTypedArray()
                             }
                         }
@@ -558,22 +868,37 @@ object BatteryDetailIndicator : BaseHook() {
 
         private fun handleIconManagerAddHolder(nsvCls: Class<*>, param: io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam) {
             val mContext = param.thisObject.getObjectField(FIELD_M_CONTEXT) as Context
-            val lp = runCatching { param.thisObject.callMethod(METHOD_ON_CREATE_LAYOUT_PARAMS) as LinearLayout.LayoutParams }
-                .getOrElse { LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT) }
+            val lp = createIconManagerLayoutParams(param.thisObject)
             val mGroup = param.thisObject.getObjectField(FIELD_M_GROUP) as ViewGroup
             val existing = mGroup.findViewWithTag<View>(TAG_SLOT_TEXT_ICON)
             if (existing != null) {
-                if (!mStatusbarTextIcons.contains(existing)) {
-                    mStatusbarTextIcons.add(existing)
-                }
+                trackStatusbarView(existing)
                 param.result = existing
             } else {
                 val iconView = ViewHelper.createStatusbarTextIcon(nsvCls, mContext, lp, true)
                 val index = (param.args[0] as? Int ?: 0).coerceAtLeast(0).coerceAtMost(mGroup.childCount)
                 mGroup.addView(iconView, index)
-                mStatusbarTextIcons.add(iconView)
+                trackStatusbarView(iconView)
                 param.result = iconView
             }
+        }
+
+        private fun createIconManagerLayoutParams(iconManager: Any): LinearLayout.LayoutParams {
+            val shapeCls = loadClassOrNull("com.android.internal.statusbar.StatusBarIcon\$Shape", lpparam.classLoader)
+            if (shapeCls != null) {
+                val wrapContent = runCatching {
+                    shapeCls.enumConstants?.firstOrNull { (it as? Enum<*>)?.name == "WRAP_CONTENT" }
+                }.getOrNull()
+                if (wrapContent != null) {
+                    runCatching {
+                        iconManager.callMethod(METHOD_ON_CREATE_LAYOUT_PARAMS, wrapContent) as? LinearLayout.LayoutParams
+                    }.getOrNull()?.let { return it }
+                }
+            }
+            return runCatching {
+                iconManager.callMethod(METHOD_ON_CREATE_LAYOUT_PARAMS) as? LinearLayout.LayoutParams
+            }.getOrNull()
+                ?: LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
     }
 
@@ -684,9 +1009,7 @@ object BatteryDetailIndicator : BaseHook() {
             val container = targetContainer ?: (clockView?.parent as? ViewGroup) ?: return
             val existing = container.findViewWithTag<View>(TAG_SLOT_TEXT_ICON)
             if (existing != null) {
-                if (!mStatusbarTextIcons.contains(existing)) {
-                    mStatusbarTextIcons.add(existing)
-                }
+                trackStatusbarView(existing)
                 syncColorWithClock(existing, clockView as? TextView)
                 return
             }
@@ -705,7 +1028,7 @@ object BatteryDetailIndicator : BaseHook() {
                 container.childCount
             }
             container.addView(iconView, index)
-            mStatusbarTextIcons.add(iconView)
+            trackStatusbarView(iconView)
             syncColorWithClock(iconView, clockView as? TextView)
             if (darkDispatcher != null) {
                 runCatching { darkDispatcher.callMethod(METHOD_ADD_DARK_RECEIVER, iconView) }
@@ -739,30 +1062,50 @@ object BatteryDetailIndicator : BaseHook() {
 
     private class BatteryWorkerHandler(looper: Looper) : Handler(looper) {
         override fun handleMessage(msg: Message) {
-            if (msg.what == MSG_WORKER_TICK) {
-                processBatteryUpdate()
-                removeMessages(MSG_WORKER_TICK)
-                sendEmptyMessageDelayed(MSG_WORKER_TICK, updateSpacing * 1000L)
-            }
-        }
+            val isImmediate = msg.what == MSG_WORKER_IMMEDIATE
+            if (!isImmediate && msg.what != MSG_WORKER_TICK) return
 
-        private fun processBatteryUpdate() {
+            removeMessages(MSG_WORKER_TICK)
+            if (isImmediate) {
+                removeMessages(MSG_WORKER_IMMEDIATE)
+            }
+
             val context = mStatusbarTextIcons.firstOrNull()?.context
-            val powerMgr = context?.getSystemService(Context.POWER_SERVICE) as? PowerManager
-            val isScreenOn = powerMgr?.isInteractive ?: true
-            if (!isScreenOn) {
+            if (context != null) {
+                ensureScreenTracking(context)
+            }
+            if (!StatusBarRefreshClock.isScreenInteractive(context)) {
+                pendingSample.set(null)
                 return
             }
 
+            val tii = sampleBatteryUpdate()
+            val intervalMs = updateSpacing * 1000L
+            val msUntilBoundary = StatusBarRefreshClock.msUntilNextBoundary(intervalMs)
+
+            if (!isImmediate && mStatusbarTextIcons.isNotEmpty() && msUntilBoundary in 5L..150L) {
+                // 预采样完成：交由 StatusBarRefreshClock 在整周期 VSYNC 帧与时钟/网速同帧提交
+                pendingSample.set(tii)
+            } else {
+                pendingSample.set(null)
+                mainHandler?.obtainMessage(MSG_DATA_UPDATE, tii)?.sendToTarget()
+            }
+
+            sendEmptyMessageDelayed(
+                MSG_WORKER_TICK,
+                StatusBarRefreshClock.nextPreSampleDelayMs(intervalMs)
+            )
+        }
+
+        private fun sampleBatteryUpdate(): TextIconInfo {
             val props = MetricsHelper.readBatteryUeventProps()
             val showBatteryInfo = shouldShowBatteryInfo(props)
             val batteryInfo = if (showBatteryInfo && props != null) MetricsHelper.buildBatteryInfoText(props) else ""
 
-            val tii = TextIconInfo(
+            return TextIconInfo(
                 iconShow = showBatteryInfo && batteryInfo.isNotEmpty(),
                 iconText = batteryInfo
             )
-            mainHandler?.obtainMessage(MSG_DATA_UPDATE, tii)?.sendToTarget()
         }
 
         private fun shouldShowBatteryInfo(props: Properties?): Boolean {
@@ -911,22 +1254,27 @@ object BatteryDetailIndicator : BaseHook() {
             val currentRatio = if (fixCurrentRatio) 1f else 1000f
             val curProp = props.getProperty(PROP_POWER_SUPPLY_CURRENT_NOW)
             val curReadVal = if (!TextUtils.isEmpty(curProp)) curProp.toIntOrNull() ?: 0 else 0
-            var rawCurr = -1 * Math.round(curReadVal / currentRatio)
-            if (positive) {
-                rawCurr = Math.abs(rawCurr)
-            }
-            val currVal = if (Math.abs(rawCurr) > 999) {
-                String.format(Locale.getDefault(), "%.2f", rawCurr / 1000f)
+            val signedRawCurr = -1 * Math.round(curReadVal / currentRatio)
+            val displayCurr = if (positive) Math.abs(signedRawCurr) else signedRawCurr
+            val currVal = if (Math.abs(displayCurr) > 999) {
+                String.format(Locale.getDefault(), "%.2f", displayCurr / 1000f)
             } else {
-                rawCurr.toString()
+                displayCurr.toString()
             }
-            return Pair(currVal, rawCurr)
+            return Pair(currVal, signedRawCurr)
         }
 
-        private fun computeWattage(props: Properties, rawCurr: Int): String {
+        private fun computeWattage(props: Properties, signedRawCurr: Int): String {
             val voltProp = props.getProperty(PROP_POWER_SUPPLY_VOLTAGE_NOW)
             val voltVal = if (!TextUtils.isEmpty(voltProp)) (voltProp.toFloatOrNull() ?: 0f) / 1000000f else 0f
-            return String.format(Locale.getDefault(), "%.2f", Math.abs(voltVal * rawCurr) / 1000f)
+            var watt = (voltVal * signedRawCurr) / 1000f
+            if (wattPositive) {
+                watt = Math.abs(watt)
+            }
+            if (Math.abs(watt) < 0.005f) {
+                watt = 0f
+            }
+            return String.format(Locale.getDefault(), "%.2f", watt)
         }
 
         fun buildBatteryInfoText(props: Properties): String {
@@ -964,33 +1312,51 @@ object BatteryDetailIndicator : BaseHook() {
                 ?: constructors.firstOrNull { it.parameterCount == 2 }
                 ?: constructors.first()
 
-            val iconView = if (constructor.parameterCount == 1) {
-                constructor.newInstance(mContext) as ViewGroup
-            } else {
-                constructor.newInstance(mContext, null) as ViewGroup
+            val iconView = try {
+                isCreatingCustomIcon = true
+                if (constructor.parameterCount == 1) {
+                    constructor.newInstance(mContext) as ViewGroup
+                } else {
+                    constructor.newInstance(mContext, null) as ViewGroup
+                }
+            } finally {
+                isCreatingCustomIcon = false
             }
 
+            (iconView as? LinearLayout)?.orientation = LinearLayout.VERTICAL
             iconView.tag = TAG_SLOT_TEXT_ICON
             iconView.setTag(textIconTagId, ICON_TYPE)
             iconView.layoutParams = lp
 
+            val container = FrameLayout(mContext).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            }
+
             val number = TextView(mContext).apply {
                 tag = TAG_NETWORK_SPEED_NUMBER
-                layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.CENTER
+                )
+                gravity = Gravity.CENTER
                 isSingleLine = false
             }
-            iconView.addView(number)
+            container.addView(number)
 
             val unit = TextView(mContext).apply {
                 tag = TAG_NETWORK_SPEED_UNIT
-                layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, 0)
+                layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, 0)
                 visibility = View.GONE
                 isSingleLine = true
             }
-            iconView.addView(unit)
+            container.addView(unit)
+            iconView.addView(container)
 
-            runCatching { iconView.setObjectField(FIELD_CONTAINER, number) }
+            runCatching { iconView.setObjectField(FIELD_CONTAINER, container) }
             runCatching { iconView.setObjectField(FIELD_NETWORK_SPEED_NUMBER_TEXT, number) }
             runCatching { iconView.setObjectField(FIELD_NETWORK_SPEED_UNIT_TEXT, unit) }
             runCatching { iconView.setObjectField(FIELD_VISIBLE_BY_CONTROLLER, true) }
@@ -1085,10 +1451,17 @@ object BatteryDetailIndicator : BaseHook() {
                 ?: (iconView as? TextView) ?: return
             clearBlurEffect(iconView, iconTextView)
 
+            val isMultiLine = isMultiLineContent(content) && !singleRow
             val res = mContext.resources
-            val styleId = res.getIdentifier(STYLE_CLOCK, "style", PKG_SYSTEMUI)
-                .takeIf { it != 0 }
-                ?: res.getIdentifier(STYLE_NETWORK_SPEED_NUMBER, "style", PKG_SYSTEMUI)
+            val styleId = if (isMultiLine) {
+                res.getIdentifier(STYLE_NETWORK_SPEED_NUMBER, "style", PKG_SYSTEMUI)
+                    .takeIf { it != 0 }
+                    ?: res.getIdentifier(STYLE_CLOCK, "style", PKG_SYSTEMUI)
+            } else {
+                res.getIdentifier(STYLE_CLOCK, "style", PKG_SYSTEMUI)
+                    .takeIf { it != 0 }
+                    ?: res.getIdentifier(STYLE_NETWORK_SPEED_NUMBER, "style", PKG_SYSTEMUI)
+            }
             if (styleId != 0) {
                 iconTextView.setTextAppearance(styleId)
             }
@@ -1099,27 +1472,53 @@ object BatteryDetailIndicator : BaseHook() {
             applyClockTypeface(iconTextView, bold)
             iconTextView.includeFontPadding = false
 
-            val fSize = fontSize * 0.5f
-            if (isMultiLineContent(content) && !singleRow) {
+            if (isMultiLine) {
                 iconTextView.isSingleLine = false
                 iconTextView.maxLines = 2
-                val lineSpacing = if (fSize > 8.5f) 0.85f else 0.8f
-                iconTextView.setLineSpacing(0f, lineSpacing)
+                iconTextView.setLineSpacing(0f, lineSpacing * 0.05f)
             } else {
                 iconTextView.isSingleLine = true
             }
 
-            iconTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, fSize)
+            if (fontSizeEnable) {
+                val setSize = if (isMultiLine) fontSize * 0.5f else fontSize.toFloat()
+                iconTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, setSize)
+            }
 
             val leftMarginPx = dp2px(leftMargin * 0.5f)
             val rightMarginPx = dp2px(rightMargin * 0.5f)
-            iconTextView.setPaddingRelative(leftMarginPx, 0, rightMarginPx, 0)
+            val topMarginPx = if (verticalOffset != 40) {
+                dp2px((verticalOffset - 40) * 0.1f)
+            } else {
+                0
+            }
+            iconTextView.setPaddingRelative(leftMarginPx, topMarginPx, rightMarginPx, 0)
             iconTextView.translationX = 0f
-            iconTextView.translationY = if (verticalOffset != 8) dp2px((verticalOffset - 8) * 0.5f).toFloat() else 0f
+            iconTextView.translationY = 0f
 
-            if (fixedWidth > 10) {
-                lp.width = dp2px(fixedWidth.toFloat())
-                iconView.layoutParams = lp
+            val hasFixedWidth = fixedWidth > 10
+            lp.width = if (hasFixedWidth) {
+                (mContext.resources.displayMetrics.density * fixedWidth).toInt()
+            } else {
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            }
+            iconView.layoutParams = lp
+
+            val childWidth = if (hasFixedWidth) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT
+            val container = iconView.getObjectFieldOrNullAs<View>(FIELD_CONTAINER)
+            if (container != null && container !== iconTextView) {
+                container.layoutParams?.let { clp ->
+                    if (clp.width != childWidth) {
+                        clp.width = childWidth
+                        container.layoutParams = clp
+                    }
+                }
+            }
+            iconTextView.layoutParams?.let { tlp ->
+                if (tlp.width != childWidth) {
+                    tlp.width = childWidth
+                    iconTextView.layoutParams = tlp
+                }
             }
 
             iconTextView.gravity = when (align) {

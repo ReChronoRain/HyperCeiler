@@ -726,9 +726,9 @@
     <string name="system_ui_status_bar_battery_charging">隐藏充电指示器</string>
     <string name="system_ui_status_bar_battery_icon">隐藏电池图标</string>
     <string name="system_ui_status_bar_battery_style_title">电池自定义</string>
-    <string name="system_ui_statusbar_battery_detail">电池信息</string>
-    <string name="system_ui_statusbar_battery_detail_title">显示电池信息</string>
-    <string name="system_ui_statusbar_battery_detail_enable">显示电池信息</string>
+    <string name="system_ui_statusbar_battery_detail">硬件指示器</string>
+    <string name="system_ui_statusbar_battery_detail_title">硬件指示器</string>
+    <string name="system_ui_statusbar_battery_detail_enable">启用硬件指示器</string>
     <string name="system_ui_statusbar_battery_detail_content_title">显示内容</string>
     <string name="system_ui_statusbar_battery_detail_hide_unit_title">隐藏单位</string>
     <string name="system_ui_statusbar_battery_detail_temp_source_title">温度来源</string>
@@ -737,6 +737,7 @@
     <string name="system_ui_statusbar_battery_detail_at_right_title">右侧显示</string>
     <string name="system_ui_statusbar_battery_detail_temp_decimal_title">温度总显示成小数</string>
     <string name="system_ui_statusbar_battery_detail_positive_title">电流总显示正值</string>
+    <string name="system_ui_statusbar_battery_detail_watt_positive_title">功率总显示正值</string>
     <string name="system_ui_statusbar_battery_detail_fix_current_ratio_title">修复某些设备的电流值比例</string>
     <string name="system_ui_statusbar_battery_detail_single_row_title">单排显示</string>
     <string name="system_ui_statusbar_battery_detail_reverse_order_title">反序</string>

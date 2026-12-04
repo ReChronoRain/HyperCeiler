@@ -61,7 +61,7 @@
             app:entryValues="@array/system_ui_statusbar_battery_detail_hide_unit_values" />
 
         <SwitchPreference
-            android:defaultValue="false"
+            android:defaultValue="true"
             android:key="prefs_key_system_ui_statusbar_battery_detail_at_right"
             android:title="@string/system_ui_statusbar_battery_detail_at_right_title" />
 
@@ -74,6 +74,11 @@
             android:defaultValue="false"
             android:key="prefs_key_system_ui_statusbar_battery_detail_positive"
             android:title="@string/system_ui_statusbar_battery_detail_positive_title" />
+
+        <SwitchPreference
+            android:defaultValue="false"
+            android:key="prefs_key_system_ui_statusbar_battery_detail_watt_positive"
+            android:title="@string/system_ui_statusbar_battery_detail_watt_positive_title" />
 
         <SwitchPreference
             android:defaultValue="false"
@@ -105,15 +110,22 @@
             app:minValue="1"
             app:stepValue="1" />
 
+        <SwitchPreference
+            android:defaultValue="false"
+            android:key="prefs_key_system_ui_statusbar_battery_detail_font_size_enable"
+            android:title="@string/system_ui_statusbar_battery_detail_font_size_title" />
+
         <SeekBarPreferenceCompat
+            android:dependency="prefs_key_system_ui_statusbar_battery_detail_font_size_enable"
             android:key="prefs_key_system_ui_statusbar_battery_detail_font_size"
-            android:title="@string/system_ui_statusbar_battery_detail_font_size_title"
-            app:defaultValue="14"
+            android:layout="@layout/miuix_preference_widget_seekbar_compat_no_title"
+            app:defaultValue="13"
             app:defaultValueTitle="@string/array_default"
             app:dividerValue="2"
             app:format="%.1f dp"
             app:maxValue="40"
-            app:minValue="14"
+            app:minValue="8"
+            app:showSeekBarValue="true"
             app:stepValue="1" />
 
         <SwitchPreference
@@ -130,46 +142,59 @@
 
         <SeekBarPreferenceCompat
             android:key="prefs_key_system_ui_statusbar_battery_detail_fixed_width"
+            android:summary="@string/system_ui_statusbar_indicator_fixedcontent_width_desc"
             android:title="@string/system_ui_statusbar_battery_detail_fixed_width_title"
             app:defaultValue="10"
             app:defaultValueTitle="@string/array_default"
-            app:format="%.1f dp"
-            app:maxValue="120"
+            app:format="%s dp"
+            app:maxValue="150"
             app:minValue="10"
-            app:stepValue="2" />
+            app:showSeekBarValue="true"
+            app:stepValue="1" />
+
+        <SeekBarPreferenceCompat
+            android:key="prefs_key_system_ui_statusbar_battery_detail_spacing_margin"
+            android:title="@string/spacing_margin"
+            app:defaultValue="16"
+            app:defaultValueTitle="@string/array_default"
+            app:dividerValue="20"
+            app:format="%.2f dp"
+            app:maxValue="22"
+            app:minValue="14"
+            app:stepValue="1" />
 
         <SeekBarPreferenceCompat
             android:key="prefs_key_system_ui_statusbar_battery_detail_left_margin"
             android:title="@string/system_ui_statusbar_battery_detail_left_margin_title"
-            app:defaultValue="4"
+            app:defaultValue="0"
             app:defaultValueTitle="@string/array_default"
             app:dividerValue="2"
             app:format="%.1f dp"
-            app:maxValue="10"
+            app:maxValue="16"
             app:minValue="0"
             app:stepValue="1" />
 
         <SeekBarPreferenceCompat
             android:key="prefs_key_system_ui_statusbar_battery_detail_right_margin"
             android:title="@string/system_ui_statusbar_battery_detail_right_margin_title"
-            app:defaultValue="4"
+            app:defaultValue="0"
             app:defaultValueTitle="@string/array_default"
             app:dividerValue="2"
             app:format="%.1f dp"
-            app:maxValue="10"
+            app:maxValue="16"
             app:minValue="0"
             app:stepValue="1" />
 
         <SeekBarPreferenceCompat
-            android:key="prefs_key_system_ui_statusbar_battery_detail_vertical_offset"
+            android:key="prefs_key_system_ui_statusbar_battery_detail_vertical_offset_v2"
             android:title="@string/system_ui_statusbar_battery_detail_vertical_offset_title"
-            app:defaultValue="8"
+            app:defaultValue="40"
             app:defaultValueTitle="@string/array_default"
-            app:dividerValue="2"
+            app:dividerValue="10"
             app:format="%.1f dp"
-            app:maxValue="20"
+            app:maxValue="80"
             app:minValue="0"
-            app:negativeShift="8"
+            app:negativeShift="40"
             app:stepValue="1" />
 
     </PreferenceCategory>

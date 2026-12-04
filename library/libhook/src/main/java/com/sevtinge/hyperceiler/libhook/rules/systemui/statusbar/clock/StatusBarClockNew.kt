@@ -18,20 +18,17 @@
 */
 package com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.clock
 
-import android.content.BroadcastReceiver
 import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
 import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
-import android.os.PowerManager
 import android.util.TypedValue
 import android.view.Choreographer
 import android.view.View
 import android.widget.TextView
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
+import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.StatusBarRefreshClock
 import com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreAndroidVersion
 import com.sevtinge.hyperceiler.libhook.utils.api.DisplayUtils.dp2px
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.LazyClass.mNewClockClass
@@ -500,19 +497,7 @@ object StatusBarClockNew : BaseHook() {
         return null
     }
 
-    private class SecondsFrameCallback : Choreographer.FrameCallback {
-        // Do NOT touch Choreographer here. `Choreographer.getInstance()` reads the current
-        // thread's Looper and throws IllegalStateException("The current thread must have a
-        // looper!") when there is none. `init()` runs on the LSPosed hooking thread (a plain
-        // Binder thread, no Looper), so a field initializer or a postFrameCallback call at
-        // construction time kills the whole StatusBarClockNew hook on hot reload. Resolve the
-        // Choreographer lazily and always touch it from the main thread.
-        @Volatile
-        private var choreographer: Choreographer? = null
-
-        @Volatile
-        private var scheduled = false
-
+    private class SecondsFrameCallback {
         private val clockMap = ConcurrentHashMap<TextView, Method>()
 
         @Volatile
@@ -522,86 +507,47 @@ object StatusBarClockNew : BaseHook() {
         private var appContext: Context? = null
 
         @Volatile
-        private var screenReceiver: BroadcastReceiver? = null
+        private var tickListenerRegistered = false
+
+        private val frameTickListener = object : StatusBarRefreshClock.FrameTickListener {
+            override fun getIntervalMs(): Long {
+                return if (active && clockMap.isNotEmpty()) 1000L else 0L
+            }
+
+            override fun onFrameTick(nowMs: Long, alignedBoundaryMs: Long) {
+                if (!active || clockMap.isEmpty()) return
+                for (entry in clockMap) {
+                    val view = entry.key
+                    val method = entry.value
+                    if (!view.isAttachedToWindow) continue
+                    runCatching {
+                        method.invoke(view)
+                    }
+                }
+            }
+        }
 
         /**
-         * Bind to the main thread's Choreographer and start the per-second tick after the
-         * first clock is registered. Safe to call from any thread.
+         * Register on the shared main-thread Choreographer ticker after the first clock is
+         * registered. Safe to call from any thread.
          */
         fun start() {
             runOnMainThread {
                 if (clockMap.isEmpty()) return@runOnMainThread
-                val target = Choreographer.getInstance()
-                choreographer = target
                 active = true
-                if (!scheduled && isInteractive()) {
-                    scheduled = true
-                    target.postFrameCallback(this)
+                if (!tickListenerRegistered) {
+                    tickListenerRegistered = true
+                    StatusBarRefreshClock.registerFrameTickListener(appContext, frameTickListener)
                 }
-            }
-        }
-
-        private fun pause() {
-            runOnMainThread {
-                scheduled = false
-                choreographer?.removeFrameCallback(this)
             }
         }
 
         fun dispose() {
-            val receiver = screenReceiver
-            val context = appContext
-            screenReceiver = null
+            StatusBarRefreshClock.unregisterFrameTickListener(frameTickListener)
+            tickListenerRegistered = false
+            active = false
             appContext = null
-            if (receiver != null && context != null) {
-                runCatching { context.unregisterReceiver(receiver) }
-            }
-            runOnMainThread {
-                active = false
-                scheduled = false
-                choreographer?.removeFrameCallback(this)
-            }
             clockMap.clear()
-        }
-
-        override fun doFrame(frameTimeNanos: Long) {
-            // FrameCallback is delivered on the main thread, so the Looper is guaranteed here.
-            val target = choreographer ?: return
-
-            scheduled = false
-            if (!canTick()) return
-
-            for (entry in clockMap) {
-                val view = entry.key
-                val method = entry.value
-                if (!view.isAttachedToWindow)
-                    continue
-
-                runCatching {
-                    method.invoke(view)
-                }
-            }
-
-            scheduleNext(target)
-        }
-
-        private fun scheduleNext(target: Choreographer) {
-            if (scheduled || !canTick()) return
-            scheduled = true
-            target.postFrameCallbackDelayed(
-                this,
-                1000 - (System.currentTimeMillis() % 1000)
-            )
-        }
-
-        private fun canTick(): Boolean {
-            if (!active || clockMap.isEmpty()) return false
-            return isInteractive()
-        }
-
-        private fun isInteractive(): Boolean {
-            val pm = appContext?.getSystemService(Context.POWER_SERVICE) as? PowerManager
-            return pm?.isInteractive ?: true
         }
 
         @Synchronized
@@ -609,25 +555,6 @@ object StatusBarClockNew : BaseHook() {
             val appCtx = context.applicationContext ?: context
             if (appContext == null) {
                 appContext = appCtx
-            }
-            if (screenReceiver != null) return
-
-            val receiver = object : BroadcastReceiver() {
-                override fun onReceive(receiverContext: Context?, intent: Intent?) {
-                    when (intent?.action) {
-                        Intent.ACTION_SCREEN_ON -> start()
-                        Intent.ACTION_SCREEN_OFF -> pause()
-                    }
-                }
-            }
-            val filter = IntentFilter().apply {
-                addAction(Intent.ACTION_SCREEN_ON)
-                addAction(Intent.ACTION_SCREEN_OFF)
-            }
-            runCatching {
-                appCtx.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
-                screenReceiver = receiver
-                BaseHook.registerReceiverHotReloadCleanup(appCtx, receiver)
             }
         }
 

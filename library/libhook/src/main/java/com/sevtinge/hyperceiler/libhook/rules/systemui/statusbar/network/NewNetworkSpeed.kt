@@ -31,6 +31,7 @@ import com.sevtinge.hyperceiler.common.log.XposedLog
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge
 import com.sevtinge.hyperceiler.libhook.R
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
+import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.StatusBarRefreshClock
 import com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreHyperOSVersion
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.tool.AppsTool.getModuleRes
 import io.github.lingqiqi5211.ezhooktool.core.callStaticMethod
@@ -130,6 +131,12 @@ object NewNetworkSpeed : BaseHook() {
             nscCls!!.findMethod { name("updateText"); paramCount(1) }.createBeforeHook {
                 // 获取该方法中的 Context
                 val mContext = it.thisObject.getObjectField("mContext") as Context
+
+                // 息屏时暂停获取与刷新网速数据
+                if (!StatusBarRefreshClock.isScreenInteractive(mContext)) {
+                    it.result = null
+                    return@createBeforeHook
+                }
 
                 // 更新网速
                 updateNetworkSpeed(mContext)

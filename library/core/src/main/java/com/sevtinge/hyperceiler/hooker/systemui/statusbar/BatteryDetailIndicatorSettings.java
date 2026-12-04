@@ -20,6 +20,7 @@ package com.sevtinge.hyperceiler.hooker.systemui.statusbar;
 
 import androidx.preference.EditTextPreference;
 import androidx.preference.Preference;
+import androidx.preference.SwitchPreference;
 
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
 import com.sevtinge.hyperceiler.core.R;
@@ -29,8 +30,12 @@ import fan.preference.DropDownPreference;
 
 public class BatteryDetailIndicatorSettings extends DashboardFragment implements Preference.OnPreferenceChangeListener {
 
+    private DropDownPreference mContent;
     private DropDownPreference mTempSource;
     private EditTextPreference mCustomTempPath;
+    private SwitchPreference mSingleRow;
+    private Preference mLineSpacing;
+    private Preference mAlign;
 
     @Override
     public int getPreferenceScreenResId() {
@@ -39,14 +44,29 @@ public class BatteryDetailIndicatorSettings extends DashboardFragment implements
 
     @Override
     public void initPrefs() {
+        mContent = findPreference("prefs_key_system_ui_statusbar_battery_detail_content");
         mTempSource = findPreference("prefs_key_system_ui_statusbar_battery_detail_temp_source");
         mCustomTempPath = findPreference("prefs_key_system_ui_statusbar_battery_detail_custom_temp_path");
+        mSingleRow = findPreference("prefs_key_system_ui_statusbar_battery_detail_single_row");
+        mLineSpacing = findPreference("prefs_key_system_ui_statusbar_battery_detail_spacing_margin");
+        mAlign = findPreference("prefs_key_system_ui_statusbar_battery_detail_align");
 
         if (mTempSource != null && mCustomTempPath != null) {
             mTempSource.setOnPreferenceChangeListener(this);
             int tempSourceVal = PrefsBridge.getStringAsInt("prefs_key_system_ui_statusbar_battery_detail_temp_source", 0);
             mCustomTempPath.setVisible(tempSourceVal == 4);
         }
+
+        if (mContent != null) {
+            mContent.setOnPreferenceChangeListener(this);
+        }
+        if (mSingleRow != null) {
+            mSingleRow.setOnPreferenceChangeListener(this);
+        }
+
+        int contentMode = PrefsBridge.getStringAsInt("prefs_key_system_ui_statusbar_battery_detail_content", 1);
+        boolean singleRow = PrefsBridge.getBoolean("prefs_key_system_ui_statusbar_battery_detail_single_row");
+        updateMultiLineVisibility(contentMode, singleRow);
     }
 
     @Override
@@ -61,6 +81,36 @@ public class BatteryDetailIndicatorSettings extends DashboardFragment implements
             }
             return true;
         }
+        if (preference == mContent) {
+            try {
+                int contentMode = Integer.parseInt((String) newValue);
+                boolean singleRow = mSingleRow != null && mSingleRow.isChecked();
+                updateMultiLineVisibility(contentMode, singleRow);
+            } catch (Exception ignored) {
+            }
+            return true;
+        }
+        if (preference == mSingleRow) {
+            int contentMode = PrefsBridge.getStringAsInt("prefs_key_system_ui_statusbar_battery_detail_content", 1);
+            if (mContent != null && mContent.getValue() != null) {
+                try {
+                    contentMode = Integer.parseInt(mContent.getValue());
+                } catch (Exception ignored) {
+                }
+            }
+            updateMultiLineVisibility(contentMode, Boolean.TRUE.equals(newValue));
+            return true;
+        }
         return false;
+    }
+
+    private void updateMultiLineVisibility(int contentMode, boolean singleRow) {
+        boolean isMultiLine = (contentMode == 1 || contentMode == 4 || contentMode == 5) && !singleRow;
+        if (mLineSpacing != null) {
+            mLineSpacing.setVisible(isMultiLine);
+        }
+        if (mAlign != null) {
+            mAlign.setVisible(isMultiLine);
+        }
     }
 }

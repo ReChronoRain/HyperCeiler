@@ -42,6 +42,10 @@ import com.sevtinge.hyperceiler.libhook.utils.hookapi.tool.AppsTool;
 import io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam;
 import io.github.libxposed.api.XposedInterface;
 
+import java.lang.ref.WeakReference;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+
 /**
  * 磁贴工具基类
  * <p>
@@ -102,6 +106,10 @@ public abstract class TileUtils extends BaseHook {
     private TileConfig mConfig;
     private Class<?> mResourceIconClass;
     private Class<?> mExpandableClass;
+    @Nullable
+    private Field mTileSpecField;
+    @Nullable
+    private Method mGetTileSpecMethod;
     private volatile boolean mIsRegistered = false;
 
     // ==================== 抽象方法 ====================
@@ -226,9 +234,17 @@ public abstract class TileUtils extends BaseHook {
             return;
         }
 
-        // 缓存常用 Class
+        // 缓存常用 Class 与 tileSpec 访问入口（供热重载后恢复识别）
         mResourceIconClass = findClassIfExists(CLASS_RESOURCE_ICON);
         mExpandableClass = findClassIfExists(CLASS_EXPANDABLE);
+        mTileSpecField = findFieldInHierarchy(mConfig.getTileClass(), "mTileSpec");
+        if (mTileSpecField != null) {
+            mTileSpecField.setAccessible(true);
+        }
+        mGetTileSpecMethod = findMethodInHierarchy(mConfig.getTileClass(), "getTileSpec");
+        if (mGetTileSpecMethod != null) {
+            mGetTileSpecMethod.setAccessible(true);
+        }
 
         if (mResourceIconClass == null) {
             XposedLog.e(TAG, "ResourceIcon class not found, tile hooks may not work");return;
@@ -365,6 +381,7 @@ public abstract class TileUtils extends BaseHook {
 
         // 标记为自定义磁贴
         com.sevtinge.hyperceiler.libhook.base.BaseHook.setAdditionalInstanceField(tile, FIELD_CUSTOM_NAME, mConfig.getTileName());
+        rememberTileInstance(tile);
 
         // 初始化磁贴
         initializeTile(tile);
@@ -376,12 +393,12 @@ public abstract class TileUtils extends BaseHook {
      * 初始化磁贴
      */
     private void initializeTile(Object tile) {
+        com.sevtinge.hyperceiler.libhook.base.BaseHook.callMethod(tile, "setTileSpec", mConfig.getTileName());
         Object handler = com.sevtinge.hyperceiler.libhook.base.BaseHook.getObjectField(tile, "mHandler");
         if (handler != null) {
             com.sevtinge.hyperceiler.libhook.base.BaseHook.callMethod(handler, "sendEmptyMessage", 12);
             com.sevtinge.hyperceiler.libhook.base.BaseHook.callMethod(handler, "sendEmptyMessage", 11);
         }
-        com.sevtinge.hyperceiler.libhook.base.BaseHook.callMethod(tile, "setTileSpec", mConfig.getTileName());
     }
 
     //==================== Hook 磁贴方法 ====================
@@ -454,12 +471,20 @@ public abstract class TileUtils extends BaseHook {
         safeHookMethod(tileClass, "handleSetListening", boolean.class, new IMethodHook() {
             @Override
             public void before(HookParam param) {
-                if (!shouldHandle(param)) return;
+                Object tile = param.getThisObject();
+                boolean wasUntagged = mConfig.isCustomTile()
+                    && tile != null
+                    && com.sevtinge.hyperceiler.libhook.base.BaseHook.getAdditionalInstanceField(
+                        tile, FIELD_CUSTOM_NAME) == null;
+                if (!shouldHandle(tile)) return;
 
                 TileContext ctx = new TileContext(param);
                 boolean listening = (boolean) param.getArgs()[0];
-                rememberListeningState(param.getThisObject(), listening);
+                rememberListeningState(tile, listening);
                 onListeningChanged(ctx, listening);
+                if (listening && wasUntagged) {
+                    ctx.refreshState();
+                }
                 // 不设置 result，让原方法继续执行
             }
         });
@@ -701,21 +726,90 @@ public abstract class TileUtils extends BaseHook {
     }
 
     private boolean shouldHandle(@Nullable Object tileInstance) {
-        if (!mConfig.isCustomTile()) {
-            return true; // 覆写模式，始终处理
-        }
-
         if (tileInstance == null) {
             return false;
         }
 
+        Class<?> tileClass = mConfig.getTileClass();
+        if (tileClass != null && !tileClass.isInstance(tileInstance)) {
+            return false;
+        }
+
+        if (!mConfig.isCustomTile()) {
+            return true; // 覆写模式，始终处理
+        }
+
+        String expectedName = mConfig.getTileName();
         String tileName = (String) com.sevtinge.hyperceiler.libhook.base.BaseHook.getAdditionalInstanceField(
             tileInstance, FIELD_CUSTOM_NAME);
-        return mConfig.getTileName().equals(tileName);
+        if (tileName != null) {
+            if (expectedName.equals(tileName)) {
+                rememberTileInstance(tileInstance);
+                return true;
+            }
+            return false;
+        }
+
+        // API 102 热重载后 ExtraFields 会随旧 ClassLoader 清空，从宿主 QSTileImpl 的 tileSpec 恢复识别
+        String hostSpec = resolveHostTileSpec(tileInstance);
+        if (hostSpec != null && !hostSpec.isEmpty()) {
+            com.sevtinge.hyperceiler.libhook.base.BaseHook.setAdditionalInstanceField(
+                tileInstance, FIELD_CUSTOM_NAME, hostSpec);
+            if (expectedName.equals(hostSpec)) {
+                rememberTileInstance(tileInstance);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @Nullable
+    private String resolveHostTileSpec(@NonNull Object tileInstance) {
+        try {
+            if (mTileSpecField != null) {
+                Object value = mTileSpecField.get(tileInstance);
+                if (value instanceof String spec && !spec.isEmpty()) {
+                    return spec;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            if (mGetTileSpecMethod != null) {
+                Object value = mGetTileSpecMethod.invoke(tileInstance);
+                if (value instanceof String spec && !spec.isEmpty()) {
+                    return spec;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            Object state = com.sevtinge.hyperceiler.libhook.base.BaseHook.getObjectField(tileInstance, "mState");
+            if (state != null) {
+                Object value = com.sevtinge.hyperceiler.libhook.base.BaseHook.getObjectField(state, "spec");
+                if (value instanceof String spec && !spec.isEmpty()) {
+                    return spec;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
     }
 
     private String hotReloadStateKey(String suffix) {
         return HOT_RELOAD_STATE_PREFIX + getClass().getName() + '.' + suffix;
+    }
+
+    private void rememberTileInstance(@NonNull Object tileInstance) {
+        WeakReference<?> existing = BaseHook.getHotReloadRuntimeState(
+            hotReloadStateKey("instance"), WeakReference.class
+        );
+        if (existing != null && existing.get() == tileInstance) {
+            return;
+        }
+        BaseHook.putHotReloadRuntimeState(
+            hotReloadStateKey("instance"), new WeakReference<>(tileInstance)
+        );
     }
 
     /**
@@ -723,6 +817,7 @@ public abstract class TileUtils extends BaseHook {
      * 新 generation 可以立即为仍在监听的磁贴重新建立 Observer/Receiver。
      */
     private void rememberListeningState(@NonNull Object tileInstance, boolean listening) {
+        rememberTileInstance(tileInstance);
         if (!listening) {
             BaseHook.putHotReloadRuntimeState(hotReloadStateKey("tile"), null);
             BaseHook.putHotReloadRuntimeState(hotReloadStateKey("active"), null);
@@ -733,23 +828,32 @@ public abstract class TileUtils extends BaseHook {
     }
 
     private void restoreListeningStateAfterHotReload() {
-        if (!mConfig.isCustomTile()
-            && !isMethodOverridden("onListeningChanged", TileContext.class, boolean.class)) {
-            return;
-        }
         Boolean active = BaseHook.getHotReloadRuntimeState(
             hotReloadStateKey("active"), Boolean.class
         );
-        Object tile = BaseHook.getHotReloadRuntimeState(hotReloadStateKey("tile"), Object.class);
-        if (!Boolean.TRUE.equals(active) || tile == null || !shouldHandle(tile)) {
+        Object tile = null;
+        WeakReference<?> ref = BaseHook.getHotReloadRuntimeState(
+            hotReloadStateKey("instance"), WeakReference.class
+        );
+        if (ref != null) {
+            tile = ref.get();
+        }
+        if (tile == null) {
+            tile = BaseHook.getHotReloadRuntimeState(hotReloadStateKey("tile"), Object.class);
+        }
+        if (tile == null || !shouldHandle(tile)) {
             return;
         }
         try {
             TileContext ctx = new TileContext(tile, new Object[]{true}, null);
-            onListeningChanged(ctx, true);
+            if (Boolean.TRUE.equals(active)
+                && (mConfig.isCustomTile()
+                    || isMethodOverridden("onListeningChanged", TileContext.class, boolean.class))) {
+                onListeningChanged(ctx, true);
+            }
             ctx.refreshState();
         } catch (Throwable t) {
-            XposedLog.e(TAG, "Failed to restore active tile listener after hot reload", t);
+            XposedLog.e(TAG, "Failed to restore tile state after hot reload", t);
         }
     }
 
@@ -857,6 +961,32 @@ public abstract class TileUtils extends BaseHook {
     /**
      * 安全 Hook 方法（忽略方法不存在的情况）
      */
+    @Nullable
+    private static Method findMethodInHierarchy(@Nullable Class<?> clazz, String methodName, Class<?>... paramTypes) {
+        Class<?> current = clazz;
+        while (current != null && current != Object.class) {
+            try {
+                return current.getDeclaredMethod(methodName, paramTypes);
+            } catch (NoSuchMethodException ignored) {
+                current = current.getSuperclass();
+            }
+        }
+        return null;
+    }
+
+    @Nullable
+    private static Field findFieldInHierarchy(@Nullable Class<?> clazz, String fieldName) {
+        Class<?> current = clazz;
+        while (current != null && current != Object.class) {
+            try {
+                return current.getDeclaredField(fieldName);
+            } catch (NoSuchFieldException ignored) {
+                current = current.getSuperclass();
+            }
+        }
+        return null;
+    }
+
     private void safeHookMethod(Class<?> clazz, String methodName, Object... paramsAndCallback) {
         try {
             // 提取参数类型（排除最后一个回调）
@@ -872,13 +1002,18 @@ public abstract class TileUtils extends BaseHook {
                 }
             }
 
-            // 检查方法是否存在
-            clazz.getDeclaredMethod(methodName, paramTypes);
+            Method method = findMethodInHierarchy(clazz, methodName, paramTypes);
+            if (method == null) {
+                XposedLog.d(TAG, "Method not found (skipping): " + clazz.getSimpleName() + "." + methodName);
+                return;
+            }
 
-            // 存在则 Hook
-            findAndHookMethod(clazz, methodName, paramsAndCallback);
-        } catch (NoSuchMethodException e) {
-            XposedLog.d(TAG, "Method not found (skipping): " + clazz.getSimpleName() + "." + methodName);
+            Object callback = paramsAndCallback[paramCount];
+            if (callback instanceof IMethodHook methodHook) {
+                hookMethod(method, methodHook);
+            } else {
+                findAndHookMethod(method.getDeclaringClass(), methodName, paramsAndCallback);
+            }
         } catch (Throwable t) {
             XposedLog.e(TAG, "Failed to hook method: " + methodName, t);
         }
@@ -891,9 +1026,17 @@ public abstract class TileUtils extends BaseHook {
         Object... parameterTypes
     ) {
         try {
-            findAndChainMethod(clazz, methodName, hooker, parameterTypes);
-        } catch (NoSuchMethodError e) {
-            XposedLog.d(TAG, "Method not found (skipping): " + clazz.getSimpleName() + "." + methodName);
+            Class<?>[] paramTypes = new Class<?>[parameterTypes.length];
+            for (int i = 0; i < parameterTypes.length; i++) {
+                Object param = parameterTypes[i];
+                paramTypes[i] = (param instanceof Class) ? (Class<?>) param : param.getClass();
+            }
+            Method method = findMethodInHierarchy(clazz, methodName, paramTypes);
+            if (method == null) {
+                XposedLog.d(TAG, "Method not found (skipping): " + clazz.getSimpleName() + "." + methodName);
+                return;
+            }
+            chain(method, hooker);
         } catch (Throwable t) {
             XposedLog.e(TAG, "Failed to chain method: " + methodName, t);
         }

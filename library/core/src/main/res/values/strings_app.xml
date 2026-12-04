@@ -714,9 +714,9 @@
     <string name="system_ui_status_bar_battery_style_font_size">Battery percentage font size</string>
     <string name="system_ui_status_bar_battery_style_font_mark_size">Battery percentage symbol font size</string>
     <string name="system_ui_status_bar_battery_style_vertical_offset">Up and down offset of battery percentage symbol</string>
-    <string name="system_ui_statusbar_battery_detail">Battery info</string>
-    <string name="system_ui_statusbar_battery_detail_title">Display battery info</string>
-    <string name="system_ui_statusbar_battery_detail_enable">Display battery info</string>
+    <string name="system_ui_statusbar_battery_detail">Hardware indicator</string>
+    <string name="system_ui_statusbar_battery_detail_title">Hardware indicator</string>
+    <string name="system_ui_statusbar_battery_detail_enable">Enable hardware indicator</string>
     <string name="system_ui_statusbar_battery_detail_content_title">Display content</string>
     <string name="system_ui_statusbar_battery_detail_hide_unit_title">Hide unit</string>
     <string name="system_ui_statusbar_battery_detail_temp_source_title">Temperature source</string>
@@ -725,6 +725,7 @@
     <string name="system_ui_statusbar_battery_detail_at_right_title">Display on the right</string>
     <string name="system_ui_statusbar_battery_detail_temp_decimal_title">Temperature is always displayed as a decimal</string>
     <string name="system_ui_statusbar_battery_detail_positive_title">Current value is always positive</string>
+    <string name="system_ui_statusbar_battery_detail_watt_positive_title">Wattage value is always positive</string>
     <string name="system_ui_statusbar_battery_detail_fix_current_ratio_title">Fix current value ratio on some devices</string>
     <string name="system_ui_statusbar_battery_detail_single_row_title">Display in single row</string>
     <string name="system_ui_statusbar_battery_detail_reverse_order_title">Reverse order</string>
