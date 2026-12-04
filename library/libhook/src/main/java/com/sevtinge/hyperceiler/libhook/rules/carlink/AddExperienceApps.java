@@ -49,6 +49,7 @@ public class AddExperienceApps extends BaseHook {
 
     private Method mBuildAppLists;
     private Method mBuildExperienceAppList;
+    private Method mIsExperienceApp;
     private Constructor<?> mAppWhiteItemConstructor;
     private Method mGetPackageName;
     private Method mSetAppMode;
@@ -77,6 +78,7 @@ public class AddExperienceApps extends BaseHook {
                 )).singleOrNull()
         );
         mBuildAppLists = findMethodExactIfExists(appManagerClass, "v0", List.class);
+        mIsExperienceApp = findMethodExactIfExists(appManagerClass, "f0", String.class);
 
         Class<?> appWhiteItemClass = requiredMember("AppWhiteItemClass", bridge ->
             bridge.findClass(FindClass.create()
@@ -105,6 +107,7 @@ public class AddExperienceApps extends BaseHook {
                 )).singleOrNull()
         );
         if (mBuildAppLists == null
+            || mIsExperienceApp == null
             || mGetPackageName == null
             || mSetAppMode == null) {
             throw new IllegalStateException("Required CarWith appMode methods were not found");
@@ -157,6 +160,22 @@ public class AddExperienceApps extends BaseHook {
                     }
                 }
                 args[0] = merged;
+            }
+        });
+
+        hookMethod(mIsExperienceApp, new IMethodHook() {
+            @Override
+            public void after(HookParam param) {
+                Object[] args = param.getArgs();
+                if (Boolean.TRUE.equals(param.getResult())
+                    || args == null
+                    || args.length == 0
+                    || !(args[0] instanceof String packageName)) {
+                    return;
+                }
+                if (getAppModeOverrides().containsKey(packageName)) {
+                    param.setResult(true);
+                }
             }
         });
 
