@@ -762,6 +762,8 @@
     <string name="system_ui_statusbar_clock_editor_p">狀態欄日期時鐘格式</string>
     <string name="system_ui_disable_clock_synch">狀態欄時鐘設定不同步</string>
     <string name="system_ui_disable_clock_synch_desc">大通知欄時鐘不再與狀態欄時鐘格式同步</string>
+    <string name="system_ui_statusbar_clock_transition_anim">優化不同時鐘內容切換動畫</string>
+    <string name="system_ui_statusbar_clock_transition_anim_desc">實驗性功能，可能帶來大幅效能消耗或其他問題</string>
     <string name="system_ui_statusbar_clock_show">顯示</string>
     <string name="system_ui_statusbar_clock_layout_s">狀態欄時鐘</string>
     <string name="system_ui_statusbar_clock_layout_b">通知欄大時鐘</string>

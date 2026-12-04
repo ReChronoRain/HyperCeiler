@@ -222,6 +222,9 @@ object StatusBarClockNew : BaseHook() {
 
     override fun init() {
         registerHotReloadCleanup { secondsFrameCallback.dispose() }
+        if (PrefsBridge.getBoolean("system_ui_statusbar_clock_transition_anim", false)) {
+            StatusBarClockTransition.init(lpparam.classLoader, lpparam.packageName)
+        }
         registerHotReloadCleanup {
             if (formatExecutorHolder.isInitialized()) {
                 formatExecutorHolder.value.shutdownNow()
@@ -524,6 +527,7 @@ object StatusBarClockNew : BaseHook() {
                         method.invoke(view)
                     }
                 }
+                StatusBarClockTransition.syncGhostTextIfVisible()
             }
         }
 

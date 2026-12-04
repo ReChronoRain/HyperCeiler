@@ -36,6 +36,12 @@
             android:summary="@string/system_ui_disable_clock_synch_desc"
             android:title="@string/system_ui_disable_clock_synch" />
 
+        <SwitchPreference
+            android:defaultValue="false"
+            android:key="prefs_key_system_ui_statusbar_clock_transition_anim"
+            android:summary="@string/system_ui_statusbar_clock_transition_anim_desc"
+            android:title="@string/system_ui_statusbar_clock_transition_anim" />
+
     </PreferenceCategory>
 
     <PreferenceCategory

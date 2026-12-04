@@ -843,6 +843,8 @@
     <string name="system_ui_statusbar_clock_editor_p">Status bar date clock format</string>
     <string name="system_ui_disable_clock_synch">Don\'t sync status bar clock settings</string>
     <string name="system_ui_disable_clock_synch_desc">The big Notification shade clock is no longer synchronized with the status bar clock format</string>
+    <string name="system_ui_statusbar_clock_transition_anim">Optimize clock content transition animation</string>
+    <string name="system_ui_statusbar_clock_transition_anim_desc">Experimental feature, may cause significant performance overhead or other issues</string>
     <string name="system_ui_statusbar_clock_show">Show</string>
     <string name="system_ui_statusbar_clock_layout_s">Status bar clock</string>
     <string name="system_ui_statusbar_clock_layout_b">Notification shade big clock</string>

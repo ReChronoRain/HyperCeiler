@@ -801,6 +801,8 @@
     <string name="system_ui_statusbar_clock_double_spacing_desc">仅在双排显示下生效</string>
     <string name="system_ui_disable_clock_synch">不同步状态栏时钟设置</string>
     <string name="system_ui_disable_clock_synch_desc">通知中心大时钟不再同步状态栏时钟格式</string>
+    <string name="system_ui_statusbar_clock_transition_anim">优化不同时钟内容切换动画</string>
+    <string name="system_ui_statusbar_clock_transition_anim_desc">实验性功能，可能带来大幅性能消耗或其他问题</string>
     <string name="system_ui_statusbar_clock_pad_show">Pad 相关</string>
     <string name="system_ui_statusbar_clock_pad_hide">隐藏状态栏日期时钟</string>
     <string name="system_ui_statusbar_clock_layout_p">状态栏日期时钟</string>
