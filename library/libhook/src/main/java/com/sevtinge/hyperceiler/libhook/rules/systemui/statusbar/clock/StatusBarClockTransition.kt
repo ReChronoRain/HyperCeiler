@@ -20,7 +20,6 @@ package com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.clock
 
 import android.content.Context
 import android.content.res.Configuration
-import android.graphics.Color
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.os.Build
@@ -79,7 +78,6 @@ internal object StatusBarClockTransition {
     private var transitionActive: Boolean = false
     private var lastGhostBlurBucket: Int = 0
     private var lastBigBlurBucket: Int = 0
-    private var statusBarStartColor: Int = Color.WHITE
     private var ghostStyleCaptured: Boolean = false
 
     private var viewPropertyAlpha: Any? = null
@@ -308,7 +306,6 @@ internal object StatusBarClockTransition {
             if (bigTimeExpectedAlpha <= 0.01f) {
                 bigTimeExpectedAlpha = 1f
             }
-            statusBarStartColor = sbClock.currentTextColor
             ghostStyleCaptured = false
         }
 
@@ -340,10 +337,11 @@ internal object StatusBarClockTransition {
         // 3. 计算与原生大时钟完全一致的起点与位移轨迹
         positionGhostView(ghost, headerView, sbClock, expandController, clampedProgress, padPx, ghostScale)
 
-        // 4. 颜色同步过渡（从状态栏文字色柔和过渡至通知中心时钟色）
-        val blendedColor = blendArgb(statusBarStartColor, bigTime.currentTextColor, smoothstep(0.0f, 0.65f, t))
-        if (ghost.currentTextColor != blendedColor) {
-            ghost.setTextColor(blendedColor)
+        // 4. 颜色直接同步原生 MiuiNotificationHeaderView.updateBigTimeColor() 实时计算好的 bigTime 文字色
+        //    （原生已根据前景深浅色及下拉进度 mWhiteFraction 准确插值，避免多状态栏下 sbClock 颜色滞后导致黑底黑字）
+        val targetColor = bigTime.currentTextColor
+        if (ghost.currentTextColor != targetColor) {
+            ghost.setTextColor(targetColor)
         }
 
         if (ghostAlpha > 0.005f) {
@@ -597,15 +595,6 @@ internal object StatusBarClockTransition {
         return k * k * (3f - 2f * k)
     }
 
-    private fun blendArgb(fromColor: Int, toColor: Int, fraction: Float): Int {
-        val f = fraction.coerceIn(0f, 1f)
-        val inv = 1f - f
-        val a = (Color.alpha(fromColor) * inv + Color.alpha(toColor) * f + 0.5f).toInt()
-        val r = (Color.red(fromColor) * inv + Color.red(toColor) * f + 0.5f).toInt()
-        val g = (Color.green(fromColor) * inv + Color.green(toColor) * f + 0.5f).toInt()
-        val b = (Color.blue(fromColor) * inv + Color.blue(toColor) * f + 0.5f).toInt()
-        return Color.argb(a, r, g, b)
-    }
 
     private fun cleanupOnHotReload() {
         val ghost = ghostClockRef?.get()
