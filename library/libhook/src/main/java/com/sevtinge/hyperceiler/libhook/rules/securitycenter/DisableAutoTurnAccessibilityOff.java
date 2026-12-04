@@ -1,19 +1,19 @@
 package com.sevtinge.hyperceiler.libhook.rules.securitycenter;
 
 import com.sevtinge.hyperceiler.libhook.base.BaseHook;
-import io.github.lingqiqi5211.ezhooktool.xposed.java.IMethodHook;
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.dexkit.IDexKit;
 
 import org.luckypray.dexkit.DexKitBridge;
 import org.luckypray.dexkit.query.FindMethod;
-import org.luckypray.dexkit.query.matchers.ClassMatcher;
 import org.luckypray.dexkit.query.matchers.MethodMatcher;
-import org.luckypray.dexkit.result.MethodData;
 import org.luckypray.dexkit.result.base.BaseData;
 
 import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.List;
 
 import io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam;
+import io.github.lingqiqi5211.ezhooktool.xposed.java.IMethodHook;
 
 public class DisableAutoTurnAccessibilityOff extends BaseHook {
     private Method mRemoveAccessibilityMethod;
@@ -25,25 +25,43 @@ public class DisableAutoTurnAccessibilityOff extends BaseHook {
 
     @Override
     protected boolean initDexKit() {
-        mRemoveAccessibilityMethod = requiredMember("RemoveAccessibility", new IDexKit() {
+        // 新版安全服务移除了 "try to remove: " 日志字符串，优先按写入 enabled_accessibility_services 的方法特征匹配
+        mRemoveAccessibilityMethod = optionalMember("RemoveAccessibilityNew", new IDexKit() {
             @Override
             public BaseData dexkit(DexKitBridge bridge) throws ReflectiveOperationException {
-                MethodData methodData = bridge.findMethod(FindMethod.create()
+                return bridge.findMethod(FindMethod.create()
                     .matcher(MethodMatcher.create()
-                        .usingStrings("try to remove: ")
+                        .returnType(List.class)
+                        .paramTypes(List.class)
+                        .usingStrings("enabled_accessibility_services", ":")
+                        .addInvoke("Landroid/provider/Settings$Secure;->putString(Landroid/content/ContentResolver;Ljava/lang/String;Ljava/lang/String;)Z")
                     )).singleOrNull();
-                return methodData;
             }
         });
-        return true;
+        if (mRemoveAccessibilityMethod == null) {
+            mRemoveAccessibilityMethod = optionalMember("RemoveAccessibility", new IDexKit() {
+                @Override
+                public BaseData dexkit(DexKitBridge bridge) throws ReflectiveOperationException {
+                    return bridge.findMethod(FindMethod.create()
+                        .matcher(MethodMatcher.create()
+                            .usingStrings("try to remove: ")
+                        )).singleOrNull();
+                }
+            });
+        }
+        return mRemoveAccessibilityMethod != null;
     }
 
     @Override
     public void init() {
+        if (mRemoveAccessibilityMethod == null) {
+            return;
+        }
+        final boolean returnsList = List.class.isAssignableFrom(mRemoveAccessibilityMethod.getReturnType());
         hookMethod(mRemoveAccessibilityMethod, new IMethodHook() {
             @Override
             public void before(HookParam param) {
-                param.setResult(null);
+                param.setResult(returnsList ? new ArrayList<>() : null);
             }
         });
     }

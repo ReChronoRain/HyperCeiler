@@ -27,34 +27,45 @@ import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
 import com.sevtinge.hyperceiler.libhook.base.BaseHook;
 
 import java.lang.reflect.Field;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam;
 import io.github.lingqiqi5211.ezhooktool.xposed.java.IMethodHook;
 
 public class AppDefaultSort extends BaseHook {
 
-    Class<?> mAppManagerCls;
-    String fragCls = null;
+    private Class<?> mAppManagerCls;
+    private volatile String fragCls = null;
+    private final AtomicBoolean mFragmentHooked = new AtomicBoolean(false);
 
     @Override
     public void init() {
 
         mAppManagerCls = findClassIfExists("com.miui.appmanager.AppManagerMainActivity");
+        if (mAppManagerCls == null) return;
+
+        final Class<?> fragXCls = findClassIfExists("androidx.fragment.app.Fragment");
 
         findAndHookMethod(mAppManagerCls, "onCreate", Bundle.class, new IMethodHook() {
             @Override
             public void before(HookParam param) {
                 param.getArgs()[0] = checkBundle((Bundle) param.getArgs()[0]);
-                Class<?> mFragXCls = findClassIfExists("androidx.fragment.app.Fragment");
-                Field[] fields = param.getThisObject().getClass().getDeclaredFields();
-                for (Field field : fields) {
-                    if (Fragment.class.isAssignableFrom(field.getType()) || (mFragXCls != null && mFragXCls.isAssignableFrom(field.getType()))) {
-                        fragCls = field.getType().getCanonicalName();
-                        break;
+                if (mFragmentHooked.get()) {
+                    return;
+                }
+                String resolvedFragCls = fragCls;
+                if (resolvedFragCls == null) {
+                    Field[] fields = param.getThisObject().getClass().getDeclaredFields();
+                    for (Field field : fields) {
+                        if (Fragment.class.isAssignableFrom(field.getType()) || (fragXCls != null && fragXCls.isAssignableFrom(field.getType()))) {
+                            resolvedFragCls = field.getType().getCanonicalName();
+                            fragCls = resolvedFragCls;
+                            break;
+                        }
                     }
                 }
-                if (fragCls != null) {
-                    hookAllMethods(fragCls, "onActivityCreated", new IMethodHook() {
+                if (resolvedFragCls != null && mFragmentHooked.compareAndSet(false, true)) {
+                    hookAllMethods(resolvedFragCls, "onActivityCreated", new IMethodHook() {
                         @Override
                         public void before(final HookParam param) {
                             try {

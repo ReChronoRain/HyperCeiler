@@ -39,9 +39,13 @@ import com.sevtinge.hyperceiler.common.log.XposedLog;
 import com.sevtinge.hyperceiler.libhook.R;
 import com.sevtinge.hyperceiler.libhook.base.BaseHook;
 
+import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
 import java.lang.reflect.Member;
 import java.lang.reflect.Method;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 import io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam;
 import io.github.lingqiqi5211.ezhooktool.xposed.java.IMethodHook;
@@ -50,8 +54,16 @@ public class AppDetails extends BaseHook {
 
     private Class<?> mAmAppInfoCls;
     private Class<?> mFragmentCls;
-    private Object mSupportFragment = null;
-    private PackageInfo mLastPackageInfo;
+    private volatile WeakReference<Object> mSupportFragmentRef = new WeakReference<>(null);
+    private volatile WeakReference<Activity> mLastActivityRef = new WeakReference<>(null);
+    private volatile PackageInfo mLastPackageInfo;
+
+    private final ConcurrentHashMap<Class<?>, Optional<Field>> mPackageInfoFieldCache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Class<?>, Field> mPrefCategoryFieldCache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Class<?>, String> mPrefManagerCtxMethodCache = new ConcurrentHashMap<>();
+    private final Set<Method> mHookedAddPrefMethods = ConcurrentHashMap.newKeySet();
+    private final Set<Class<?>> mHookedClickFragmentClasses = ConcurrentHashMap.newKeySet();
+    private volatile Class<?> mTextPrefCls;
 
     @Override
     public void init() {
@@ -66,9 +78,6 @@ public class AppDetails extends BaseHook {
         }
     }
 
-    /**
-     * 初始化类引用
-     */
     private void initClasses() {
         mAmAppInfoCls = findClassIfExists("com.miui.appmanager.AMAppInfomationActivity");
         mFragmentCls = findClassIfExists("androidx.fragment.app.Fragment");
@@ -78,9 +87,6 @@ public class AppDetails extends BaseHook {
         }
     }
 
-    /**
-     * 检查是否存在旧方法
-     */
     private boolean isOldMethodFound() {
         for (Member method : mAmAppInfoCls.getDeclaredMethods()) {
             if (method.getName().equals("onLoadFinished")) {
@@ -90,25 +96,34 @@ public class AppDetails extends BaseHook {
         return false;
     }
 
-    /**
-     * Hook Fragment 构造函数
-     */
+    private Field getPackageInfoField(Class<?> cls) {
+        Optional<Field> cached = mPackageInfoFieldCache.get(cls);
+        if (cached != null) {
+            return cached.orElse(null);
+        }
+        Field found = com.sevtinge.hyperceiler.libhook.base.BaseHook.findFirstFieldByExactType(
+            cls, PackageInfo.class);
+        if (found != null) {
+            found.setAccessible(true);
+            mPackageInfoFieldCache.put(cls, Optional.of(found));
+            return found;
+        }
+        mPackageInfoFieldCache.put(cls, Optional.empty());
+        return null;
+    }
+
     private void hookFragmentConstructor() {
         findAndHookConstructor(mFragmentCls, new IMethodHook() {
             @Override
             public void before(HookParam param) {
-                Field piField = com.sevtinge.hyperceiler.libhook.base.BaseHook.findFirstFieldByExactType(
-                    param.getThisObject().getClass(), PackageInfo.class);
-                if (piField != null) {
-                    mSupportFragment = param.getThisObject();
+                Object thiz = param.getThisObject();
+                if (getPackageInfoField(thiz.getClass()) != null) {
+                    mSupportFragmentRef = new WeakReference<>(thiz);
                 }
             }
         });
     }
 
-    /**
-     * Hook 应用详情 Activity 的 onCreate
-     */
     private void hookAppDetailsActivity() {
         findAndHookMethod(mAmAppInfoCls, "onCreate", Bundle.class, new IMethodHook() {
             @Override
@@ -119,11 +134,9 @@ public class AppDetails extends BaseHook {
         });
     }
 
-    /**
-     * 处理 Activity 创建后的逻辑
-     */
     private void handleActivityCreated(Activity act) {
         try {
+            mLastActivityRef = new WeakReference<>(act);
             Object fragment = findFragment(act);
             if (fragment == null) {
                 XposedLog.i(TAG, getPackageName(), "Unable to find fragment");
@@ -131,11 +144,13 @@ public class AppDetails extends BaseHook {
             }
 
             Resources modRes = getModuleRes(act);
-            if (!initPackageInfo(fragment)) {
+            PackageInfo packageInfo = readPackageInfo(fragment);
+            if (packageInfo == null) {
                 XposedLog.i(TAG, getPackageName(),
                     "Unable to find field/class/method in SecurityCenter to hook");
                 return;
             }
+            mLastPackageInfo = packageInfo;
 
             Method addPrefMethod = getAddPreferenceMethod(fragment);
             if (addPrefMethod == null) {
@@ -143,36 +158,26 @@ public class AppDetails extends BaseHook {
             }
 
             hookAddPreferenceMethod(addPrefMethod);
-            addCustomPreferences(addPrefMethod, fragment, modRes);
-            hookPreferenceTreeClick(fragment, act, modRes);} catch (Throwable t) {
+            addCustomPreferences(addPrefMethod, fragment, packageInfo, modRes);
+            hookPreferenceTreeClick(fragment);
+        } catch (Throwable t) {
             XposedLog.w(TAG, getPackageName(), "handleActivityCreated error", t);
         }
     }
 
-    /**
-     * 查找 Fragment
-     */
     private Object findFragment(Activity act) {
         Object contentFrag = act.getFragmentManager().findFragmentById(android.R.id.content);
-        return contentFrag != null ? contentFrag : mSupportFragment;
+        return contentFrag != null ? contentFrag : mSupportFragmentRef.get();
     }
 
-    /**
-     * 初始化 PackageInfo
-     */
-    private boolean initPackageInfo(Object fragment) throws IllegalAccessException {
-        Field piField = com.sevtinge.hyperceiler.libhook.base.BaseHook.findFirstFieldByExactType(
-            fragment.getClass(), PackageInfo.class);
+    private PackageInfo readPackageInfo(Object fragment) throws IllegalAccessException {
+        Field piField = getPackageInfoField(fragment.getClass());
         if (piField == null) {
-            return false;
+            return null;
         }
-        mLastPackageInfo = (PackageInfo) piField.get(fragment);
-        return mLastPackageInfo != null;
+        return (PackageInfo) piField.get(fragment);
     }
 
-    /**
-     * 获取添加偏好设置的方法
-     */
     private Method getAddPreferenceMethod(Object fragment) {
         Method[] addPrefMethods = com.sevtinge.hyperceiler.libhook.base.BaseHook.findMethodsByExactParameters(
             fragment.getClass(), void.class, String.class, String.class, String.class);
@@ -185,10 +190,10 @@ public class AppDetails extends BaseHook {
         return addPrefMethods[0];
     }
 
-    /**
-     * Hook 添加偏好设置方法 - 替换 noClickTextPreference 为 TextPreference
-     */
     private void hookAddPreferenceMethod(Method addPrefMethod) {
+        if (!mHookedAddPrefMethods.add(addPrefMethod)) {
+            return;
+        }
         com.sevtinge.hyperceiler.libhook.base.BaseHook.hookMethod(addPrefMethod, new IMethodHook() {
             @Override
             public void before(HookParam param) {
@@ -198,19 +203,14 @@ public class AppDetails extends BaseHook {
                 ClassLoader cl = thiz.getClass().getClassLoader();
 
                 try {
-                    // 获取 Context
                     Context ctx = getContextFromPreferenceManager(thiz);
                     if (ctx == null) {
                         XposedLog.e(TAG, "Cannot find Context from PreferenceManager!");
                         return;
                     }
 
-                    // 创建 TextPreference
                     Object textPref = createTextPreference(ctx, cl, param.getArgs());
-
-                    // 添加到 PreferenceCategory
                     addPreferenceToCategory(thiz, cl, textPref);
-
                 } catch (Throwable t) {
                     XposedLog.e(TAG, "Error in hookAddPreferenceMethod", t);
                 }
@@ -218,26 +218,31 @@ public class AppDetails extends BaseHook {
         });
     }
 
-    /**
-     * 从 PreferenceManager 获取 Context
-     */
     private Context getContextFromPreferenceManager(Object thiz) {
         Object prefManager = com.sevtinge.hyperceiler.libhook.base.BaseHook.callMethod(thiz, "getPreferenceManager");
-        Method[] ctxMethods = com.sevtinge.hyperceiler.libhook.base.BaseHook.findMethodsByExactParameters(
-            prefManager.getClass(), Context.class);
-
-        if (ctxMethods.length == 0) {
+        if (prefManager == null) {
             return null;
         }
-
-        return (Context) com.sevtinge.hyperceiler.libhook.base.BaseHook.callMethod(prefManager, ctxMethods[0].getName());
+        Class<?> pmClass = prefManager.getClass();
+        String methodName = mPrefManagerCtxMethodCache.get(pmClass);
+        if (methodName == null) {
+            Method[] ctxMethods = com.sevtinge.hyperceiler.libhook.base.BaseHook.findMethodsByExactParameters(
+                pmClass, Context.class);
+            if (ctxMethods.length == 0) {
+                return null;
+            }
+            methodName = ctxMethods[0].getName();
+            mPrefManagerCtxMethodCache.put(pmClass, methodName);
+        }
+        return (Context) com.sevtinge.hyperceiler.libhook.base.BaseHook.callMethod(prefManager, methodName);
     }
 
-    /**
-     * 创建 TextPreference
-     */
     private Object createTextPreference(Context ctx, ClassLoader cl, Object[] args) {
-        Class<?> textPrefCls = com.sevtinge.hyperceiler.libhook.base.BaseHook.findClass("miuix.preference.TextPreference", cl);
+        Class<?> textPrefCls = mTextPrefCls;
+        if (textPrefCls == null) {
+            textPrefCls = com.sevtinge.hyperceiler.libhook.base.BaseHook.findClass("miuix.preference.TextPreference", cl);
+            mTextPrefCls = textPrefCls;
+        }
         Object textPref = com.sevtinge.hyperceiler.libhook.base.BaseHook.newInstance(textPrefCls, ctx);
 
         com.sevtinge.hyperceiler.libhook.base.BaseHook.callMethod(textPref, "setKey", args[0]);
@@ -247,57 +252,53 @@ public class AppDetails extends BaseHook {
         return textPref;
     }
 
-    /**
-     * 添加 Preference 到 Category
-     */
     private void addPreferenceToCategory(Object thiz, ClassLoader cl, Object textPref) throws Exception {
-        Field prefField = com.sevtinge.hyperceiler.libhook.base.BaseHook.findFirstFieldByExactType(
-            thiz.getClass(),
-            com.sevtinge.hyperceiler.libhook.base.BaseHook.findClass("androidx.preference.PreferenceCategory", cl)
-        );
-
+        Class<?> thizClass = thiz.getClass();
+        Field prefField = mPrefCategoryFieldCache.get(thizClass);
         if (prefField == null) {
-            XposedLog.e(TAG, "Cannot find PreferenceCategory field!");
-            return;
+            prefField = com.sevtinge.hyperceiler.libhook.base.BaseHook.findFirstFieldByExactType(
+                thizClass,
+                com.sevtinge.hyperceiler.libhook.base.BaseHook.findClass("androidx.preference.PreferenceCategory", cl)
+            );
+            if (prefField == null) {
+                XposedLog.e(TAG, "Cannot find PreferenceCategory field!");
+                return;
+            }
+            prefField.setAccessible(true);
+            mPrefCategoryFieldCache.put(thizClass, prefField);
         }
 
-        prefField.setAccessible(true);
         Object prefGroup = prefField.get(thiz);
         com.sevtinge.hyperceiler.libhook.base.BaseHook.callMethod(prefGroup, "addPreference", textPref);
     }
 
-    /**
-     * 添加自定义偏好设置项
-     */
-    private void addCustomPreferences(Method addPrefMethod, Object fragment, Resources modRes) throws Exception {
+    private void addCustomPreferences(Method addPrefMethod, Object fragment, PackageInfo packageInfo, Resources modRes) throws Exception {
         Handler handler = new Handler(Looper.getMainLooper());
 
-        // 立即添加的项
         addPrefMethod.invoke(fragment, "apk_versioncode",
             modRes.getString(R.string.app_details_apk_version_code),
-            String.valueOf(mLastPackageInfo.getLongVersionCode()));
+            String.valueOf(packageInfo.getLongVersionCode()));
 
         addPrefMethod.invoke(fragment, "app_uid",
             modRes.getString(R.string.app_details_app_uid),
-            String.valueOf(mLastPackageInfo.applicationInfo.uid));
+            String.valueOf(packageInfo.applicationInfo.uid));
 
         addPrefMethod.invoke(fragment, "data_path",
             modRes.getString(R.string.app_details_data_path),
-            mLastPackageInfo.applicationInfo.dataDir);
+            packageInfo.applicationInfo.dataDir);
 
         addPrefMethod.invoke(fragment, "apk_filename",
             modRes.getString(R.string.app_details_apk_file),
-            mLastPackageInfo.applicationInfo.sourceDir);
+            packageInfo.applicationInfo.sourceDir);
 
         addPrefMethod.invoke(fragment, "min_sdk",
             modRes.getString(R.string.app_details_min_sdk),
-            String.valueOf(mLastPackageInfo.applicationInfo.minSdkVersion));
+            String.valueOf(packageInfo.applicationInfo.minSdkVersion));
 
         addPrefMethod.invoke(fragment, "target_sdk",
             modRes.getString(R.string.app_details_sdk),
-            String.valueOf(mLastPackageInfo.applicationInfo.targetSdkVersion));
+            String.valueOf(packageInfo.applicationInfo.targetSdkVersion));
 
-        // 延迟添加的项
         handler.post(() -> {
             try {
                 addPrefMethod.invoke(fragment, "open_in_market",
@@ -310,37 +311,64 @@ public class AppDetails extends BaseHook {
         });
     }
 
-    /**
-     * Hook 偏好设置树点击事件
-     */
-    private void hookPreferenceTreeClick(Object fragment, Activity act, Resources modRes) {
-        hookAllMethods(fragment.getClass(), "onPreferenceTreeClick", new IMethodHook() {
+    private void hookPreferenceTreeClick(Object fragment) {
+        Class<?> fragClass = fragment.getClass();
+        if (!mHookedClickFragmentClasses.add(fragClass)) {
+            return;
+        }
+        hookAllMethods(fragClass, "onPreferenceTreeClick", new IMethodHook() {
             @SuppressLint("DiscouragedApi")
             @Override
             public void before(HookParam param) {
-                String key = (String) com.sevtinge.hyperceiler.libhook.base.BaseHook.callMethod(param.getArgs()[0], "getKey");
-                String title = (String) com.sevtinge.hyperceiler.libhook.base.BaseHook.callMethod(param.getArgs()[0], "getTitle");
+                Object pref = param.getArgs()[0];
+                if (pref == null) return;
+                String key = (String) com.sevtinge.hyperceiler.libhook.base.BaseHook.callMethod(pref, "getKey");
+                if (key == null) return;
+                if (!"apk_filename".equals(key) && !"data_path".equals(key)
+                    && !"open_in_market".equals(key) && !"open_in_app".equals(key)) {
+                    return;
+                }
 
-                handlePreferenceClick(key, title, act, modRes, param);
+                Activity act = resolveActivity(param.getThisObject());
+                if (act == null) return;
+
+                PackageInfo pkgInfo = null;
+                try {
+                    pkgInfo = readPackageInfo(param.getThisObject());
+                } catch (Throwable ignored) {
+                }
+                if (pkgInfo == null) {
+                    pkgInfo = mLastPackageInfo;
+                }
+                if (pkgInfo == null) return;
+
+                String title = (String) com.sevtinge.hyperceiler.libhook.base.BaseHook.callMethod(pref, "getTitle");
+                Resources modRes = getModuleRes(act);
+                handlePreferenceClick(key, title, act, pkgInfo, modRes, param);
             }
         });
     }
 
-    /**
-     * 处理偏好设置点击事件
-     */
-    private void handlePreferenceClick(String key, String title, Activity act, Resources modRes, HookParam param) {
+    private Activity resolveActivity(Object fragment) {
+        try {
+            Object act = com.sevtinge.hyperceiler.libhook.base.BaseHook.callMethod(fragment, "getActivity");
+            if (act instanceof Activity activity) {
+                return activity;
+            }
+        } catch (Throwable ignored) {
+        }
+        return mLastActivityRef.get();
+    }
+
+    private void handlePreferenceClick(String key, String title, Activity act, PackageInfo pkgInfo, Resources modRes, HookParam param) {
         switch (key) {
-            case "apk_filename" -> handleCopyPath(act, title, mLastPackageInfo.applicationInfo.sourceDir, param);
-            case "data_path" -> handleCopyPath(act, title, mLastPackageInfo.applicationInfo.dataDir, param);
-            case "open_in_market" -> handleOpenInMarket(act, param);
-            case "open_in_app" -> handleOpenInApp(act, modRes, param);
+            case "apk_filename" -> handleCopyPath(act, title, pkgInfo.applicationInfo.sourceDir, param);
+            case "data_path" -> handleCopyPath(act, title, pkgInfo.applicationInfo.dataDir, param);
+            case "open_in_market" -> handleOpenInMarket(act, pkgInfo, param);
+            case "open_in_app" -> handleOpenInApp(act, pkgInfo, modRes, param);
         }
     }
 
-    /**
-     * 处理复制路径
-     */
     private void handleCopyPath(Activity act, String title, String path, HookParam param) {
         ClipboardManager clipboard = (ClipboardManager) act.getSystemService(Context.CLIPBOARD_SERVICE);
         clipboard.setPrimaryClip(ClipData.newPlainText(title, path));
@@ -352,30 +380,23 @@ public class AppDetails extends BaseHook {
         param.setResult(true);
     }
 
-    /**
-     * 处理在应用市场打开
-     */
-    private void handleOpenInMarket(Activity act, HookParam param) {
+    private void handleOpenInMarket(Activity act, PackageInfo pkgInfo, HookParam param) {
         try {
             Intent intent = new Intent(Intent.ACTION_VIEW,
-                Uri.parse("market://details?id=" + mLastPackageInfo.packageName));
+                Uri.parse("market://details?id=" + pkgInfo.packageName));
             intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
             act.startActivity(intent);
         } catch (android.content.ActivityNotFoundException e) {
-            // 降级到 Google Play 网页版
             Intent intent = new Intent(Intent.ACTION_VIEW,
-                Uri.parse("https://play.google.com/store/apps/details?id=" + mLastPackageInfo.packageName));
+                Uri.parse("https://play.google.com/store/apps/details?id=" + pkgInfo.packageName));
             intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
             act.startActivity(intent);
         }
         param.setResult(true);
     }
 
-    /**
-     * 处理启动应用
-     */
-    private void handleOpenInApp(Activity act, Resources modRes, HookParam param) {
-        Intent launchIntent = act.getPackageManager().getLaunchIntentForPackage(mLastPackageInfo.packageName);
+    private void handleOpenInApp(Activity act, PackageInfo pkgInfo, Resources modRes, HookParam param) {
+        Intent launchIntent = act.getPackageManager().getLaunchIntentForPackage(pkgInfo.packageName);
 
         if (launchIntent == null) {
             Toast.makeText(act, modRes.getString(R.string.app_details_nolaunch),
@@ -395,9 +416,6 @@ public class AppDetails extends BaseHook {
         param.setResult(true);
     }
 
-    /**
-     * 从 Intent 获取用户 ID
-     */
     private int getUserIdFromIntent(Activity act) {
         try {
             int uid = act.getIntent().getIntExtra("am_app_uid", -1);
@@ -408,9 +426,6 @@ public class AppDetails extends BaseHook {
         }
     }
 
-    /**
-     * 以指定用户身份启动 Activity
-     */
     private void startActivityAsUser(Activity act, Intent intent, int user) {
         try {
             com.sevtinge.hyperceiler.libhook.base.BaseHook.callMethod(act, "startActivityAsUser", intent,
@@ -420,4 +435,3 @@ public class AppDetails extends BaseHook {
         }
     }
 }
-

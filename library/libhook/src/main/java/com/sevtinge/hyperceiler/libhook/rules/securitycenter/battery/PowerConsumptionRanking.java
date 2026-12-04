@@ -22,7 +22,6 @@ import android.widget.TextView;
 
 import com.sevtinge.hyperceiler.common.log.XposedLog;
 import com.sevtinge.hyperceiler.libhook.base.BaseHook;
-import io.github.lingqiqi5211.ezhooktool.xposed.java.IMethodHook;
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.dexkit.IDexKitList;
 
 import org.luckypray.dexkit.DexKitBridge;
@@ -36,12 +35,15 @@ import org.luckypray.dexkit.result.MethodDataList;
 
 import java.lang.reflect.Method;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam;
+import io.github.lingqiqi5211.ezhooktool.xposed.java.IMethodHook;
 
 public class PowerConsumptionRanking extends BaseHook {
     private List<Class<?>> mMatcher1ClazzList;
     private List<Method> mMiuiVersionCodeMethods;
+    private final AtomicBoolean mRuntimeHooksInstalled = new AtomicBoolean(false);
 
     @Override
     protected boolean useDexKit() {
@@ -81,38 +83,50 @@ public class PowerConsumptionRanking extends BaseHook {
 
     @Override
     public void init() {
-        findAndHookMethod(TextView.class, "setText", CharSequence.class, TextView.BufferType.class, new IMethodHook() {
-            @Override
-            public void before(HookParam param) {
-                Object text = param.getArgs()[0];
-                if (text instanceof CharSequence && text.toString().contains("  |")) {
-                    param.getArgs()[0] = text.toString().replace("  |", " |");
-                }
-            }
-        });
-
         for (Class<?> clazz : mMatcher1ClazzList) {
             XposedLog.d(TAG, getPackageName(), "Current hooking clazz is " + clazz);
             try {
                 hookAllConstructors(clazz, new IMethodHook() {
                     @Override
                     public void before(HookParam param) {
-                        for (Method method : mMiuiVersionCodeMethods) {
-                            XposedLog.d(TAG, getPackageName(), "Current hooking method is " + method);
-                            try {
-                                hookMethod(method, new IMethodHook() {
-                                    @Override
-                                    public void before(HookParam param) {
-                                        param.setResult(false);
-                                    }
-                                });
-                            } catch (Exception ignore) {
-                            }
-                        }
+                        installRuntimeHooksOnce();
                     }
                 });
             } catch (Exception ignored) {
             }
         }
+    }
+
+    private void installRuntimeHooksOnce() {
+        if (!mRuntimeHooksInstalled.compareAndSet(false, true)) {
+            return;
+        }
+        findAndHookMethod(TextView.class, "setText", CharSequence.class, TextView.BufferType.class, new IMethodHook() {
+            @Override
+            public void before(HookParam param) {
+                Object textObj = param.getArgs()[0];
+                if (textObj instanceof CharSequence seq && containsDoubleSpacePipe(seq)) {
+                    param.getArgs()[0] = seq.toString().replace("  |", " |");
+                }
+            }
+        });
+        IMethodHook returnFalse = returnConstant(false);
+        for (Method method : mMiuiVersionCodeMethods) {
+            XposedLog.d(TAG, getPackageName(), "Current hooking method is " + method);
+            try {
+                hookMethod(method, returnFalse);
+            } catch (Exception ignore) {
+            }
+        }
+    }
+
+    private static boolean containsDoubleSpacePipe(CharSequence seq) {
+        int len = seq.length();
+        for (int i = 0; i <= len - 3; i++) {
+            if (seq.charAt(i) == ' ' && seq.charAt(i + 1) == ' ' && seq.charAt(i + 2) == '|') {
+                return true;
+            }
+        }
+        return false;
     }
 }

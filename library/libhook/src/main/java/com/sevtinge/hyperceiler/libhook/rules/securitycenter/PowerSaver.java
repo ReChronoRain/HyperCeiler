@@ -19,7 +19,6 @@
 package com.sevtinge.hyperceiler.libhook.rules.securitycenter;
 
 import com.sevtinge.hyperceiler.libhook.base.BaseHook;
-import io.github.lingqiqi5211.ezhooktool.xposed.java.IMethodHook;
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.dexkit.DexKit;
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.dexkit.IDexKit;
 
@@ -33,11 +32,19 @@ import org.luckypray.dexkit.result.base.BaseData;
 import java.lang.reflect.Method;
 
 import io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam;
+import io.github.lingqiqi5211.ezhooktool.xposed.java.IMethodHook;
 
 public class PowerSaver extends BaseHook {
+    private Method mHangUpStatueMethod;
+
     @Override
-    public void init() {
-        Method method = DexKit.findMember("HangUpStatue", new IDexKit() {
+    protected boolean useDexKit() {
+        return true;
+    }
+
+    @Override
+    protected boolean initDexKit() {
+        mHangUpStatueMethod = DexKit.findMember("HangUpStatue", new IDexKit() {
             @Override
             public BaseData dexkit(DexKitBridge bridge) throws ReflectiveOperationException {
                 MethodData methodData = bridge.findMethod(FindMethod.create()
@@ -49,7 +56,15 @@ public class PowerSaver extends BaseHook {
                 return methodData;
             }
         });
-        hookMethod(method, new IMethodHook() {
+        return mHangUpStatueMethod != null;
+    }
+
+    @Override
+    public void init() {
+        if (mHangUpStatueMethod == null) {
+            return;
+        }
+        hookMethod(mHangUpStatueMethod, new IMethodHook() {
             @Override
             public void before(HookParam param) {
                 param.setResult(null);

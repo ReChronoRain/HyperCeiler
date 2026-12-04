@@ -47,8 +47,21 @@ import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createHook
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.hookAllConstructors
 import io.github.lingqiqi5211.ezhooktool.xposed.java.IMethodHook
 import java.lang.reflect.Method
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 object BlurSecurity : BaseHook() {
+    @Volatile
+    private var topLineBgIdsInitialized = false
+
+    @Volatile
+    private var videoBoxTopLineBgId = 0
+
+    @Volatile
+    private var gameTurboTopLineBgId = 0
+
+    private val lottieHooked = AtomicBoolean(false)
+    private val hookedAdapterClasses = ConcurrentHashMap.newKeySet<Class<*>>()
     override fun useDexKit() = true
 
     override fun initDexKit(): Boolean {
@@ -180,6 +193,10 @@ object BlurSecurity : BaseHook() {
         findAndHookMethod(turboLayoutClass, "getTargetBox", object : IMethodHook {
             override fun after(param: HookParam) {
                 val targetBox = param.result as? View ?: return
+                if (getAdditionalInstanceField(targetBox, "hc_blur_target_box_attached") == true) {
+                    return
+                }
+                setAdditionalInstanceField(targetBox, "hc_blur_target_box_attached", true)
                 val listener = object : View.OnAttachStateChangeListener {
                     override fun onViewAttachedToWindow(view: View) {
                         val mainContent: View? = (view as ViewGroup).getChildAt(0)
@@ -207,6 +224,7 @@ object BlurSecurity : BaseHook() {
                 targetBox.addOnAttachStateChangeListener(listener)
                 registerHotReloadCleanup {
                     targetBox.removeOnAttachStateChangeListener(listener)
+                    removeAdditionalInstanceField(targetBox, "hc_blur_target_box_attached")
                 }
             }
         })
@@ -234,9 +252,11 @@ object BlurSecurity : BaseHook() {
                              * ↳ getPerformanceTextView
                              *   ↳ e(boolean)
                              */
-                            lottieAnimation?.createHook {
-                                replace {
-                                    null
+                            if (lottieHooked.compareAndSet(false, true)) {
+                                lottieAnimation?.createHook {
+                                    replace {
+                                        null
+                                    }
                                 }
                             }
                         }
@@ -260,14 +280,29 @@ object BlurSecurity : BaseHook() {
             ImageView::class.java,
             object : IMethodHook {
                 override fun after(param: HookParam) {
-                    (param.thisObject as? ImageView?)?.let {
-                        if (it.id != View.NO_ID) {
-                            val id = getId(it)
-                            if (id == "video_box_top_line_bg" || id == "game_turbo_top_line_bg") {
-                                it.setImageDrawable(null)
-                                it.visibility = View.GONE
+                    val view = param.thisObject as? ImageView ?: return
+                    val viewId = view.id
+                    if (viewId == View.NO_ID) return
+                    if (!topLineBgIdsInitialized) {
+                        runCatching {
+                            val pkg = view.context?.packageName
+                            if (pkg == "com.miui.securitycenter") {
+                                val res = view.resources
+                                videoBoxTopLineBgId = res.getIdentifier(
+                                    "video_box_top_line_bg", "id", pkg
+                                )
+                                gameTurboTopLineBgId = res.getIdentifier(
+                                    "game_turbo_top_line_bg", "id", pkg
+                                )
+                                topLineBgIdsInitialized = true
                             }
                         }
+                    }
+                    if ((videoBoxTopLineBgId != 0 && viewId == videoBoxTopLineBgId) ||
+                        (gameTurboTopLineBgId != 0 && viewId == gameTurboTopLineBgId)
+                    ) {
+                        view.setImageDrawable(null)
+                        view.visibility = View.GONE
                     }
                 }
             }
@@ -355,6 +390,7 @@ object BlurSecurity : BaseHook() {
                         val listViewAdapterClassName = listView.adapter.javaClass.name
                         val listViewAdapterInnerClass =
                             findClassIfExists($$"$$listViewAdapterClassName$a") ?: return
+                        if (!hookedAdapterClasses.add(listViewAdapterInnerClass)) return
                         com.sevtinge.hyperceiler.libhook.base.BaseHook.hookAllMethods(
                             listViewAdapterInnerClass,
                             "a",

@@ -64,6 +64,7 @@ internal object DexKitCacheManager {
     private const val TAG_DEFAULT = "DexKit"
     private const val DEXKIT_CACHE_DIR = "hyperceiler"
     private const val DEXKIT_CACHE_FILE = "dexkit_cache.json"
+    private const val NOT_FOUND_SENTINEL = "__DEXKIT_NOT_FOUND__"
 
     private val lock = Any()
 
@@ -133,6 +134,12 @@ internal object DexKitCacheManager {
         // 缓存 key 不带前缀，由 strings / lists 分组隐式区分
         // 先尝试命中内存缓存，命中时不创建原生桥
         cache?.getString(key, null)?.let { cached ->
+            if (cached == NOT_FOUND_SENTINEL) {
+                throw IllegalArgumentException(
+                    "DexKit query '$key' found no unique member in ${currentTarget.packageName}" +
+                        " (cached miss)"
+                )
+            }
             return deserializeAndResolve(cached, classLoader) as T
         }
 
@@ -146,12 +153,17 @@ internal object DexKitCacheManager {
             // on a null object reference"：栈里只剩 DexKitCacheManager，既看不出是哪条查询，
             // 也分不清是 0 个候选还是多个候选（设备日志 OS4.0.4.0：FuckMiuiUpload、
             // powerkeeper/CustomRefreshRate 都是这一条）。改为在查询处就地失败，
-            // 异常信息带上查询 key 与包名；类型保持非空，不把 null 往下传。
+            // 同时对 null 结果写入负缓存，避免每次进程冷启动都重新加载 libdexkit.so 全量扫描 APK。
             val baseData: BaseData = try {
-                requireNotNull(iDexKit.dexkit(rawBridge)) {
-                    "DexKit query '$key' found no unique member in ${currentTarget.packageName}" +
-                        " (matcher matched 0 or more than 1 candidate)"
+                val found = iDexKit.dexkit(rawBridge)
+                if (found == null) {
+                    cache?.putString(key, NOT_FOUND_SENTINEL)
+                    throw IllegalArgumentException(
+                        "DexKit query '$key' found no unique member in ${currentTarget.packageName}" +
+                            " (matcher matched 0 or more than 1 candidate)"
+                    )
                 }
+                found
             } catch (e: ReflectiveOperationException) {
                 throw RuntimeException(e)
             }

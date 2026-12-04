@@ -27,12 +27,11 @@ object FuckRiskPkg : BaseHook() {
     override fun useDexKit(): Boolean = true
 
     override fun initDexKit(): Boolean {
-        pkg
-        return true
+        return pkg.isNotEmpty()
     }
 
     private val pkg by lazy<List<Method>> {
-        requiredMemberList("FuckRiskPkg") {
+        optionalMemberList("FuckRiskPkg") {
             it.findMethod {
                 matcher {
                     usingEqStrings(
