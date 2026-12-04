@@ -18,6 +18,7 @@
  */
 package com.sevtinge.hyperceiler.libhook.rules.systemui.plugin
 
+import android.content.ComponentName
 import android.content.ContextWrapper
 import com.sevtinge.hyperceiler.common.log.XposedLog
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge
@@ -49,10 +50,50 @@ import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 
 object NewPluginHelperKt : BaseHook() {
+    private const val HOT_RELOAD_PLUGIN_LOADER_PREFIX = "NewPluginHelperKt.pluginLoader."
+
+    private val COMPONENT_VOLUME = ComponentName(
+        PluginFactory.PLUGIN_COMPONENT_MIUI_SYSTEMUI,
+        "miui.systemui.volume.VolumeDialogPlugin"
+    )
+    private val COMPONENT_QS_TILES = ComponentName(
+        PluginFactory.PLUGIN_COMPONENT_MIUI_SYSTEMUI,
+        "miui.systemui.quicksettings.LocalMiuiQSTilePlugin"
+    )
+    private val COMPONENT_CONTROL_CENTER = ComponentName(
+        PluginFactory.PLUGIN_COMPONENT_MIUI_SYSTEMUI,
+        "miui.systemui.controlcenter.MiuiControlCenter"
+    )
+    private val COMPONENT_NOTIF_STAT = ComponentName(
+        PluginFactory.PLUGIN_COMPONENT_MIUI_SYSTEMUI,
+        "miui.systemui.notification.NotificationStatPluginImpl"
+    )
+    private val COMPONENT_FOCUS_NOTIF = ComponentName(
+        PluginFactory.PLUGIN_COMPONENT_MIUI_SYSTEMUI,
+        "miui.systemui.notification.FocusNotificationPluginImpl"
+    )
+    private val COMPONENT_AOD_SHORTCUT = ComponentName(
+        PluginFactory.PLUGIN_COMPONENT_MIUI_AOD,
+        "com.miui.keyguard.shortcuts.ShortcutPluginImpl"
+    )
+
+    private val KNOWN_PLUGIN_COMPONENTS = listOf(
+        COMPONENT_VOLUME,
+        COMPONENT_QS_TILES,
+        COMPONENT_CONTROL_CENTER,
+        COMPONENT_NOTIF_STAT,
+        COMPONENT_FOCUS_NOTIF,
+        COMPONENT_AOD_SHORTCUT
+    )
+
     private val loadedHookNamesByLoader = WeakHashMap<ClassLoader, MutableSet<String>>()
 
     private val isStyle by lazy {
         PrefsBridge.getStringAsInt("system_ui_others_pct_style", 0)
+    }
+
+    private fun hotReloadPluginLoaderKey(componentName: ComponentName): String {
+        return HOT_RELOAD_PLUGIN_LOADER_PREFIX + componentName.flattenToShortString()
     }
 
     override fun init() {
@@ -61,20 +102,11 @@ object NewPluginHelperKt : BaseHook() {
                 loadedHookNamesByLoader.clear()
             }
         }
-        // from hyperstar2.0
-        /*loadClass("com.android.systemui.shared.plugins.PluginActionManager\$PluginContextWrapper")
-            .constructors.first().createAfterHook {
-                val classLoader = it.thisObject.getObjectFieldAs<ClassLoader>("mClassLoader")
-                runCatching {
-                    onPluginLoadedAll(classLoader)
-                }.onFailure {
-                    _root_ide_package_.com.sevtinge.hyperceiler.common.log.XposedLog.e(TAG, lpparam.packageName, "Failed to create plugin context.")
-                    return@createAfterHook
-                }
-            }*/
 
         // https://github.com/buffcow/Hyper5GSwitch/blob/master/app/src/main/kotlin/cn/buffcow/hyper5g/hooker/PluginLoader.kt
-        loadClass($$"com.android.systemui.shared.plugins.PluginInstance$PluginFactory").findMethod { name("createPluginContext") }.createAfterHook { it ->
+        loadClass($$"com.android.systemui.shared.plugins.PluginInstance$PluginFactory")
+            .findMethod { name("createPluginContext") }
+            .createAfterHook { it ->
                 runCatching {
                     val wrapper = it.result as ContextWrapper
                     onPluginLoaded(PluginFactory(it.thisObject).also { isLoad ->
@@ -89,11 +121,18 @@ object NewPluginHelperKt : BaseHook() {
                     return@createAfterHook
                 }
             }
+
+        // 热重载后已加载的插件不会再触发 createPluginContext，立即从跨代状态恢复插件 hooks
+        for (componentName in KNOWN_PLUGIN_COMPONENTS) {
+            val restoredLoader = getHotReloadRuntimeState(
+                hotReloadPluginLoaderKey(componentName),
+                ClassLoader::class.java
+            ) ?: continue
+            onPluginClassLoaderLoaded(componentName, restoredLoader)
+        }
     }
 
     private fun onPluginLoaded(factory: PluginFactory) {
-        val mCardStyleTiles = getTileList()
-
         val componentName = factory.mComponentName
         val pluginCtx = factory.pluginCtxRef.get()
         if (pluginCtx == null) {
@@ -101,9 +140,17 @@ object NewPluginHelperKt : BaseHook() {
             return
         }
         val classLoader: ClassLoader = pluginCtx.classLoader
+        if (componentName is ComponentName) {
+            putHotReloadRuntimeState(hotReloadPluginLoaderKey(componentName), classLoader)
+            onPluginClassLoaderLoaded(componentName, classLoader)
+        }
+    }
+
+    private fun onPluginClassLoaderLoaded(componentName: ComponentName, classLoader: ClassLoader) {
+        val mCardStyleTiles = getTileList()
 
         when (componentName) {
-            factory.componentNames(1, "miui.systemui.volume.VolumeDialogPlugin") -> {
+            COMPONENT_VOLUME -> {
                 XposedLog.d(TAG, lpparam.packageName, "Plugin for sysui volume loaded.")
 
                 val enabledLoaders = ArrayList<Pair<String, (ClassLoader) -> Unit>>(6)
@@ -162,11 +209,11 @@ object NewPluginHelperKt : BaseHook() {
                 loadClassLoaders(componentName.toString(), classLoader, enabledLoaders)
             }
 
-            factory.componentNames(1, "miui.systemui.quicksettings.LocalMiuiQSTilePlugin"),
-            factory.componentNames(1, "miui.systemui.controlcenter.MiuiControlCenter") -> {
+            COMPONENT_QS_TILES,
+            COMPONENT_CONTROL_CENTER -> {
                 XposedLog.d(TAG, lpparam.packageName, "Plugin for sysui qs tiles && control center loaded.")
 
-                val enabledLoaders = ArrayList<Pair<String, (ClassLoader) -> Unit>>(10)
+                val enabledLoaders = ArrayList<Pair<String, (ClassLoader) -> Unit>>(11)
 
                 if ((isStyle == 1) && (PrefsBridge.getBoolean("system_ui_control_center_qs_brightness_top_value_show") || PrefsBridge.getBoolean("system_ui_control_center_qs_volume_top_value_show"))) {
                     enabledLoaders.add(
@@ -179,7 +226,8 @@ object NewPluginHelperKt : BaseHook() {
 
                 if (PrefsBridge.getBoolean("misound_bluetooth") && !isSupportFW()) {
                     enabledLoaders.add(
-                        Pair("AutoSEffSwitchForSystemUi",
+                        Pair(
+                            "AutoSEffSwitchForSystemUi",
                             AutoSEffSwitchForSystemUi::hookNonFWEffectSwitch
                         )
                     )
@@ -231,8 +279,8 @@ object NewPluginHelperKt : BaseHook() {
                 loadClassLoaders(componentName.toString(), classLoader, enabledLoaders)
             }
 
-            factory.componentNames(1, "miui.systemui.notification.NotificationStatPluginImpl"),
-            factory.componentNames(1, "miui.systemui.notification.FocusNotificationPluginImpl") -> {
+            COMPONENT_NOTIF_STAT,
+            COMPONENT_FOCUS_NOTIF -> {
                 XposedLog.d(TAG, lpparam.packageName, "Plugin for sysui NotificationStatPluginImpl loaded.")
 
                 val enabledLoaders = ArrayList<Pair<String, (ClassLoader) -> Unit>>(1)
@@ -242,7 +290,7 @@ object NewPluginHelperKt : BaseHook() {
                 loadClassLoaders(componentName.toString(), classLoader, enabledLoaders)
             }
 
-            factory.componentNames(0, "com.miui.keyguard.shortcuts.ShortcutPluginImpl") -> {
+            COMPONENT_AOD_SHORTCUT -> {
                 XposedLog.d(TAG, lpparam.packageName, "Plugin for aod ShortcutPluginImpl loaded.")
 
                 val enabledLoaders = ArrayList<Pair<String, (ClassLoader) -> Unit>>(1)
@@ -255,23 +303,6 @@ object NewPluginHelperKt : BaseHook() {
             else -> {
                 val enabledLoaders = ArrayList<Pair<String, (ClassLoader) -> Unit>>(1)
                 loadClassLoaders(componentName.toString(), classLoader, enabledLoaders)
-
-                // XposedLog.d(TAG, lpparam.packageName, "Plugin is ${factory.mComponentName}")
-                // 仅备份当前可用注入 ClassLoader
-                // Plugin
-                // miui.systemui.volume.VolumeDialogPlugin
-                // miui.systemui.miplay.MiPlayPluginImpl
-                // miui.systemui.quicksettings.LocalMiuiQSTilePlugin
-                // miui.systemui.controlcenter.MiuiControlCenter
-                // ↓
-                // miui.systemui.notification.NotificationStatPluginImpl
-                // miui.systemui.globalactions.GlobalActionsPlugin
-                // miui.systemui.notification.FocusNotificationPluginImpl
-                // miui.systemui.notification.unimportant.UnimportantSdkPluginImpl
-
-                // Aod
-                // com.miui.keyguard.shortcuts.ShortcutPluginImpl
-                // com.miui.aod.doze.DozeServicePluginImpl
             }
         }
     }
@@ -314,7 +345,7 @@ object NewPluginHelperKt : BaseHook() {
                 synchronized(loadedHookNamesByLoader) {
                     loadedHookNamesByLoader[classLoader]?.remove(name)
                 }
-                XposedLog.e(TAG, lpparam.packageName, "[$tag] $name is fail loaded, log: ${it.stackTraceToString()}" )
+                XposedLog.e(TAG, lpparam.packageName, "[$tag] $name is fail loaded, log: ${it.stackTraceToString()}")
             }
         }
     }

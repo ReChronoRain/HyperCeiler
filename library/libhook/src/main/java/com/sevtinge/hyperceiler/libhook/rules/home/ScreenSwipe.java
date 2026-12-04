@@ -24,7 +24,6 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.view.MotionEvent;
-import android.view.View;
 import android.view.ViewGroup;
 
 import com.sevtinge.hyperceiler.common.log.AndroidLog;
@@ -34,9 +33,11 @@ import com.sevtinge.hyperceiler.common.utils.prefs.PrefType;
 import com.sevtinge.hyperceiler.common.utils.prefs.PrefsChangeObserver;
 import com.sevtinge.hyperceiler.libhook.appbase.systemframework.GlobalActionBridge;
 import com.sevtinge.hyperceiler.libhook.base.BaseHook;
-import io.github.lingqiqi5211.ezhooktool.xposed.java.IMethodHook;
+
+import java.lang.reflect.Method;
 
 import io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam;
+import io.github.lingqiqi5211.ezhooktool.xposed.java.IMethodHook;
 
 public class ScreenSwipe extends BaseHook {
 
@@ -50,22 +51,40 @@ public class ScreenSwipe extends BaseHook {
     private static final int GESTURE_UP = 10;
     private static final int GESTURE_DOWN = 11;
 
+    private volatile int mDownSwipeAction;
+    private volatile int mUpSwipeAction;
+    private Method mIsInNormalEditingModeMethod;
+
     @Override
     public void init() {
+        mDownSwipeAction = PrefsBridge.getInt(PREF_DOWN_SWIPE_ACTION, 0);
+        mUpSwipeAction = PrefsBridge.getInt(PREF_UP_SWIPE_ACTION, 0);
+
         hookVerticalGesture();
         hookLauncherOnCreate();
-        hookStatusBarSwipe();
-        hookPullDownGesture();
-        hookSlideUpGesture();
-        hookGlobalSearch();
+        if (mDownSwipeAction > 0) {
+            hookStatusBarSwipe();
+            hookPullDownGesture();
+            hookTopSearchEnable();
+        }
+        if (mUpSwipeAction > 0) {
+            hookSlideUpGesture();
+            hookUpGlobalSearch();
+        }
     }
 
     private void hookVerticalGesture() {
-        findAndHookMethod("com.miui.home.launcher.Workspace","onVerticalGesture", int.class, MotionEvent.class,
+        Class<?> workspaceClass = findClass("com.miui.home.launcher.Workspace");
+        mIsInNormalEditingModeMethod = findMethodExactIfExists(workspaceClass, "isInNormalEditingMode");
+        if (mIsInNormalEditingModeMethod != null) {
+            mIsInNormalEditingModeMethod.setAccessible(true);
+        }
+
+        findAndHookMethod(workspaceClass, "onVerticalGesture", int.class, MotionEvent.class,
             new IMethodHook() {
                 @Override
                 public void before(HookParam param) {
-                    if ((boolean) callMethod(param.getThisObject(), "isInNormalEditingMode")) {
+                    if (isInNormalEditingMode(param.getThisObject())) {
                         return;
                     }
 
@@ -75,11 +94,22 @@ public class ScreenSwipe extends BaseHook {
                     Context context = ((ViewGroup) param.getThisObject()).getContext();
 
                     String key = getGestureKey(gestureType, fingerCount);
-                    if (GlobalActionBridge.handleAction(context, key)) {
+                    if (key != null && GlobalActionBridge.handleAction(context, key)) {
                         param.setResult(true);
                     }
                 }
             });
+    }
+
+    private boolean isInNormalEditingMode(Object workspace) {
+        Method cached = mIsInNormalEditingModeMethod;
+        if (cached != null) {
+            try {
+                return Boolean.TRUE.equals(cached.invoke(workspace));
+            } catch (Throwable ignored) {
+            }
+        }
+        return Boolean.TRUE.equals(callMethod(workspace, "isInNormalEditingMode"));
     }
 
     private String getGestureKey(int gestureType, int fingerCount) {
@@ -99,18 +129,24 @@ public class ScreenSwipe extends BaseHook {
                 public void after(HookParam param) {
                     Activity activity = (Activity) param.getThisObject();
                     Handler handler = (Handler) getObjectField(activity, "mHandler");
-                    new PrefsChangeObserver(activity, handler) {
+                    PrefsChangeObserver observer = new PrefsChangeObserver(activity, handler) {
                         @Override
                         public void onChange(PrefType type, Uri uri, String name, Object def) {
-                            if (!name.contains(PREF_DOWN_SWIPE)) return;
+                            if (!name.contains(PREF_DOWN_SWIPE) && !name.contains(PREF_UP_SWIPE)) return;
 
                             try {
                                 updatePrefsMap(name, type);
+                                if (PREF_DOWN_SWIPE_ACTION.equals(name)) {
+                                    mDownSwipeAction = PrefsBridge.getInt(PREF_DOWN_SWIPE_ACTION, 0);
+                                } else if (PREF_UP_SWIPE_ACTION.equals(name)) {
+                                    mUpSwipeAction = PrefsBridge.getInt(PREF_UP_SWIPE_ACTION, 0);
+                                }
                             } catch (Throwable t) {
                                 AndroidLog.d(TAG, "setAction", t);
                             }
                         }
                     };
+                    registerContentObserverHotReloadCleanup(activity.getContentResolver(), observer);
                 }
             });
     }
@@ -134,7 +170,7 @@ public class ScreenSwipe extends BaseHook {
             new IMethodHook() {
                 @Override
                 public void before(HookParam param) {
-                    if (PrefsBridge.getInt("home_gesture_down_swipe_action", 0) > 0) {
+                    if (mDownSwipeAction > 0) {
                         param.setResult(false);
                     }
                 }
@@ -147,9 +183,21 @@ public class ScreenSwipe extends BaseHook {
             new IMethodHook() {
                 @Override
                 public void after(HookParam param) {
-                    Context context = (Context) param.getArgs()[0];
-                    if (PrefsBridge.getInt(PREF_DOWN_SWIPE_ACTION, 1) > 1) {
+                    if (mDownSwipeAction > 1) {
                         param.setResult("no_action");
+                    }
+                }
+            });
+    }
+
+    private void hookTopSearchEnable() {
+        findAndHookMethod("com.miui.home.launcher.search.SearchEdgeLayout",
+            "isTopSearchEnable",
+            new IMethodHook() {
+                @Override
+                public void before(HookParam param) {
+                    if (mDownSwipeAction > 0) {
+                        param.setResult(false);
                     }
                 }
             });
@@ -161,19 +209,18 @@ public class ScreenSwipe extends BaseHook {
             new IMethodHook() {
                 @Override
                 public void before(HookParam param) {
-                    Context context = (Context) param.getArgs()[0];
-                    if (PrefsBridge.getInt(PREF_UP_SWIPE_ACTION, 0) > 0) {
+                    if (mUpSwipeAction > 0) {
                         param.setResult("no_action");
                     }
                 }
             });
     }
 
-    private void hookGlobalSearch() {
+    private void hookUpGlobalSearch() {
         boolean hooked = tryHookGlobalSearchEnable();
 
         if (hooked) {
-            hookSearchEdgeLayout();
+            hookBottomGlobalSearchEnable();
             hookGlobalSearchBottomEffect();
         } else {
             boolean fallbackHooked = tryHookAllowedSlidingUp();
@@ -190,8 +237,7 @@ public class ScreenSwipe extends BaseHook {
                 new IMethodHook() {
                     @Override
                     public void before(HookParam param) {
-                        Context context = (Context) param.getArgs()[0];
-                        if (PrefsBridge.getInt(PREF_UP_SWIPE_ACTION, 0) > 0) {
+                        if (mUpSwipeAction > 0) {
                             param.setResult(false);
                         }
                     }
@@ -202,26 +248,13 @@ public class ScreenSwipe extends BaseHook {
         }
     }
 
-    private void hookSearchEdgeLayout() {
-        findAndHookMethod("com.miui.home.launcher.search.SearchEdgeLayout",
-            "isTopSearchEnable",
-            new IMethodHook() {
-                @Override
-                public void before(HookParam param) {
-                    View view = (View) param.getThisObject();
-                    if (PrefsBridge.getInt(PREF_DOWN_SWIPE_ACTION, 0) > 0) {
-                        param.setResult(false);
-                    }
-                }
-            });
-
+    private void hookBottomGlobalSearchEnable() {
         findAndHookMethod("com.miui.home.launcher.search.SearchEdgeLayout",
             "isBottomGlobalSearchEnable",
             new IMethodHook() {
                 @Override
                 public void before(HookParam param) {
-                    View view = (View) param.getThisObject();
-                    if (PrefsBridge.getInt(PREF_UP_SWIPE_ACTION, 0) > 0) {
+                    if (mUpSwipeAction > 0) {
                         param.setResult(false);
                     }
                 }
@@ -234,8 +267,7 @@ public class ScreenSwipe extends BaseHook {
             new IMethodHook() {
                 @Override
                 public void before(HookParam param) {
-                    Context context = (Context) param.getArgs()[0];
-                    if (PrefsBridge.getInt(PREF_UP_SWIPE_ACTION, 0) > 0) {
+                    if (mUpSwipeAction > 0) {
                         param.setResult(false);
                     }
                 }
@@ -249,8 +281,7 @@ public class ScreenSwipe extends BaseHook {
                 new IMethodHook() {
                     @Override
                     public void before(HookParam param) {
-                        Context context = (Context) param.getArgs()[0];
-                        if (PrefsBridge.getInt(PREF_UP_SWIPE_ACTION, 0) > 0) {
+                        if (mUpSwipeAction > 0) {
                             param.setResult(false);
                         }
                     }

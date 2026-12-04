@@ -21,18 +21,20 @@ package com.sevtinge.hyperceiler.libhook.rules.home.recent
 import android.app.ActivityManager
 import android.content.Context
 import android.text.format.Formatter
+import android.view.View
 import android.widget.TextView
 import com.sevtinge.hyperceiler.common.log.XposedLog
 import com.sevtinge.hyperceiler.libhook.appbase.mihome.HomeBaseHookNew
 import com.sevtinge.hyperceiler.libhook.appbase.mihome.Version
 import com.sevtinge.hyperceiler.libhook.utils.api.PropUtils.getProp
 import io.github.lingqiqi5211.ezhooktool.core.findMethodOrNull
-import io.github.lingqiqi5211.ezhooktool.xposed.dsl.getObjectField
 import io.github.lingqiqi5211.ezhooktool.core.java.Constructors
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createHook
-import java.text.DecimalFormat
+import java.lang.reflect.Field
+import java.util.Locale
 
 object RealMemory : HomeBaseHookNew() {
+    private val DECIMAL_REGEX = Regex("\\d+\\.\\d+")
 
     @Version(isPad = true)
     fun initPadLoad() {
@@ -40,68 +42,97 @@ object RealMemory : HomeBaseHookNew() {
         initHook(clazz)
     }
 
-
     override fun initBase() {
         val clazz = findClass("com.miui.home.recents.views.RecentsContainer")
         initHook(clazz)
     }
 
-    private fun initHook(clazz: Class<*>) {
-        lateinit var context: Context
-        var memoryInfo1StringId: Int? = null
-        var memoryInfo2StringId: Int? = null
+    private fun resolveField(clazz: Class<*>, name: String): Field? {
+        var cur: Class<*>? = clazz
+        while (cur != null && cur != Any::class.java) {
+            try {
+                return cur.getDeclaredField(name).apply { isAccessible = true }
+            } catch (_: NoSuchFieldException) {
+                cur = cur.superclass
+            }
+        }
+        return null
+    }
 
-        fun Any.formatSize(): String = Formatter.formatFileSize(context, this as Long)
+    private fun initHook(clazz: Class<*>) {
+        var cachedContext: Context? = null
+        var cachedActivityManager: ActivityManager? = null
+        var memoryInfo1StringId = 0
+        var memoryInfo2StringId = 0
+        var cachedTotalMemLabel: String? = null
+        val reusableMemoryInfo = ActivityManager.MemoryInfo()
+
+        val txtMemoryInfo1Field = resolveField(clazz, "mTxtMemoryInfo1")
+        val txtMemoryInfo2Field = resolveField(clazz, "mTxtMemoryInfo2")
+
+        fun ensureContextState(ctx: Context) {
+            if (cachedContext !== ctx) {
+                cachedContext = ctx
+                cachedActivityManager = ctx.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+                memoryInfo1StringId = ctx.resources.getIdentifier(
+                    "status_bar_recent_memory_info1",
+                    "string",
+                    "com.miui.home"
+                )
+                memoryInfo2StringId = ctx.resources.getIdentifier(
+                    "status_bar_recent_memory_info2",
+                    "string",
+                    "com.miui.home"
+                )
+            }
+        }
+
+        fun resolveTotalMemLabel(ctx: Context, totalMemBytes: Long): String {
+            cachedTotalMemLabel?.let { return it }
+            val totalMemStr = Formatter.formatFileSize(ctx, totalMemBytes)
+            val totalMem = DECIMAL_REGEX.find(totalMemStr)?.value
+            var extmMem = ""
+            if (getProp("persist.miui.extm.enable") != "0") {
+                val extmSize = getProp("persist.miui.extm.bdsize")
+                try {
+                    val number = extmSize.toDouble() / 1024.0
+                    extmMem = "+" + String.format(Locale.US, "%.2f", number)
+                } catch (e: NumberFormatException) {
+                    XposedLog.e(TAG, lpparam.packageName, "Get extm size failed by: $e")
+                }
+            }
+            return "$totalMem$extmMem GB".also { cachedTotalMemLabel = it }
+        }
 
         clazz.apply {
             Constructors.find(this)
                 .filterByParamCount(2)
                 .firstOrNull()?.createHook {
                     after {
-                        context = it.args[0] as Context
-                        memoryInfo1StringId = context.resources.getIdentifier(
-                            "status_bar_recent_memory_info1",
-                            "string",
-                            "com.miui.home"
-                        )
-                        memoryInfo2StringId = context.resources.getIdentifier(
-                            "status_bar_recent_memory_info2",
-                            "string",
-                            "com.miui.home"
-                        )
+                        val ctx = it.args[0] as? Context ?: return@after
+                        ensureContextState(ctx)
                     }
                 } ?: XposedLog.e(TAG, lpparam.packageName, "Constructor not found")
 
             this.findMethodOrNull { name("refreshMemoryInfo") }?.createHook {
-                    before {
-                        it.result = null
-                        val memoryInfo = ActivityManager.MemoryInfo()
-                        val activityManager =
-                            context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-                        activityManager.getMemoryInfo(memoryInfo)
-                        var totalMem =
-                            "\\d+\\.\\d+".toRegex().find(memoryInfo.totalMem.formatSize())?.value
-                        val extmSize = getProp("persist.miui.extm.bdsize")
-                        var extmMem = ""
-                        if (!getProp("persist.miui.extm.enable").equals("0")) {
-                            try {
-                                val number = extmSize.toDouble() / 1024
-                                val df = DecimalFormat("0.00")
-                                extmMem = "+" + df.format(number).toString()
-                            } catch (e: NumberFormatException) {
-                                XposedLog.e(
-                                    TAG, lpparam.packageName, "Get extm size failed by: $e"
-                                )
-                            }
-                        }
-                        totalMem = "$totalMem$extmMem GB"
-                        val availMem = memoryInfo.availMem.formatSize()
-                        (it.thisObject.getObjectField("mTxtMemoryInfo1") as TextView).text =
-                            context.getString(memoryInfo1StringId!!, availMem, totalMem)
-                        (it.thisObject.getObjectField("mTxtMemoryInfo2") as TextView).text =
-                            context.getString(memoryInfo2StringId!!, availMem, totalMem)
-                    }
-                } ?: XposedLog.e(TAG, lpparam.packageName, "refreshMemoryInfo method not found")
+                before {
+                    val target = it.thisObject
+                    val ctx = cachedContext ?: (target as? View)?.context ?: return@before
+                    ensureContextState(ctx)
+                    val activityManager = cachedActivityManager ?: return@before
+                    if (memoryInfo1StringId == 0 || memoryInfo2StringId == 0) return@before
+
+                    it.result = null
+                    activityManager.getMemoryInfo(reusableMemoryInfo)
+                    val totalMem = resolveTotalMemLabel(ctx, reusableMemoryInfo.totalMem)
+                    val availMem = Formatter.formatFileSize(ctx, reusableMemoryInfo.availMem)
+
+                    val txt1 = txtMemoryInfo1Field?.get(target) as? TextView
+                    val txt2 = txtMemoryInfo2Field?.get(target) as? TextView
+                    txt1?.text = ctx.getString(memoryInfo1StringId, availMem, totalMem)
+                    txt2?.text = ctx.getString(memoryInfo2StringId, availMem, totalMem)
+                }
+            } ?: XposedLog.e(TAG, lpparam.packageName, "refreshMemoryInfo not found")
         }
     }
 }

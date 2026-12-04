@@ -28,20 +28,36 @@ import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createAfterHook
 
 object TaskViewHorizontal : BaseHook() {
     override fun init() {
-
         val value1 = PrefsBridge.getInt("task_view_horizontal1", 100).toFloat() / 100
         val value2 = PrefsBridge.getInt("task_view_horizontal2", 100).toFloat() / 100
         if (value1 == 1f && value2 == 1f) return
-        findClass("com.miui.home.recents.views.TaskStackViewsAlgorithmHorizontal").findMethod {
+
+        val algoClass = findClass("com.miui.home.recents.views.TaskStackViewsAlgorithmHorizontal")
+        val utilitiesClass = findClass("com.miui.home.recents.util.Utilities")
+        val scaleRectMethod = findMethodExactIfExists(
+            utilitiesClass,
+            "scaleRectAboutCenter",
+            RectF::class.java,
+            Float::class.javaPrimitiveType
+        )?.apply { isAccessible = true }
+        val isLandscapeMethod = findMethodExactIfExists(algoClass, "isLandscapeVisually", *emptyArray<Class<*>>())
+            ?.apply { isAccessible = true }
+
+        algoClass.findMethod {
             name("scaleTaskView")
             parameterTypes(RectF::class.java)
         }.createAfterHook {
-            findClass("com.miui.home.recents.util.Utilities").callStaticMethod(
-                "scaleRectAboutCenter",
-                it.args[0],
-                if (it.thisObject.callMethod("isLandscapeVisually") as Boolean) value2 else value1
-            )
+            val isLandscape = if (isLandscapeMethod != null) {
+                isLandscapeMethod.invoke(it.thisObject) as Boolean
+            } else {
+                it.thisObject.callMethod("isLandscapeVisually") as Boolean
+            }
+            val scale = if (isLandscape) value2 else value1
+            if (scaleRectMethod != null) {
+                scaleRectMethod.invoke(null, it.args[0], scale)
+            } else {
+                utilitiesClass.callStaticMethod("scaleRectAboutCenter", it.args[0], scale)
+            }
         }
-
     }
 }

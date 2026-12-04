@@ -20,8 +20,7 @@ package com.sevtinge.hyperceiler.libhook.rules.home
 
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
-import io.github.lingqiqi5211.ezhooktool.core.findMethod
-import io.github.lingqiqi5211.ezhooktool.core.loadClass
+import io.github.lingqiqi5211.ezhooktool.core.findMethodOrNull
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createHook
 
 object AnimDurationRatio : BaseHook() {
@@ -30,7 +29,9 @@ object AnimDurationRatio : BaseHook() {
         var value2 = PrefsBridge.getInt("home_recent_animation_speed", 100).toFloat()
         if (value1 != 100f) {
             value1 /= 100f
-            loadClass("com.miui.home.recents.util.RectFSpringAnim").findMethod { name("getModifyResponse") }.createHook {
+            findClassIfExists("com.miui.home.recents.util.RectFSpringAnim")
+                ?.findMethodOrNull { name("getModifyResponse") }
+                ?.createHook {
                     before {
                         it.result = it.args[0] as Float * value1
                     }
@@ -38,7 +39,11 @@ object AnimDurationRatio : BaseHook() {
         }
         if (value2 != 100f) {
             value2 /= 100f
-            loadClass("com.miui.home.launcher.common.DeviceLevelUtils").findMethod { name("getDeviceLevelTransitionAnimRatio") }.createHook {
+            val deviceLevelUtils = findClassIfExists("com.miui.home.common.utils.DeviceLevelUtils")
+                ?: findClassIfExists("com.miui.home.launcher.common.DeviceLevelUtils")
+            deviceLevelUtils
+                ?.findMethodOrNull { name("getDeviceLevelTransitionAnimRatio") }
+                ?.createHook {
                     before {
                         it.result = value2
                     }

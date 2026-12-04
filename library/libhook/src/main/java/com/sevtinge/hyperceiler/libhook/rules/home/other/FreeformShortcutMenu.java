@@ -46,6 +46,7 @@ import io.github.lingqiqi5211.ezhooktool.xposed.java.IMethodHook;
 import java.util.ArrayList;
 import java.util.List;
 
+import io.github.lingqiqi5211.ezhooktool.xposed.EzXposed;
 import io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam;
 import io.github.libxposed.api.XposedInterface;
 
@@ -124,14 +125,26 @@ public class FreeformShortcutMenu extends BaseHook {
             });
     }
 
+    private Context resolveContext() {
+        if (mContext != null) return mContext;
+        Context appContext = EzXposed.getAppContextOrNull();
+        if (appContext != null) {
+            mContext = appContext;
+        }
+        return appContext;
+    }
+
     private void hookActivityOnCreate() {
-        hookAllMethods(Activity.class, "onCreate",
-            new IMethodHook() {
-                @Override
-                public void after(HookParam param) {
-                    mContext = (Context) param.getThisObject();
-                }
-            });
+        Class<?> launcherClass = findClassIfExists("com.miui.home.launcher.Launcher");
+        if (launcherClass != null) {
+            findAndHookMethod(launcherClass, "onCreate", Bundle.class,
+                new IMethodHook() {
+                    @Override
+                    public void after(HookParam param) {
+                        mContext = (Context) param.getThisObject();
+                    }
+                });
+        }
     }
 
     private void hookAppDetailsClick() {
@@ -140,7 +153,8 @@ public class FreeformShortcutMenu extends BaseHook {
         findAndChainMethod(mAppDetailsShortcutMenuItem, "getOnClickListener", new XposedInterface.Hooker() {
             @Override
             public Object intercept(XposedInterface.Chain chain) throws Throwable {
-                if (mContext == null) {
+                Context ctx = resolveContext();
+                if (ctx == null) {
                     return chain.proceed();
                 }
 
@@ -194,7 +208,7 @@ public class FreeformShortcutMenu extends BaseHook {
             new IMethodHook() {
                 @Override
                 public void after(HookParam param) {
-                    if (mContext == null) return;
+                    if (resolveContext() == null) return;
                     addCustomShortcuts();
                 }
             });

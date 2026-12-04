@@ -18,6 +18,7 @@
 */
 package com.sevtinge.hyperceiler.libhook.rules.home.recent
 
+import android.content.Context
 import android.graphics.RectF
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
@@ -28,23 +29,40 @@ import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createHook
 
 object TaskViewVertical : BaseHook() {
     override fun init() {
-
         val value = PrefsBridge.getInt("home_recent_vertical_task_view_card_size", 100).toFloat() / 100
         if (value == -1f || value == 1f) return
+
+        val utilitiesClass = findClass("com.miui.home.recents.util.Utilities")
+        val scaleRectMethod = findMethodExactIfExists(
+            utilitiesClass,
+            "scaleRectAboutCenter",
+            RectF::class.java,
+            Float::class.javaPrimitiveType
+        )?.apply { isAccessible = true }
+        val getTaskViewScaleMethod = findMethodExactIfExists(
+            utilitiesClass,
+            "getTaskViewScale",
+            Context::class.java
+        )?.apply { isAccessible = true }
+
         findClass("com.miui.home.recents.views.TaskStackViewsAlgorithmVertical").findMethod {
             name("scaleTaskView")
             parameterTypes(RectF::class.java)
         }.createHook {
             replace {
-                findClass("com.miui.home.recents.util.Utilities").callStaticMethod(
-                    "scaleRectAboutCenter",
-                    it.args[0],
-                    value * (findClass("com.miui.home.recents.util.Utilities")
-                        .callStaticMethod("getTaskViewScale", appContext) as Float)
-                )
+                val baseScale = if (getTaskViewScaleMethod != null) {
+                    getTaskViewScaleMethod.invoke(null, appContext) as Float
+                } else {
+                    utilitiesClass.callStaticMethod("getTaskViewScale", appContext) as Float
+                }
+                val finalScale = value * baseScale
+                if (scaleRectMethod != null) {
+                    scaleRectMethod.invoke(null, it.args[0], finalScale)
+                } else {
+                    utilitiesClass.callStaticMethod("scaleRectAboutCenter", it.args[0], finalScale)
+                }
                 null
             }
         }
-
     }
 }

@@ -18,6 +18,7 @@
 */
 package com.sevtinge.hyperceiler.libhook.appbase.mihome
 
+import android.content.res.Resources
 import com.sevtinge.hyperceiler.common.log.XposedLog
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
@@ -26,6 +27,8 @@ import com.sevtinge.hyperceiler.libhook.utils.api.DisplayUtils
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.tool.AppsTool.getPackageVersionCode
 import com.sevtinge.hyperceiler.libhook.utils.pkg.DebugModeUtils
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.hookAllMethods
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 abstract class HomeBaseHookNew : BaseHook() {
 
@@ -44,21 +47,27 @@ abstract class HomeBaseHookNew : BaseHook() {
     /**
      * 子类或 BaseHook 可重写以提供真实的版本号/是否平板信息
      */
-    private val isDebug: Boolean by lazy {
-        PrefsBridge.getBoolean("development_debug_mode")
-    }
-    private var _cachedAppVersion: Int? = null
-    private var _cachedIsPad: Boolean? = null
-
     protected open fun appVersion(): Int {
-        val v = if (isDebug) {
-            _cachedAppVersion ?: DebugModeUtils.getChooseResult(lpparam.packageName).also { _cachedAppVersion = it }
-        } else {
-            _cachedAppVersion ?: getPackageVersionCode(lpparam).also { _cachedAppVersion = it }
+        ensureCacheCleanupRegistered()
+        val pkg = lpparam.packageName
+        val debugMode = cachedDebugMode ?: PrefsBridge.getBoolean("development_debug_mode").also {
+            cachedDebugMode = it
         }
-        return v
+        val cacheKey = if (debugMode) "$pkg#debug" else pkg
+        cachedVersionByPkg[cacheKey]?.let { return it }
+        val resolved = if (debugMode) {
+            DebugModeUtils.getChooseResult(pkg)
+        } else {
+            getPackageVersionCode(lpparam)
+        }
+        cachedVersionByPkg[cacheKey] = resolved
+        return resolved
     }
-    protected open fun isPadDevice(): Boolean = _cachedIsPad ?: isPad().also { _cachedIsPad = it }
+
+    protected open fun isPadDevice(): Boolean {
+        ensureCacheCleanupRegistered()
+        return cachedIsPad ?: isPad().also { cachedIsPad = it }
+    }
 
     final override fun init() {
         val version = appVersion()
@@ -71,7 +80,7 @@ abstract class HomeBaseHookNew : BaseHook() {
         // 如果注解显式指定 isPad，则按指定值匹配；未显式指定则忽略 isPad 条件
         // 都匹配不上则走原有实现
         when {
-            version < 600000000 && !isPadDevice() || version < 450000000 && isPadDevice() -> {
+            version < 600000000 && !isPadCached || version < 450000000 && isPadCached -> {
                 initBase()
                 XposedLog.d(TAG, lpparam.packageName, "is load old hook")
                 return
@@ -89,7 +98,6 @@ abstract class HomeBaseHookNew : BaseHook() {
 
             else -> {
                 // 优先匹配 isSkip：如果在跳过范围内，直接返回不处理
-                // 寻找带 @Version 注解且无参数的方法并逐一匹配
                 val skip = isSkip
                 if (skip != null && version in skip) {
                     return
@@ -97,32 +105,23 @@ abstract class HomeBaseHookNew : BaseHook() {
 
                 // 寻找带 @Version 注解且无参数的方法并逐一匹配
                 val methods = this::class.java.declaredMethods
-                    .filter { it.isAnnotationPresent(Version::class.java) && it.parameterCount == 0 }
-
                 for (m in methods) {
-                    val anno = m.getAnnotation(Version::class.java)
-                    if (anno != null) {
-                        // 如果注解显式指定 isPad，则按指定值匹配；未显式指定则忽略 isPad 条件
-                        val defaultIsPad = try {
-                            Version::class.java.getMethod("isPad").defaultValue as? Boolean ?: false
-                        } catch (_: Exception) {
-                            false
-                        }
-                        val isPadSpecified = anno.isPad != defaultIsPad
+                    if (m.parameterCount != 0) continue
+                    val anno = m.getAnnotation(Version::class.java) ?: continue
+                    val isPadSpecified = anno.isPad != DEFAULT_IS_PAD
 
-                        if (version >= anno.min && version <= anno.max && (!isPadSpecified || anno.isPad == isPadCached)) {
-                            try {
-                                XposedLog.d(
-                                    TAG,
-                                    lpparam.packageName,
-                                    "Check method ${m.name} for version $version, select ${anno.min} to ${anno.max}, isPad = ${anno.isPad}"
-                                )
-                                m.isAccessible = true
-                                m.invoke(this)
-                                return
-                            } catch (t: Throwable) {
-                                XposedLog.e(TAG, lpparam.packageName, "Invoke method ${m.name} failed", t)
-                            }
+                    if (version >= anno.min && version <= anno.max && (!isPadSpecified || anno.isPad == isPadCached)) {
+                        try {
+                            XposedLog.d(
+                                TAG,
+                                lpparam.packageName,
+                                "Check method ${m.name} for version $version, select ${anno.min} to ${anno.max}, isPad = ${anno.isPad}"
+                            )
+                            m.isAccessible = true
+                            m.invoke(this)
+                            return
+                        } catch (t: Throwable) {
+                            XposedLog.e(TAG, lpparam.packageName, "Invoke method ${m.name} failed", t)
                         }
                     }
                 }
@@ -135,11 +134,17 @@ abstract class HomeBaseHookNew : BaseHook() {
     }
 
     protected fun setDimensionPixelSizeFormPrefs(className: String, methodName: String, key: String, defaultValue: Int = 0) {
+        val dp = PrefsBridge.getInt(key, defaultValue).toFloat()
+        var lastDensity = Float.NaN
+        var cachedPx = 0
         className.hookAllMethods(methodName) {
             before {
-                it.result = DisplayUtils.dp2px(
-                    PrefsBridge.getInt(key, defaultValue).toFloat()
-                )
+                val density = Resources.getSystem().displayMetrics.density
+                if (density != lastDensity) {
+                    cachedPx = DisplayUtils.dp2px(dp)
+                    lastDensity = density
+                }
+                it.result = cachedPx
             }
         }
     }
@@ -149,5 +154,29 @@ abstract class HomeBaseHookNew : BaseHook() {
         const val DEVICE_CONFIG_NEW = "com.miui.home.common.device.DeviceConfigs"
         const val GRID_CONFIG_OLD = "com.miui.home.launcher.GridConfig"
         const val GRID_CONFIG_NEW = "com.miui.home.common.gridconfig.GridConfig"
+
+        private val DEFAULT_IS_PAD: Boolean = try {
+            Version::class.java.getMethod("isPad").defaultValue as? Boolean ?: false
+        } catch (_: Exception) {
+            false
+        }
+
+        private val cachedVersionByPkg = ConcurrentHashMap<String, Int>()
+        @Volatile
+        private var cachedDebugMode: Boolean? = null
+        @Volatile
+        private var cachedIsPad: Boolean? = null
+        private val cleanupRegistered = AtomicBoolean(false)
+
+        private fun ensureCacheCleanupRegistered() {
+            if (cleanupRegistered.compareAndSet(false, true)) {
+                registerHotReloadCleanup {
+                    cachedVersionByPkg.clear()
+                    cachedDebugMode = null
+                    cachedIsPad = null
+                    cleanupRegistered.set(false)
+                }
+            }
+        }
     }
 }

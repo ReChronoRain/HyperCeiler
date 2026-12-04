@@ -171,14 +171,14 @@ public class HomePhone extends BaseLoad {
         initHook(RecentText.INSTANCE, !Objects.equals(PrefsBridge.getString("home_recent_text", ""), ""));
         initHook(RecentResource.INSTANCE, PrefsBridge.getInt("task_view_corners", 20) != 20 ||
             PrefsBridge.getInt("task_view_header_height", 40) != 40);
-        initHook(AnimDurationRatio.INSTANCE, true);
+        initHook(AnimDurationRatio.INSTANCE, PrefsBridge.getInt("home_title_animation_speed", 100) != 100 || PrefsBridge.getInt("home_recent_animation_speed", 100) != 100);
         initHook(TaskViewHeight.INSTANCE, PrefsBridge.getInt("home_recent_task_view_height", 52) != 52);
-        initHook(TaskViewHorizontal.INSTANCE, true);
-        initHook(TaskViewVertical.INSTANCE, true);
+        initHook(TaskViewHorizontal.INSTANCE, PrefsBridge.getInt("task_view_horizontal1", 100) != 100 || PrefsBridge.getInt("task_view_horizontal2", 100) != 100);
+        initHook(TaskViewVertical.INSTANCE, PrefsBridge.getInt("home_recent_vertical_task_view_card_size", 100) != 100);
         initHook(TaskViewHeaderTitlePadding.INSTANCE, PrefsBridge.getBoolean("home_recent_fix_card_title_padding"));
         initHook(CardTextSize.INSTANCE, PrefsBridge.getInt("home_recent_text_size", -1) != -1);
         initHook(CardTextColor.INSTANCE, PrefsBridge.getInt("home_recent_text_color", -1) != -1);
-        initHook(FreeformCardBackgroundColor.INSTANCE, true);
+        initHook(FreeformCardBackgroundColor.INSTANCE, PrefsBridge.getInt("home_recent_freeform_background_color", -1) != -1);
         initHook(new GuidedAccessHome(),
             PrefsBridge.getBoolean("system_framework_guided_access")
                 && PrefsBridge.getBoolean("system_framework_guided_access_status"));
@@ -196,7 +196,7 @@ public class HomePhone extends BaseLoad {
         initHook(new IconTitleCustomization(), PrefsBridge.getBoolean("home_title_title_icontitlecustomization_onoff"));
         initHook(new HideNewInstallIndicator(), PrefsBridge.getBoolean("home_title_title_new_install"));
         // initHook(new TitleMarquee(), PrefsBridge.getBoolean("home_title_title_marquee"));
-        initHook(new TitleFontSize());
+        initHook(new TitleFontSize(), PrefsBridge.getInt("home_title_font_size", 12) != 12 || PrefsBridge.getInt("home_drawer_title_font_size", 12) != 12);
         initHook(IconTitleColor.INSTANCE, PrefsBridge.getInt("home_title_title_color", -1) != -1);
 
         // 文件夹
