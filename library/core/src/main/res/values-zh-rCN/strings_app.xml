@@ -1434,6 +1434,8 @@
     <string name="miui_package_installer_disable_cloud_check">阻断云端配置下发</string>
     <string name="miui_package_installer_disable_cloud_check_desc">拦截应用安装时的云端配置请求并伪造空响应，可提升加载速度并绕过断网环境下的安装限制和弹窗</string>
     <string name="miui_package_installer_safe_model_tip">禁用安全守护提示</string>
+    <string name="miui_package_installer_hide_safe_review_tip">隐藏应用商店审核推广</string>
+    <string name="miui_package_installer_hide_safe_review_tip_desc">隐藏安装页面 \"该应用未经小米安全审核\" 的提醒</string>
     <string name="miui_package_installer_count_checking">禁用频繁安装应用检查</string>
     <string name="miui_package_installer_update_system_app">解除系统应用安装限制</string>
     <string name="miui_package_installer_update_system_app_desc">允许任何非系统渠道安装系统应用</string>

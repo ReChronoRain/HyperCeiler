@@ -25,6 +25,7 @@ import android.content.res.Configuration
 import android.content.res.Resources
 import android.text.TextUtils
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -154,6 +155,7 @@ object DisplayMoreApkInfoNew : BaseHook() {
     override fun init() {
         // pick the first view method that is not excluded
         val reallyViewMethod: Method? = viewMethod.firstOrNull { it != viewExcludeMethod1 && it != viewExcludeMethod2 }
+            ?.takeIf { viewHolderField != null }
 
         // 旧写法这里先 `if (viewHolderField == null) return`。但 viewHolderField 只能来自那个
         // 已失效的串锚（它在两版里都声明在 AppInfoViewObject 的**子类**里，基类本身没有
@@ -232,14 +234,21 @@ object DisplayMoreApkInfoNew : BaseHook() {
             val modRes = getModuleRes(mContext) as Resources
 
             val layout = mAppSizeTv.parent as? LinearLayout ?: return@createAfterHook
-            layout.removeAllViews()
-            val mContainerView = layout.parent as? ViewGroup ?: return@createAfterHook
+            val mContainerView = (BaseHook.getAdditionalInstanceField(holderInstance, ORIGINAL_CONTAINER) as? ViewGroup)
+                ?: (layout.parent as? ViewGroup)?.also {
+                    BaseHook.setAdditionalInstanceField(holderInstance, ORIGINAL_CONTAINER, it)
+                } ?: return@createAfterHook
 
-            val mRoundImageView = mContainerView.getChildAt(0) as? ImageView
+            val mRoundImageView = runCatching { holderInstance.callMethod("getIvAppIcon") as? ImageView }.getOrNull()
+                ?: (mContainerView.getChildAt(0) as? ImageView)
             val mAppNameView = (holderInstance.callMethod("getTvAppName") as? TextView)
                 ?: (mContainerView.getChildAt(1) as? TextView)
             if (mAppNameView == null) return@createAfterHook
 
+            // Preserve the original metadata views for subsequent binds of the same holder.
+            listOfNotNull(mRoundImageView, mAppNameView, layout).forEach { view ->
+                (view.parent as? ViewGroup)?.removeView(view)
+            }
             mContainerView.removeAllViews()
 
             val root = LinearLayout(mContext).apply {
@@ -320,11 +329,15 @@ object DisplayMoreApkInfoNew : BaseHook() {
             root.addView(mAppNameView, 1)
             root.addView(mAppPackageNameView, 2)
             root.addView(infoCard, 3)
+            layout.visibility = View.GONE
+            root.addView(layout)
 
             mContainerView.addView(root)
         }
     }
 }
+
+private const val ORIGINAL_CONTAINER = "hyperceiler.packageinstaller.original_container"
 
 private fun setTextAppearance(textView: TextView, textView2: TextView) {
     textView.textSize = 17f

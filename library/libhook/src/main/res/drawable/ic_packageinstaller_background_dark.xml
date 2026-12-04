@@ -20,5 +20,5 @@
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
     <corners android:radius="20dp" />
-    <solid android:color="#1E1E1E" />
+    <solid android:color="#2B2B2B" />
 </shape>

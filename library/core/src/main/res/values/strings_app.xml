@@ -1483,6 +1483,8 @@
     <string name="miui_package_installer_disable_cloud_check">Block cloud config fetch</string>
     <string name="miui_package_installer_disable_cloud_check_desc">Intercepts cloud configuration requests during app installation and spoofs an empty response. This improves loading speed and bypasses offline installation restrictions</string>
     <string name="miui_package_installer_safe_model_tip">Disable the security guard prompt</string>
+    <string name="miui_package_installer_hide_safe_review_tip">Hide the Xiaomi security review reminder</string>
+    <string name="miui_package_installer_hide_safe_review_tip_desc">Hide the reminder that the app has not been reviewed by Xiaomi</string>
     <string name="miui_package_installer_count_checking">Disable frequently installed app check</string>
     <string name="miui_package_installer_update_system_app">Remove system app installation restrictions</string>
     <string name="miui_package_installer_update_system_app_desc">Allow any non-system channel to install system apps</string>

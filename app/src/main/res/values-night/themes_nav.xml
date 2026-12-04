@@ -133,6 +133,8 @@
         <item name="actionBarResizable">false</item>
         <item name="actionBarTabBadgeIcon">@null</item>
         <item name="actionBarTitleEnableEllipsis">true</item>
+        <item name="arrowRightFillColor">@color/miuix_appcompat_arrow_right_fill_color_dark</item>
+        <item name="preferenceTheme">@style/ThemeOverlay.Preference.Dark.OS2</item>
         <item name="bgBlurOptions">splitActionBar</item>
         <item name="bottomSheetStyle">@style/BottomSheetModalStyle</item>
         <!--<item name="cardItemForeground">@drawable/miuix_preference_item_foreground_light</item>-->

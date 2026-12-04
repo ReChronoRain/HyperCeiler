@@ -24,7 +24,6 @@ import android.widget.Toast;
 import com.sevtinge.hyperceiler.libhook.base.BaseHook;
 
 import java.util.Collections;
-import java.util.Objects;
 import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -36,7 +35,7 @@ public class DisableUnlockByBleToast extends BaseHook {
     private static final String BLE_UNLOCK_RES_NAME =
         "com.android.systemui:string/miui_keyguard_ble_unlock_succeed_msg";
 
-    private final ThreadLocal<Integer> mBleUnlockDepth = ThreadLocal.withInitial(() -> 0);
+    private volatile int mBleUnlockResId;
     private final AtomicBoolean mToastHooksInstalled = new AtomicBoolean(false);
     private final Set<Toast> mBlockedToasts =
         Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
@@ -47,19 +46,6 @@ public class DisableUnlockByBleToast extends BaseHook {
             @Override
             public void before(HookParam param) {
                 ensureToastHooksInstalled();
-                Integer depth = mBleUnlockDepth.get();
-                mBleUnlockDepth.set((depth == null ? 0 : depth) + 1);
-            }
-
-            @Override
-            public void after(HookParam param) {
-                Integer depth = mBleUnlockDepth.get();
-                int next = (depth == null ? 0 : depth) - 1;
-                if (next <= 0) {
-                    mBleUnlockDepth.remove();
-                } else {
-                    mBleUnlockDepth.set(next);
-                }
             }
         };
 
@@ -81,14 +67,16 @@ public class DisableUnlockByBleToast extends BaseHook {
         findAndHookMethod(Toast.class, "makeText", Context.class, int.class, int.class, new IMethodHook() {
             @Override
             public void after(HookParam param) {
-                Integer depth = mBleUnlockDepth.get();
-                if (depth == null || depth <= 0) return;
                 Context ctx = (Context) param.getArgs()[0];
                 int resId = (int) param.getArgs()[1];
                 if (ctx == null) return;
                 try {
-                    String resName = ctx.getResources().getResourceName(resId);
-                    if (Objects.equals(resName, BLE_UNLOCK_RES_NAME) && param.getResult() instanceof Toast toast) {
+                    int blockedId = mBleUnlockResId;
+                    if (blockedId == 0) {
+                        blockedId = ctx.getResources().getIdentifier(BLE_UNLOCK_RES_NAME, null, null);
+                        mBleUnlockResId = blockedId;
+                    }
+                    if (blockedId != 0 && resId == blockedId && param.getResult() instanceof Toast toast) {
                         mBlockedToasts.add(toast);
                     }
                 } catch (Throwable ignored) {

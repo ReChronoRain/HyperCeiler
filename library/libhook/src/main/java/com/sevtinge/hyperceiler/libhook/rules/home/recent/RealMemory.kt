@@ -23,6 +23,7 @@ import android.content.Context
 import android.text.format.Formatter
 import android.view.View
 import android.widget.TextView
+import android.os.LocaleList
 import com.sevtinge.hyperceiler.common.log.XposedLog
 import com.sevtinge.hyperceiler.libhook.appbase.mihome.HomeBaseHookNew
 import com.sevtinge.hyperceiler.libhook.appbase.mihome.Version
@@ -31,6 +32,7 @@ import io.github.lingqiqi5211.ezhooktool.core.findMethodOrNull
 import io.github.lingqiqi5211.ezhooktool.core.java.Constructors
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createHook
 import java.lang.reflect.Field
+import java.lang.ref.WeakReference
 import java.util.Locale
 
 object RealMemory : HomeBaseHookNew() {
@@ -60,20 +62,22 @@ object RealMemory : HomeBaseHookNew() {
     }
 
     private fun initHook(clazz: Class<*>) {
-        var cachedContext: Context? = null
+        var cachedContext = WeakReference<Context>(null)
         var cachedActivityManager: ActivityManager? = null
         var memoryInfo1StringId = 0
         var memoryInfo2StringId = 0
         var cachedTotalMemLabel: String? = null
+        var cachedTotalMemBytes = 0L
+        var cachedLocales: LocaleList? = null
         val reusableMemoryInfo = ActivityManager.MemoryInfo()
 
         val txtMemoryInfo1Field = resolveField(clazz, "mTxtMemoryInfo1")
         val txtMemoryInfo2Field = resolveField(clazz, "mTxtMemoryInfo2")
 
         fun ensureContextState(ctx: Context) {
-            if (cachedContext !== ctx) {
-                cachedContext = ctx
-                cachedActivityManager = ctx.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            if (cachedContext.get() !== ctx) {
+                cachedContext = WeakReference(ctx)
+                cachedActivityManager = ctx.applicationContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
                 memoryInfo1StringId = ctx.resources.getIdentifier(
                     "status_bar_recent_memory_info1",
                     "string",
@@ -88,7 +92,10 @@ object RealMemory : HomeBaseHookNew() {
         }
 
         fun resolveTotalMemLabel(ctx: Context, totalMemBytes: Long): String {
-            cachedTotalMemLabel?.let { return it }
+            val locales = ctx.resources.configuration.locales
+            if (cachedTotalMemBytes == totalMemBytes && cachedLocales == locales) {
+                cachedTotalMemLabel?.let { return it }
+            }
             val totalMemStr = Formatter.formatFileSize(ctx, totalMemBytes)
             val totalMem = DECIMAL_REGEX.find(totalMemStr)?.value
             var extmMem = ""
@@ -101,7 +108,11 @@ object RealMemory : HomeBaseHookNew() {
                     XposedLog.e(TAG, lpparam.packageName, "Get extm size failed by: $e")
                 }
             }
-            return "$totalMem$extmMem GB".also { cachedTotalMemLabel = it }
+            return "$totalMem$extmMem GB".also {
+                cachedTotalMemLabel = it
+                cachedTotalMemBytes = totalMemBytes
+                cachedLocales = locales
+            }
         }
 
         clazz.apply {
@@ -117,7 +128,7 @@ object RealMemory : HomeBaseHookNew() {
             this.findMethodOrNull { name("refreshMemoryInfo") }?.createHook {
                 before {
                     val target = it.thisObject
-                    val ctx = cachedContext ?: (target as? View)?.context ?: return@before
+                    val ctx = (target as? View)?.context ?: cachedContext.get() ?: return@before
                     ensureContextState(ctx)
                     val activityManager = cachedActivityManager ?: return@before
                     if (memoryInfo1StringId == 0 || memoryInfo2StringId == 0) return@before

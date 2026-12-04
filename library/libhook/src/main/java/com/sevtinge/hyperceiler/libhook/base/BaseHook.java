@@ -32,6 +32,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import com.sevtinge.hyperceiler.common.log.XposedLog;
+import com.sevtinge.hyperceiler.common.utils.prefs.PrefsChangeObserver;
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.dexkit.DexKit;
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.dexkit.IDexKit;
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.dexkit.IDexKitList;
@@ -127,7 +128,11 @@ public abstract class BaseHook {
                                                                @NonNull ContentObserver observer) {
         registerHotReloadCleanup(() -> {
             try {
-                resolver.unregisterContentObserver(observer);
+                if (observer instanceof PrefsChangeObserver prefsObserver) {
+                    prefsObserver.unregister(resolver);
+                } else {
+                    resolver.unregisterContentObserver(observer);
+                }
             } catch (IllegalArgumentException ignored) {
                 // 同上。
             }

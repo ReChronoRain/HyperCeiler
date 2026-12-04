@@ -27,6 +27,7 @@ import org.luckypray.dexkit.query.matchers.base.AccessFlagsMatcher
 import org.luckypray.dexkit.result.MethodDataList
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.stream.Collectors
 
 
@@ -35,6 +36,8 @@ object DisableAppInfoUpload : BaseHook() {
     private lateinit var avlUploadInvokerList: List<Method>
     private lateinit var interceptCheckInvokerList: List<Method>
     private lateinit var infoLayoutInvokerList: List<Method>
+    private val avlUploadObserved = AtomicBoolean(false)
+    private val interceptCheckObserved = AtomicBoolean(false)
 
     override fun initDexKit(): Boolean {
         /**
@@ -133,7 +136,12 @@ object DisableAppInfoUpload : BaseHook() {
 
         avlUploadInvokerList.forEach {
             it.createHook {
-                replace { }
+                replace {
+                    if (avlUploadObserved.compareAndSet(false, true)) {
+                        XposedLog.i(TAG, lpparam.packageName, "Blocked /avl/upload/ invocation")
+                    }
+                    Unit
+                }
             }
         }
     }
@@ -159,8 +167,13 @@ object DisableAppInfoUpload : BaseHook() {
                         // Missing CloudParams selects NO_NETWORK. Keep the normal local risk checks
                         // by using the installer's default parameters and leaving the Virus result alone.
                         val cloudParams = cloudParamsClass.getDeclaredConstructor().newInstance()
-                        successClass.getDeclaredConstructor(cloudParamsClass)
+                        val result = successClass.getDeclaredConstructor(cloudParamsClass)
                             .newInstance(cloudParams)
+                        if (interceptCheckObserved.compareAndSet(false, true)) {
+                            XposedLog.i(TAG, lpparam.packageName,
+                                "Blocked /interceptcheck invocation; returned local default CloudParams")
+                        }
+                        result
                     } catch (e: ReflectiveOperationException) {
                         XposedLog.w(
                             TAG,
@@ -196,7 +209,7 @@ object DisableAppInfoUpload : BaseHook() {
         XposedLog.d(
             TAG, lpparam.packageName,
             "'${prefix}' find methods: " + list.stream().map {
-                "${it.javaClass.name}#${
+                    "${it.declaringClass.name}#${
                     it.name
                 }"
             }.collect(Collectors.joining(" | "))

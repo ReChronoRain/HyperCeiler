@@ -1284,6 +1284,8 @@
     <string name="miui_package_installer_disable_ad">禁用推廣</string>
     <string name="miui_package_installer_install_risk">禁用風險檢測</string>
     <string name="miui_package_installer_safe_model_tip">禁用安全守護提示</string>
+    <string name="miui_package_installer_hide_safe_review_tip">隱藏小米安全審核提醒</string>
+    <string name="miui_package_installer_hide_safe_review_tip_desc">隱藏安裝頁面「該應用程式未經小米安全審核」的提醒</string>
     <string name="miui_package_installer_count_checking">禁用頻繁安裝應用程式檢查</string>
     <string name="miui_package_installer_update_system_app">解除系統應用程式安裝限制</string>
     <string name="miui_package_installer_update_system_app_desc">允許任何非系統渠道安裝系統應用程式</string>

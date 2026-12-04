@@ -22,6 +22,7 @@ import android.content.Context
 import com.sevtinge.hyperceiler.common.log.XposedLog
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge
 import com.sevtinge.hyperceiler.libhook.appbase.mihome.HomeBaseHookNew
+import com.sevtinge.hyperceiler.libhook.base.BaseHook
 import com.sevtinge.hyperceiler.libhook.appbase.mihome.Version
 import com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.Miui.isPad
 import com.sevtinge.hyperceiler.libhook.utils.api.DisplayUtils
@@ -58,13 +59,33 @@ object LayoutRules : HomeBaseHookNew() {
     private var sCellCountX = 0
     private var sCellCountY = 0
 
+    private const val STATE_CELL_COUNT_X = "home.layout_rules.cell_count_x"
+    private const val STATE_CELL_COUNT_Y = "home.layout_rules.cell_count_y"
+    private const val STATE_CELL_WIDTH = "home.layout_rules.cell_width"
+    private const val STATE_CELL_HEIGHT = "home.layout_rules.cell_height"
+
     private var currentCellCountX = 0
     private var currentCellCountY = 0
     private var currentCellWidth = 0
     private var currentCellHeight = 0
 
+    private fun restoreHotReloadState() {
+        currentCellCountX = BaseHook.getHotReloadRuntimeState(STATE_CELL_COUNT_X, Int::class.javaObjectType) ?: 0
+        currentCellCountY = BaseHook.getHotReloadRuntimeState(STATE_CELL_COUNT_Y, Int::class.javaObjectType) ?: 0
+        currentCellWidth = BaseHook.getHotReloadRuntimeState(STATE_CELL_WIDTH, Int::class.javaObjectType) ?: 0
+        currentCellHeight = BaseHook.getHotReloadRuntimeState(STATE_CELL_HEIGHT, Int::class.javaObjectType) ?: 0
+    }
+
+    private fun saveHotReloadState() {
+        BaseHook.putHotReloadRuntimeState(STATE_CELL_COUNT_X, currentCellCountX)
+        BaseHook.putHotReloadRuntimeState(STATE_CELL_COUNT_Y, currentCellCountY)
+        BaseHook.putHotReloadRuntimeState(STATE_CELL_WIDTH, currentCellWidth)
+        BaseHook.putHotReloadRuntimeState(STATE_CELL_HEIGHT, currentCellHeight)
+    }
+
     @Version(isPad = false, min = 600000000)
     private fun isOS3Hook() {
+        restoreHotReloadState()
         if (isUnlockGridsHook) {
             sCellCountX = PrefsBridge.getInt("home_layout_unlock_grids_cell_x", 0)
             sCellCountY = PrefsBridge.getInt("home_layout_unlock_grids_cell_y", 0)
@@ -173,6 +194,7 @@ object LayoutRules : HomeBaseHookNew() {
                 }) / currentCellCountY
             }
 
+            saveHotReloadState()
             val cellSize = max(currentCellWidth, currentCellHeight)
             rules.setIntField("mCellWidth", cellSize)
             rules.setIntField("mCellHeight", cellSize)
@@ -247,6 +269,7 @@ object LayoutRules : HomeBaseHookNew() {
     }
 
     override fun initBase() {
+        restoreHotReloadState()
         if (isUnlockGridsHook) {
             sCellCountX = PrefsBridge.getInt("home_layout_unlock_grids_cell_x", 0)
             sCellCountY = PrefsBridge.getInt("home_layout_unlock_grids_cell_y", 0)
@@ -355,6 +378,7 @@ object LayoutRules : HomeBaseHookNew() {
                     }) / currentCellCountY
                 }
 
+                saveHotReloadState()
                 rules.setIntField("mCellSize", max(currentCellWidth, currentCellHeight))
 
                 if (isSetWSPaddingTopHook) {

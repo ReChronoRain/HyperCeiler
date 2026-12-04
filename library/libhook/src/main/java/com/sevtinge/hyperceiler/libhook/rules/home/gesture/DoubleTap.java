@@ -21,6 +21,7 @@ package com.sevtinge.hyperceiler.libhook.rules.home.gesture;
 import android.content.Context;
 import android.os.SystemClock;
 import android.view.MotionEvent;
+import android.view.View;
 import android.view.ViewConfiguration;
 
 import com.sevtinge.hyperceiler.libhook.appbase.systemframework.GlobalActionBridge;
@@ -36,16 +37,7 @@ public class DoubleTap extends BaseHook {
     @Override
     public void init() {
         mWorkspace = findClassIfExists("com.miui.home.launcher.Workspace");
-
-        hookAllConstructors(mWorkspace, new IMethodHook() {
-                @Override
-                public void after(HookParam param) {
-                Object mDoubleTapControllerEx = com.sevtinge.hyperceiler.libhook.base.BaseHook.getAdditionalInstanceField(param.getThisObject(), "mDoubleTapControllerEx");
-                if (mDoubleTapControllerEx != null) return;
-                mDoubleTapControllerEx = new DoubleTapController((Context) param.getArgs()[0], "home_gesture_double_tap");
-                com.sevtinge.hyperceiler.libhook.base.BaseHook.setAdditionalInstanceField(param.getThisObject(), "mDoubleTapControllerEx", mDoubleTapControllerEx);
-            }
-        });
+        if (mWorkspace == null) return;
 
         findAndHookMethod(mWorkspace, "dispatchTouchEvent", MotionEvent.class, new IMethodHook() {
                 @Override
@@ -54,8 +46,16 @@ public class DoubleTap extends BaseHook {
                 if (event == null) return;
                 int action = event.getActionMasked();
                 if (action != MotionEvent.ACTION_DOWN && action != MotionEvent.ACTION_UP) return;
-                DoubleTapController mDoubleTapControllerEx = (DoubleTapController) com.sevtinge.hyperceiler.libhook.base.BaseHook.getAdditionalInstanceField(param.getThisObject(), "mDoubleTapControllerEx");
-                if (mDoubleTapControllerEx == null) return;
+                Object saved = getAdditionalInstanceField(param.getThisObject(), "mDoubleTapControllerEx");
+                DoubleTapController mDoubleTapControllerEx;
+                if (saved instanceof DoubleTapController controller) {
+                    mDoubleTapControllerEx = controller;
+                } else {
+                    if (action != MotionEvent.ACTION_DOWN) return;
+                    // Existing workspaces survive hot reload; initialize a controller from this generation.
+                    mDoubleTapControllerEx = new DoubleTapController(((View) param.getThisObject()).getContext(), "home_gesture_double_tap");
+                    setAdditionalInstanceField(param.getThisObject(), "mDoubleTapControllerEx", mDoubleTapControllerEx);
+                }
                 if (!mDoubleTapControllerEx.isDoubleTapEvent(event)) return;
                 int mCurrentScreenIndex = com.sevtinge.hyperceiler.libhook.base.BaseHook.getIntField(param.getThisObject(), getPackageName().equals("com.miui.home") ? "mCurrentScreenIndex" : "mCurrentScreen");
                 Object cellLayout = com.sevtinge.hyperceiler.libhook.base.BaseHook.callMethod(param.getThisObject(), "getCellLayout", mCurrentScreenIndex);

@@ -1,10 +1,12 @@
 package com.sevtinge.hyperceiler.common.utils.prefs;
 
 import android.content.Context;
+import android.content.ContentResolver;
 import android.content.SharedPreferences;
 import android.database.ContentObserver;
 import android.net.Uri;
 import android.os.Handler;
+import android.os.SystemClock;
 
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
 import com.sevtinge.hyperceiler.common.utils.api.ProjectApi;
@@ -21,6 +23,8 @@ public class PrefsChangeObserver extends ContentObserver implements SharedPrefer
     private final String name;
     private final Handler handler;
     private final boolean remoteListenerRegistered;
+    private final SharedPreferences remotePrefs;
+    private volatile boolean unregistered;
 
     public PrefsChangeObserver(Context context, Handler handler) {
         this(context, handler, false, PrefType.Any, null, null);
@@ -41,6 +45,7 @@ public class PrefsChangeObserver extends ContentObserver implements SharedPrefer
         this.name = name;
         prefType = type;
         this.autoApplyChange = autoApplyChange;
+        remotePrefs = getRemotePrefsForHook();
         remoteListenerRegistered = registerRemoteListenerIfAvailable();
 
         Uri uri = resolveObserverUri(type, name);
@@ -64,7 +69,6 @@ public class PrefsChangeObserver extends ContentObserver implements SharedPrefer
     }
 
     private boolean registerRemoteListenerIfAvailable() {
-        SharedPreferences remotePrefs = getRemotePrefsForHook();
         if (remotePrefs == null) {
             return false;
         }
@@ -72,9 +76,20 @@ public class PrefsChangeObserver extends ContentObserver implements SharedPrefer
         return true;
     }
 
+    public void unregister(ContentResolver resolver) {
+        unregistered = true;
+        if (remoteListenerRegistered) {
+            remotePrefs.unregisterOnSharedPreferenceChangeListener(this);
+        }
+        if (handler != null) {
+            handler.removeCallbacksAndMessages(this);
+        }
+        resolver.unregisterContentObserver(this);
+    }
+
     @Override
     public void onChange(boolean selfChange, Uri uri) {
-        if (selfChange || remoteListenerRegistered) return;
+        if (unregistered || selfChange || remoteListenerRegistered) return;
         if (prefType == PrefType.Any) {
             if (uri == null || uri.getPathSegments().size() < 3) return;
             dispatchChange(switch (uri.getPathSegments().get(1)) {
@@ -91,7 +106,7 @@ public class PrefsChangeObserver extends ContentObserver implements SharedPrefer
 
     @Override
     public void onSharedPreferenceChanged(SharedPreferences sharedPreferences, String key) {
-        if (key == null) {
+        if (unregistered || key == null) {
             return;
         }
         if (prefType != PrefType.Any && !key.equals(name)) {
@@ -104,14 +119,16 @@ public class PrefsChangeObserver extends ContentObserver implements SharedPrefer
     }
 
     private void dispatchChange(PrefType type, String changedName, Uri uri) {
+        if (unregistered) return;
         Runnable callback = () -> {
+            if (unregistered) return;
             if (autoApplyChange && prefType != PrefType.Any) {
                 applyChange();
             }
             onChange(type, uri, changedName, def);
         };
         if (handler != null) {
-            handler.post(callback);
+            handler.postAtTime(callback, this, SystemClock.uptimeMillis());
         } else {
             callback.run();
         }

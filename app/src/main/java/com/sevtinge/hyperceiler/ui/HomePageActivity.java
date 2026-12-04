@@ -16,6 +16,7 @@ import android.os.Bundle;
 import android.os.CountDownTimer;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.MessageQueue;
 import android.view.View;
 
 import androidx.annotation.NonNull;
@@ -82,6 +83,8 @@ public class HomePageActivity extends AppCompatActivity
     private Runnable mPostFirstFrameFallback;
     private Runnable mPrewarmSettingsTask;
     private Runnable mPrewarmAboutTask;
+    private Runnable mPostFirstFrameDecorTask;
+    private final List<MessageQueue.IdleHandler> mStartupIdleHandlers = new ArrayList<>();
 
     @Override
     protected void attachBaseContext(Context newBase) {
@@ -233,12 +236,7 @@ public class HomePageActivity extends AppCompatActivity
             if (isFinishing() || isDestroyed()) {
                 return;
             }
-            Looper.myQueue().addIdleHandler(() -> {
-                if (!isFinishing() && !isDestroyed()) {
-                    ensurePageContentLoaded(1);
-                }
-                return false;
-            });
+            enqueueStartupIdleTask(() -> ensurePageContentLoaded(1));
         };
         mStartupHandler.postDelayed(mPrewarmSettingsTask, 250L);
 
@@ -247,14 +245,11 @@ public class HomePageActivity extends AppCompatActivity
             if (isFinishing() || isDestroyed()) {
                 return;
             }
-            Looper.myQueue().addIdleHandler(() -> {
-                if (!isFinishing() && !isDestroyed()) {
-                    ensurePageContentLoaded(2);
-                    if (mViewPager != null) {
-                        updateAboutTabVisibility(mViewPager.getCurrentItem() == 2);
-                    }
+            enqueueStartupIdleTask(() -> {
+                ensurePageContentLoaded(2);
+                if (mViewPager != null) {
+                    updateAboutTabVisibility(mViewPager.getCurrentItem() == 2);
                 }
-                return false;
             });
         };
         mStartupHandler.postDelayed(mPrewarmAboutTask, 550L);
@@ -265,13 +260,28 @@ public class HomePageActivity extends AppCompatActivity
         mStartupHandler.postDelayed(mPostFirstFrameFallback, 350L);
         View decorView = getWindow() != null ? getWindow().getDecorView() : null;
         if (decorView != null) {
-            decorView.post(() -> Looper.myQueue().addIdleHandler(() -> {
-                dispatchPostFirstFrameInit();
-                return false;
-            }));
+            mPostFirstFrameDecorTask = () -> {
+                mPostFirstFrameDecorTask = null;
+                enqueueStartupIdleTask(this::dispatchPostFirstFrameInit);
+            };
+            decorView.post(mPostFirstFrameDecorTask);
         } else {
             dispatchPostFirstFrameInit();
         }
+    }
+
+    private void enqueueStartupIdleTask(Runnable task) {
+        if (isFinishing() || isDestroyed()) return;
+        MessageQueue.IdleHandler idleHandler = new MessageQueue.IdleHandler() {
+            @Override
+            public boolean queueIdle() {
+                mStartupIdleHandlers.remove(this);
+                if (!isFinishing() && !isDestroyed()) task.run();
+                return false;
+            }
+        };
+        mStartupIdleHandlers.add(idleHandler);
+        Looper.getMainLooper().getQueue().addIdleHandler(idleHandler);
     }
 
     private void dispatchPostFirstFrameInit() {
@@ -369,10 +379,19 @@ public class HomePageActivity extends AppCompatActivity
 
     @Override
     public void onDestroy() {
-        if (mPostFirstFrameFallback != null) {
-            mStartupHandler.removeCallbacks(mPostFirstFrameFallback);
-            mPostFirstFrameFallback = null;
+        mStartupHandler.removeCallbacksAndMessages(null);
+        mPostFirstFrameFallback = null;
+        mPrewarmSettingsTask = null;
+        mPrewarmAboutTask = null;
+        if (mPostFirstFrameDecorTask != null && getWindow() != null) {
+            getWindow().getDecorView().removeCallbacks(mPostFirstFrameDecorTask);
+            mPostFirstFrameDecorTask = null;
         }
+        MessageQueue queue = Looper.getMainLooper().getQueue();
+        for (MessageQueue.IdleHandler handler : mStartupIdleHandlers) {
+            queue.removeIdleHandler(handler);
+        }
+        mStartupIdleHandlers.clear();
         XposedActivateHelper.clear(this);
         super.onDestroy();
     }

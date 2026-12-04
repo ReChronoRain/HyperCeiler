@@ -236,6 +236,7 @@ public class XposedInitEntry extends XposedModule {
         HookDiagnostics.deferred(true);
         BaseLoad.beginHotReloadVerification();
         try {
+            ModuleResourceRetirement retirement = ModuleResourceRetirement.prepare(param.getSavedInstanceState());
             AutomaticHotReloadResult result = EzXposed.restoreHotReloadedAutomatically(
                 this,
                 param,
@@ -248,6 +249,12 @@ public class XposedInitEntry extends XposedModule {
                 }
             );
             BaseLoad.verifyHotReloadInitialization();
+            if (retirement != null) {
+                boolean detached = retirement.finish();
+                XposedLog.i(TAG, processName, detached
+                    ? "Previous resource provider detached; shared ApkAssets remain reference-owned."
+                    : "Previous resource provider retained; loader detachment could not be verified.");
+            }
             XposedLog.i(TAG, processName,
                 "Hot reload hook transition completed: " + result.getInstalledHookCount()
                     + " logical hook(s), " + result.getAtomicallyReplacedHookCount()

@@ -35,6 +35,7 @@ import com.sevtinge.hyperceiler.libhook.appbase.systemframework.GlobalActionBrid
 import com.sevtinge.hyperceiler.libhook.base.BaseHook;
 
 import java.lang.reflect.Method;
+import java.lang.ref.WeakReference;
 
 import io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam;
 import io.github.lingqiqi5211.ezhooktool.xposed.java.IMethodHook;
@@ -50,10 +51,15 @@ public class ScreenSwipe extends BaseHook {
 
     private static final int GESTURE_UP = 10;
     private static final int GESTURE_DOWN = 11;
+    private static final String STATE_LAUNCHER = "ScreenSwipe.launcherActivity";
 
     private volatile int mDownSwipeAction;
     private volatile int mUpSwipeAction;
     private Method mIsInNormalEditingModeMethod;
+    private Activity mObservedActivity;
+    private PrefsChangeObserver mPrefsObserver;
+    private boolean mDownSwipeHooksInstalled;
+    private boolean mUpSwipeHooksInstalled;
 
     @Override
     public void init() {
@@ -62,14 +68,35 @@ public class ScreenSwipe extends BaseHook {
 
         hookVerticalGesture();
         hookLauncherOnCreate();
-        if (mDownSwipeAction > 0) {
+        registerHotReloadCleanup(this::unregisterPrefsObserver);
+        WeakReference<?> saved = getHotReloadRuntimeState(STATE_LAUNCHER, WeakReference.class);
+        Activity activity = saved != null && saved.get() instanceof Activity existing ? existing : null;
+        if (activity == null) activity = getHotReloadRuntimeState(STATE_LAUNCHER, Activity.class);
+        if (activity == null) {
+            Class<?> application = findClassIfExists("com.miui.home.launcher.Application");
+            if (application != null) {
+                try {
+                    Object launcher = callStaticMethod(application, "getLauncher");
+                    if (launcher instanceof Activity existing) activity = existing;
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+        registerPrefsObserver(activity);
+        ensureSwipeHooks();
+    }
+
+    private synchronized void ensureSwipeHooks() {
+        if (mDownSwipeAction > 0 && !mDownSwipeHooksInstalled) {
             hookStatusBarSwipe();
             hookPullDownGesture();
             hookTopSearchEnable();
+            mDownSwipeHooksInstalled = true;
         }
-        if (mUpSwipeAction > 0) {
+        if (mUpSwipeAction > 0 && !mUpSwipeHooksInstalled) {
             hookSlideUpGesture();
             hookUpGlobalSearch();
+            mUpSwipeHooksInstalled = true;
         }
     }
 
@@ -127,28 +154,53 @@ public class ScreenSwipe extends BaseHook {
             new IMethodHook() {
                 @Override
                 public void after(HookParam param) {
-                    Activity activity = (Activity) param.getThisObject();
-                    Handler handler = (Handler) getObjectField(activity, "mHandler");
-                    PrefsChangeObserver observer = new PrefsChangeObserver(activity, handler) {
-                        @Override
-                        public void onChange(PrefType type, Uri uri, String name, Object def) {
-                            if (!name.contains(PREF_DOWN_SWIPE) && !name.contains(PREF_UP_SWIPE)) return;
-
-                            try {
-                                updatePrefsMap(name, type);
-                                if (PREF_DOWN_SWIPE_ACTION.equals(name)) {
-                                    mDownSwipeAction = PrefsBridge.getInt(PREF_DOWN_SWIPE_ACTION, 0);
-                                } else if (PREF_UP_SWIPE_ACTION.equals(name)) {
-                                    mUpSwipeAction = PrefsBridge.getInt(PREF_UP_SWIPE_ACTION, 0);
-                                }
-                            } catch (Throwable t) {
-                                AndroidLog.d(TAG, "setAction", t);
-                            }
-                        }
-                    };
-                    registerContentObserverHotReloadCleanup(activity.getContentResolver(), observer);
+                    registerPrefsObserver((Activity) param.getThisObject());
                 }
             });
+        findAndHookMethod("com.miui.home.launcher.Launcher", "onDestroy", new IMethodHook() {
+            @Override
+            public void before(HookParam param) {
+                if (param.getThisObject() == mObservedActivity) {
+                    unregisterPrefsObserver();
+                    putHotReloadRuntimeState(STATE_LAUNCHER, null);
+                }
+            }
+        });
+    }
+
+    private void registerPrefsObserver(Activity activity) {
+        if (activity == null || activity.isDestroyed() || activity == mObservedActivity) return;
+        unregisterPrefsObserver();
+        Handler handler = (Handler) getObjectField(activity, "mHandler");
+        mPrefsObserver = new PrefsChangeObserver(activity, handler) {
+            @Override
+            public void onChange(PrefType type, Uri uri, String name, Object def) {
+                if (name == null) return;
+                String prefName = name.startsWith("prefs_key_") ? name.substring("prefs_key_".length()) : name;
+                if (!prefName.startsWith(PREF_DOWN_SWIPE) && !prefName.startsWith(PREF_UP_SWIPE)) return;
+                try {
+                    updatePrefsMap(prefName, type);
+                    if (PREF_DOWN_SWIPE_ACTION.equals(prefName)) {
+                        mDownSwipeAction = PrefsBridge.getInt(PREF_DOWN_SWIPE_ACTION, 0);
+                    } else if (PREF_UP_SWIPE_ACTION.equals(prefName)) {
+                        mUpSwipeAction = PrefsBridge.getInt(PREF_UP_SWIPE_ACTION, 0);
+                    }
+                    ensureSwipeHooks();
+                } catch (Throwable t) {
+                    AndroidLog.d(TAG, "setAction", t);
+                }
+            }
+        };
+        mObservedActivity = activity;
+        putHotReloadRuntimeState(STATE_LAUNCHER, new WeakReference<>(activity));
+    }
+
+    private void unregisterPrefsObserver() {
+        if (mPrefsObserver != null && mObservedActivity != null) {
+            mPrefsObserver.unregister(mObservedActivity.getContentResolver());
+        }
+        mPrefsObserver = null;
+        mObservedActivity = null;
     }
 
     private void updatePrefsMap(String name, PrefType type) {

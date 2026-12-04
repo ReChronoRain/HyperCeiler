@@ -33,6 +33,7 @@ import com.sevtinge.hyperceiler.libhook.rules.packageinstaller.DisableSafeModelT
 import com.sevtinge.hyperceiler.libhook.rules.packageinstaller.DisplayMoreApkInfoNew;
 import com.sevtinge.hyperceiler.libhook.rules.packageinstaller.InstallRiskDisable;
 import com.sevtinge.hyperceiler.libhook.rules.packageinstaller.InstallSource;
+import com.sevtinge.hyperceiler.libhook.rules.packageinstaller.InstallerWarningFilter;
 
 @HookBase(targetPackage = "com.miui.packageinstaller")
 public class PackageInstaller extends BaseLoad {
@@ -71,6 +72,9 @@ public class PackageInstaller extends BaseLoad {
 
         // 禁用安装前后上传应用信息, 开启后会无法扫描病毒
         initHook(DisableAppInfoUpload.INSTANCE, PrefsBridge.getBoolean("miui_package_installer_upload_appinfo"));
+        initHook(InstallerWarningFilter.INSTANCE,
+            PrefsBridge.getBoolean("miui_package_installer_upload_appinfo")
+                || PrefsBridge.getBoolean("miui_package_installer_hide_safe_review_tip"));
 
     }
 }

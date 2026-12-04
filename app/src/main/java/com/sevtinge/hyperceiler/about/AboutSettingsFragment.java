@@ -99,7 +99,7 @@ public class AboutSettingsFragment extends BasePreferenceFragment
     private final List<View> mCards = new ArrayList<>();
     private final Handler mHandler = new Handler(Looper.getMainLooper());
 
-    private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private volatile ExecutorService executor = Executors.newSingleThreadExecutor();
     private ConnectivityManager connectivityManager;
     private ConnectivityManager.NetworkCallback networkCallback;
     private long lastNetworkCheck = 0;
@@ -111,6 +111,9 @@ public class AboutSettingsFragment extends BasePreferenceFragment
     @NonNull
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle savedInstanceState) {
+        if (executor.isShutdown()) {
+            executor = Executors.newSingleThreadExecutor();
+        }
         if (container != null) {
             updateFragmentView(container);
         }
@@ -556,18 +559,23 @@ public class AboutSettingsFragment extends BasePreferenceFragment
 
     private void checkNetwork() {
         Context context = getSafeContext();
-        if (context == null || executor.isShutdown()) {
+        ExecutorService worker = executor;
+        if (context == null || worker.isShutdown()) {
             return;
         }
         Context appContext = context.getApplicationContext();
-        executor.execute(() -> {
-            boolean connected = isNetworkConnected(appContext);
-            boolean internet = connected && isInternetAvailable();
+        try {
+            worker.execute(() -> {
+                boolean connected = isNetworkConnected(appContext);
+                boolean internet = connected && isInternetAvailable();
 
-            if (connected && internet) {
-                runOnUiThreadIfAlive(this::loadInfoFromNetwork);
-            }
-        });
+                if (connected && internet) {
+                    runOnUiThreadIfAlive(this::loadInfoFromNetwork);
+                }
+            });
+        } catch (java.util.concurrent.RejectedExecutionException ignored) {
+            // The view may have been destroyed while a network callback was arriving.
+        }
     }
 
     private void updateNetworkState(boolean state) {
@@ -621,6 +629,8 @@ public class AboutSettingsFragment extends BasePreferenceFragment
                 connectivityManager.unregisterNetworkCallback(networkCallback);
             } catch (Exception ignored) {}
         }
+        networkCallback = null;
+        connectivityManager = null;
     }
 
     private void checkNetworkDebounced() {
@@ -632,6 +642,10 @@ public class AboutSettingsFragment extends BasePreferenceFragment
 
     @Override
     public void onDestroyView() {
+        mNetworkInitialized = false;
+        userInfoUpdated = false;
+        lastNetworkCheck = 0;
+        mCards.clear();
         stopRuntimeShader();
         super.onDestroyView();
         mHandler.removeCallbacksAndMessages(null);
