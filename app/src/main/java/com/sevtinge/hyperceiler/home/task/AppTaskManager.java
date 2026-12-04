@@ -16,6 +16,7 @@ import com.sevtinge.hyperceiler.utils.LSPosedScopeHelper;
 import com.sevtinge.hyperceiler.utils.LanguageHelper;
 import com.sevtinge.hyperceiler.utils.LogServiceUtils;
 import com.sevtinge.hyperceiler.utils.NoticeProcessor;
+import com.sevtinge.hyperceiler.utils.ScopeManager;
 
 import java.util.List;
 
@@ -35,7 +36,7 @@ public class AppTaskManager {
     public static void attach(Context context) {
         TaskRunner runner = TaskRunner.getInstance();
 
-        runner.addTask(new Task("attachBaseContext", false) { // 主线程同步执行
+        runner.addTask(new Task("attachBaseContext", false) {
             @Override
             public void execute() {
                 if (context instanceof XposedServiceHelper.OnServiceListener listener) {
@@ -52,10 +53,9 @@ public class AppTaskManager {
     public static void setupAppTasks(Context context) {
         TaskRunner runner = TaskRunner.getInstance();
 
-        runner.addTask(new Task("LanguageInit", false) { // 主线程同步执行
+        runner.addTask(new Task("LanguageInit", false) {
             @Override
             public void execute() {
-                // 提前初始化语言，保证首屏渲染就是正确的语言
                 LanguageHelper.init(context);
             }
         });
@@ -63,59 +63,72 @@ public class AppTaskManager {
         runner.addTask(new Task("BaseEnv", false) {
             @Override
             public void execute() {
-                LSPosedScopeHelper.init();
+                if (ScopeManager.getService() != null) {
+                    LSPosedScopeHelper.init();
+                }
             }
         });
     }
 
     /**
-     * 第二阶段任务定义：Activity 级别
+     * 第二阶段任务定义：Activity 首帧前必需的轻量 UI 初始化
      */
     public static void setupActivityTasks(HomePageActivity activity, Context context) {
         TaskRunner runner = TaskRunner.getInstance();
 
-        // UI 装饰任务：必须在主线程执行 (isAsync = false)
         runner.addTask(new Task("UI_Theme", false) {
             @Override
             public void execute() {
-                // 调用装饰器：处理滤镜和节日特效
                 PageDecorator.decorate(activity);
                 LogServiceUtils.init(activity);
+            }
+        });
+    }
 
-                new Thread(() -> {
-                    NoticeProcessor.NoticeResult result = NoticeProcessor.process(context);
-                    if (result != null) {
-                        if (isNeedShowTosDialog(result)) {
-                            new Handler(Looper.getMainLooper()).post(() -> {
-                                NoticeProcessor.showTosDialog(context, result);
-                            });
-                        }
-                        if (result.id() != -100) {
-                            new Handler(Looper.getMainLooper()).post(() -> {
-                                NoticeProcessor.showNoticeDialog(context, result);
-                            });
-                        }
+    /**
+     * 第三阶段任务定义：首帧绘制后再启动的异步任务，避免冷启动首帧 CPU 与锁竞争
+     */
+    public static void setupDeferredActivityTasks(HomePageActivity activity, Context context) {
+        TaskRunner runner = TaskRunner.getInstance();
+        Context appContext = context.getApplicationContext();
+
+        runner.addTask(new Task("NoticeCheck", true) {
+            @Override
+            public void execute() {
+                NoticeProcessor.NoticeResult result = NoticeProcessor.process(appContext);
+                if (result != null) {
+                    if (isNeedShowTosDialog(result)) {
+                        new Handler(Looper.getMainLooper()).post(() -> {
+                            if (!activity.isFinishing() && !activity.isDestroyed()) {
+                                NoticeProcessor.showTosDialog(activity, result);
+                            }
+                        });
                     }
-                }).start();
+                    if (result.id() != -100) {
+                        new Handler(Looper.getMainLooper()).post(() -> {
+                            if (!activity.isFinishing() && !activity.isDestroyed()) {
+                                NoticeProcessor.showNoticeDialog(activity, result);
+                            }
+                        });
+                    }
+                }
             }
         });
 
-        // 异步业务逻辑：初始化 Shell、执行签名校验
         runner.addTask(new Task("BusinessLogic", true, "BaseEnv", "attachBaseContext") {
             @Override
             public void execute() {
                 ShellInit.init(activity);
-                // 原 Activity 的 checkAppMod 逻辑迁移到此
-                CHECK_LIST.parallelStream().forEach(pkg -> {
-                    checkAppMod(activity, pkg);
-                });
+                for (String pkg : CHECK_LIST) {
+                    checkAppMod(appContext, pkg);
+                }
             }
         });
 
-        runner.addTask(new Task("UI_Effect", false) {
+        runner.addTask(new Task("UI_Effect", true) {
             @Override
             public void execute() {
-                SearchHelper.initIndex(activity, true);
+                SearchHelper.initIndex(appContext, false);
             }
         });
     }

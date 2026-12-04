@@ -93,7 +93,11 @@ public class OobeUtils {
 
     public static void syncHookAvailability(Context context, boolean allowHook) {
         Context protectedContext = context.createDeviceProtectedStorageContext();
-        protectedContext.getSharedPreferences(PREF_HOOK_STATE, Context.MODE_PRIVATE).edit()
+        SharedPreferences prefs = protectedContext.getSharedPreferences(PREF_HOOK_STATE, Context.MODE_PRIVATE);
+        if (prefs.contains(KEY_ALLOW_HOOK) && prefs.getBoolean(KEY_ALLOW_HOOK, false) == allowHook) {
+            return;
+        }
+        prefs.edit()
             .putBoolean(KEY_ALLOW_HOOK, allowHook)
             .apply();
     }

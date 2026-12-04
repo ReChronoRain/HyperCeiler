@@ -14,8 +14,9 @@ import com.sevtinge.hyperceiler.common.log.AndroidLog;
 
 import org.intellij.lang.annotations.Language;
 
+import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
-import java.util.Scanner;
+import java.nio.charset.StandardCharsets;
 
 import fan.animation.Folme;
 import fan.animation.FolmeEase;
@@ -41,6 +42,7 @@ public class BgEffectPainter {
     private final float[] uColors = {0.57f, 0.76f, 0.98f, 1.0f, 0.98f, 0.85f, 0.68f, 1.0f, 0.98f, 0.75f, 0.93f, 1.0f, 0.73f, 0.7f, 0.98f, 1.0f};
     private float prevT = 0.0f;
     private float colorInterpT = 0.0f;
+    private static volatile String sCachedShaderSource;
     private float gradientSpeed = 1.0f;
 
     public BgEffectPainter(Context context) {
@@ -101,19 +103,19 @@ public class BgEffectPainter {
     }
 
     private String loadShader(Resources resources, @RawRes int id) {
-        try {
-            InputStream stream = resources.openRawResource(id);
-            Scanner scanner = new Scanner(stream);
-            StringBuilder sb = new StringBuilder();
-            while (scanner.hasNextLine()) {
-                sb.append(scanner.nextLine());
-                sb.append("\n");
+        String cached = sCachedShaderSource;
+        if (cached != null) {
+            return cached;
+        }
+        try (InputStream stream = resources.openRawResource(id)) {
+            ByteArrayOutputStream baos = new ByteArrayOutputStream(4096);
+            byte[] buf = new byte[4096];
+            int len;
+            while ((len = stream.read(buf)) != -1) {
+                baos.write(buf, 0, len);
             }
-            String s = sb.toString();
-            scanner.close();
-            if (stream != null) {
-                stream.close();
-            }
+            String s = baos.toString(StandardCharsets.UTF_8);
+            sCachedShaderSource = s;
             return s;
         } catch (Exception e) {
             AndroidLog.e("BgEffectPainter", "loadShader failed", e);

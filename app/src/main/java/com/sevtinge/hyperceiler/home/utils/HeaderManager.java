@@ -26,7 +26,10 @@ public class HeaderManager {
 
     public static List<Header> getDisplayHeaders(Context context, List<Header> allHeaders) {
         updateHeaderDisplayStates(context, allHeaders);
+        return filterDisplayHeaders(allHeaders);
+    }
 
+    public static List<Header> filterDisplayHeaders(List<Header> allHeaders) {
         List<Header> filtered = new ArrayList<>();
         if (allHeaders == null) {
             return filtered;
@@ -305,6 +308,10 @@ public class HeaderManager {
     public static String computeHomeStateSignature(Context context) {
         List<Header> headers = loadHomeHeaders(context);
         List<Header> displayHeaders = getDisplayHeaders(context, headers);
+        return computeHomeStateSignature(context, displayHeaders);
+    }
+
+    public static String computeHomeStateSignature(Context context, List<Header> displayHeaders) {
         StringBuilder signature = new StringBuilder();
 
         signature.append("scopeSync=").append(isScopeSyncEnabled()).append(';');
@@ -313,8 +320,10 @@ public class HeaderManager {
             signature.append("locale=").append(LanguageHelper.getCurrentLocale(context).toLanguageTag()).append(';');
         }
 
-        for (Header header : displayHeaders) {
-            signature.append(getPackageName(header)).append(';');
+        if (displayHeaders != null) {
+            for (Header header : displayHeaders) {
+                signature.append(getPackageName(header)).append(';');
+            }
         }
 
         return signature.toString();

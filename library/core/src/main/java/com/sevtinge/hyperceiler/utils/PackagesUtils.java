@@ -81,7 +81,13 @@ public class PackagesUtils {
      * @return 状态
      */
     public static boolean checkAppStatus(Context context, String pkg) {
-        return isUninstall(context, pkg) || isDisable(context, pkg) || isHidden(context, pkg);
+        if (context == null || pkg == null) return false;
+        try {
+            ApplicationInfo info = context.getPackageManager().getApplicationInfo(pkg, 0);
+            return !info.enabled;
+        } catch (PackageManager.NameNotFoundException e) {
+            return true;
+        }
     }
 
     /**

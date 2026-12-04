@@ -2,6 +2,7 @@ package com.sevtinge.hyperceiler.home.adapter;
 
 import android.content.Context;
 import android.content.res.Resources;
+import android.content.res.TypedArray;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.drawable.BitmapDrawable;
@@ -34,6 +35,7 @@ public class HeaderAdapter extends RecyclerView.Adapter<HeaderAdapter.HeaderView
     private final List<Header> mHeaders;
 
     private final LayoutInflater mInflater;
+    private final int mHeaderIconSize;
 
     // 滚动状态：快速滚动时跳过异步图标加载
     private boolean mIsScrolling = false;
@@ -53,6 +55,7 @@ public class HeaderAdapter extends RecyclerView.Adapter<HeaderAdapter.HeaderView
         mFragment = fragment;
         mContext = fragment.getContext();
         mInflater = LayoutInflater.from(fragment.getContext());
+        mHeaderIconSize = mContext.getResources().getDimensionPixelSize(R.dimen.header_icon_size);
     }
 
     /**
@@ -145,7 +148,12 @@ public class HeaderAdapter extends RecyclerView.Adapter<HeaderAdapter.HeaderView
         if (arrowRight != null) {
             arrowRight.setVisibility(View.VISIBLE);
         }
-        view.setForeground(view.getContext().getTheme().obtainStyledAttributes(new int[]{fan.appcompat.R.attr.cardGroupItemForegroundEffect}).getDrawable(0));
+        TypedArray ta = view.getContext().getTheme().obtainStyledAttributes(new int[]{fan.appcompat.R.attr.cardGroupItemForegroundEffect});
+        try {
+            view.setForeground(ta.getDrawable(0));
+        } finally {
+            ta.recycle();
+        }
     }
 
     public void setIcon(HeaderViewHolder holder, Header header) {
@@ -158,7 +166,7 @@ public class HeaderAdapter extends RecyclerView.Adapter<HeaderAdapter.HeaderView
             iconView.setScaleType(ImageView.ScaleType.FIT_XY);
 
             // 先尝试从缓存获取已缩放的 Bitmap
-            int headerIconSize = iconView.getResources().getDimensionPixelSize(R.dimen.header_icon_size);
+            int headerIconSize = mHeaderIconSize;
             Bitmap cached = sBitmapCache.get(header.iconRes);
             if (cached != null) {
                 iconView.setImageBitmap(cached);
@@ -264,7 +272,7 @@ public class HeaderAdapter extends RecyclerView.Adapter<HeaderAdapter.HeaderView
                     value = itemView.findViewById(fan.preference.R.id.text_right);
                     if (icon != null && icon.getParent() != null) {
                         LinearLayout parent = (LinearLayout) icon.getParent();
-                        icon.setMaxHeight(icon.getContext().getResources().getDimensionPixelSize(R.dimen.header_icon_size));
+                        icon.setMaxHeight(mHeaderIconSize);
                         parent.setMinimumWidth(0);
                     }
                 }
@@ -278,7 +286,7 @@ public class HeaderAdapter extends RecyclerView.Adapter<HeaderAdapter.HeaderView
         // 快速滚动时跳过异步图标加载，停止后会通过 notifyDataSetChanged 重新 bind
         if (mIsScrolling) return;
         String packageName = header.summary.toString();
-        int headerIconSize = mContext.getResources().getDimensionPixelSize(R.dimen.header_icon_size);
+        int headerIconSize = mHeaderIconSize;
         // 精准更新 UI
         IconTitleLoader.load(mContext, packageName, headerIconSize, (info) -> {
             // 检查 ViewHolder 是否已被复用

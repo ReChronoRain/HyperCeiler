@@ -23,4 +23,9 @@ public class AppInitializer {
         AppTaskManager.setupActivityTasks(activity, context);
         TaskRunner.getInstance().start();
     }
+
+    public static void initOnActivityPostFirstFrame(HomePageActivity activity, Context context) {
+        AppTaskManager.setupDeferredActivityTasks(activity, context);
+        TaskRunner.getInstance().start();
+    }
 }

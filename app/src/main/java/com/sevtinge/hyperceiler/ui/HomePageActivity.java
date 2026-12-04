@@ -14,12 +14,17 @@ import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
 import android.os.CountDownTimer;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.View;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.fragment.app.Fragment;
 import androidx.lifecycle.LiveData;
 import androidx.preference.Preference;
 import androidx.preference.PreferenceFragmentCompat;
+import androidx.viewpager.widget.ViewPagerCompat;
 
 import com.sevtinge.hyperceiler.R;
 import com.sevtinge.hyperceiler.about.AboutPageFragment;
@@ -30,6 +35,7 @@ import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
 import com.sevtinge.hyperceiler.common.utils.shell.IResult;
 import com.sevtinge.hyperceiler.dashboard.base.ActivityCallback;
 import com.sevtinge.hyperceiler.home.HomePageFragment;
+import com.sevtinge.hyperceiler.home.safemode.AppCrashStore;
 import com.sevtinge.hyperceiler.home.IconTitleLoader;
 import com.sevtinge.hyperceiler.home.adapter.HomeContentAdapter;
 import com.sevtinge.hyperceiler.home.manager.PageDecorator;
@@ -39,6 +45,7 @@ import com.sevtinge.hyperceiler.log.XposedLogLoader;
 import com.sevtinge.hyperceiler.home.widget.NavigationStyle;
 import com.sevtinge.hyperceiler.home.widget.SwitchManager;
 import com.sevtinge.hyperceiler.home.widget.SwitchMediator;
+import com.sevtinge.hyperceiler.provision.activity.DefaultActivity;
 import com.sevtinge.hyperceiler.provision.utils.NoticeProvider;
 import com.sevtinge.hyperceiler.provision.utils.ProvisionManager;
 import com.sevtinge.hyperceiler.settings.SettingsFragment;
@@ -69,6 +76,12 @@ public class HomePageActivity extends AppCompatActivity
 
     public SwitchManager mSwitchManager;
     private boolean mIsUnsupportedVersionExiting;
+    private boolean mPostFirstFrameDispatched;
+    private boolean mLastFloatNavState;
+    private final Handler mStartupHandler = new Handler(Looper.getMainLooper());
+    private Runnable mPostFirstFrameFallback;
+    private Runnable mPrewarmSettingsTask;
+    private Runnable mPrewarmAboutTask;
 
     @Override
     protected void attachBaseContext(Context newBase) {
@@ -78,23 +91,29 @@ public class HomePageActivity extends AppCompatActivity
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (AppCrashStore.hasPendingCrash(this)) {
+            startActivity(AppCrashStore.createIntent(this));
+            finish();
+            overridePendingTransition(0, 0);
+            return;
+        }
         if (PersistConfig.isAprilFoolsThemeView) setTheme(R.style.HomePageAprilFoolsTheme);
         if (!OobeUtils.isProvisioned(this) && !OobeUtils.isDebugOobeMode(this)) {
-            startActivity(new Intent(this, SplashActivity.class));
+            startActivity(new Intent(this, DefaultActivity.class));
             finish();
+            overridePendingTransition(0, 0);
             return;
         }
         if (!isVersionListed()) {
             showUnsupportedVersionDialog();
             return;
         }
-        // Log health/import belongs to an explicit UI session, not Provider startup.
-        LogManager.init(this, null, () -> XposedLogLoader.syncLogsToDatabaseSync(this));
-        // Activity 启动阶段，绑定 UI 任务（如签名校验弹窗、公告展示）
+        // Activity 启动阶段，仅执行首帧前必需的轻量 UI 初始化
         AppInitializer.initOnActivityCreate(this, this);
         setContentView(R.layout.activity_home);
         setupNavigation();
         restoreCurrentPage(savedInstanceState);
+        schedulePostFirstFrameInit();
 
         ProvisionManager.setProvider(context -> {
             NoticeProcessor.NoticeResult result = NoticeProcessor.process(context);
@@ -111,6 +130,7 @@ public class HomePageActivity extends AppCompatActivity
         mSwitchManager = new SwitchManager(findViewById(R.id.container));
 
         boolean isFloating = AppSettingsStore.isFloatNavEnabled(this);
+        mLastFloatNavState = isFloating;
 
         NavigationStyle initialStyle = isFloating ? NavigationStyle.CAPSULE_ICON : NavigationStyle.BOTTOM_LABEL;
         mSwitchManager.addSwitchView(R.menu.bottom_nav_menu, initialStyle);
@@ -122,13 +142,46 @@ public class HomePageActivity extends AppCompatActivity
             false
         );
         isFloatNavEnabled.observe(this, isEnabled -> {
+            boolean enabled = Boolean.TRUE.equals(isEnabled);
+            if (enabled == mLastFloatNavState
+                && PrefsBridge.getBoolean(AppSettingsStore.PREF_FLOAT_NAV, !enabled) == enabled) {
+                return;
+            }
+            mLastFloatNavState = enabled;
             // Hook/备份链路仍依赖 prefs，保持镜像同步。
-            PrefsBridge.putByApp(AppSettingsStore.PREF_FLOAT_NAV, isEnabled);
-            mSwitchManager.setFloatingStyle(isEnabled);
+            PrefsBridge.putByApp(AppSettingsStore.PREF_FLOAT_NAV, enabled);
+            mSwitchManager.setFloatingStyle(enabled);
         });
 
         mViewPager = findViewById(R.id.vp_fragments);
         rebuildContentPages();
+        mViewPager.addOnPageChangeListener(new ViewPagerCompat.OnPageChangeListener() {
+            @Override
+            public void onPageScrolled(int position, float positionOffset, int positionOffsetPixels) {
+                if (positionOffset > 0.02f && positionOffset < 0.98f) {
+                    int target = position + 1;
+                    if (target < mContentAdapter.getItemCount()) {
+                        ensurePageContentLoaded(target);
+                    }
+                    if (position == 1) {
+                        updateAboutTabVisibility(true);
+                    }
+                }
+            }
+
+            @Override
+            public void onPageSelected(int position) {
+                ensurePageContentLoaded(position);
+                updateAboutTabVisibility(position == 2);
+            }
+
+            @Override
+            public void onPageScrollStateChanged(int state) {
+                if (state == ViewPagerCompat.SCROLL_STATE_IDLE && mViewPager != null) {
+                    updateAboutTabVisibility(mViewPager.getCurrentItem() == 2);
+                }
+            }
+        });
         new SwitchMediator(mSwitchManager, mViewPager, true).attach();
     }
 
@@ -139,7 +192,109 @@ public class HomePageActivity extends AppCompatActivity
         mContentAdapter.addFragment(new AboutPageFragment());
 
         mViewPager.setAdapter(mContentAdapter);
-        mViewPager.setOffscreenPageLimit(3);
+        // 冷启动仅保留相邻 1 页空壳，切页后再提升到 2 以保留已加载页面，避免首帧同步构建全部 Tab。
+        mViewPager.setOffscreenPageLimit(1);
+    }
+
+    @Nullable
+    private Fragment getPageFragment(int position) {
+        if (mContentAdapter == null || position < 0 || position >= mContentAdapter.getItemCount()) {
+            return null;
+        }
+        Fragment tagged = getSupportFragmentManager().findFragmentByTag(mContentAdapter.getFragmentTag(position));
+        return tagged != null ? tagged : mContentAdapter.getFragment(position);
+    }
+
+    private void ensurePageContentLoaded(int position) {
+        if (mViewPager == null || mContentAdapter == null) {
+            return;
+        }
+        if (position > 0 && mViewPager.getOffscreenPageLimit() < 2) {
+            mViewPager.setOffscreenPageLimit(2);
+        }
+        Fragment fragment = getPageFragment(position);
+        if (fragment instanceof SettingsPageFragment settingsPage) {
+            settingsPage.ensureContentLoaded();
+        } else if (fragment instanceof AboutPageFragment aboutPage) {
+            aboutPage.ensureContentLoaded();
+        }
+    }
+
+    private void updateAboutTabVisibility(boolean visible) {
+        Fragment fragment = getPageFragment(2);
+        if (fragment instanceof AboutPageFragment aboutPage) {
+            aboutPage.setTabVisible(visible);
+        }
+    }
+
+    private void scheduleSecondaryTabsPrewarm() {
+        mPrewarmSettingsTask = () -> {
+            mPrewarmSettingsTask = null;
+            if (isFinishing() || isDestroyed()) {
+                return;
+            }
+            Looper.myQueue().addIdleHandler(() -> {
+                if (!isFinishing() && !isDestroyed()) {
+                    ensurePageContentLoaded(1);
+                }
+                return false;
+            });
+        };
+        mStartupHandler.postDelayed(mPrewarmSettingsTask, 250L);
+
+        mPrewarmAboutTask = () -> {
+            mPrewarmAboutTask = null;
+            if (isFinishing() || isDestroyed()) {
+                return;
+            }
+            Looper.myQueue().addIdleHandler(() -> {
+                if (!isFinishing() && !isDestroyed()) {
+                    ensurePageContentLoaded(2);
+                    if (mViewPager != null) {
+                        updateAboutTabVisibility(mViewPager.getCurrentItem() == 2);
+                    }
+                }
+                return false;
+            });
+        };
+        mStartupHandler.postDelayed(mPrewarmAboutTask, 550L);
+    }
+
+    private void schedulePostFirstFrameInit() {
+        mPostFirstFrameFallback = this::dispatchPostFirstFrameInit;
+        mStartupHandler.postDelayed(mPostFirstFrameFallback, 350L);
+        View decorView = getWindow() != null ? getWindow().getDecorView() : null;
+        if (decorView != null) {
+            decorView.post(() -> Looper.myQueue().addIdleHandler(() -> {
+                dispatchPostFirstFrameInit();
+                return false;
+            }));
+        } else {
+            dispatchPostFirstFrameInit();
+        }
+    }
+
+    private void dispatchPostFirstFrameInit() {
+        if (mPostFirstFrameDispatched || isFinishing() || isDestroyed()) {
+            return;
+        }
+        mPostFirstFrameDispatched = true;
+        if (mPostFirstFrameFallback != null) {
+            mStartupHandler.removeCallbacks(mPostFirstFrameFallback);
+            mPostFirstFrameFallback = null;
+        }
+        if (mPrewarmSettingsTask != null) {
+            mStartupHandler.removeCallbacks(mPrewarmSettingsTask);
+            mPrewarmSettingsTask = null;
+        }
+        if (mPrewarmAboutTask != null) {
+            mStartupHandler.removeCallbacks(mPrewarmAboutTask);
+            mPrewarmAboutTask = null;
+        }
+        // Log health/import belongs to an explicit UI session, not Provider startup.
+        LogManager.init(this, null, () -> XposedLogLoader.syncLogsToDatabaseSync(this));
+        AppInitializer.initOnActivityPostFirstFrame(this, this);
+        scheduleSecondaryTabsPrewarm();
     }
 
     public void reloadPagesForLanguageChange() {
@@ -156,6 +311,8 @@ public class HomePageActivity extends AppCompatActivity
             return;
         }
         int currentItem = savedInstanceState.getInt(STATE_CURRENT_PAGE, 0);
+        ensurePageContentLoaded(currentItem);
+        updateAboutTabVisibility(currentItem == 2);
         mViewPager.setCurrentItem(currentItem, false);
         if (mSwitchManager != null) {
             mSwitchManager.setSelectedPosition(currentItem, false);
@@ -212,6 +369,10 @@ public class HomePageActivity extends AppCompatActivity
 
     @Override
     public void onDestroy() {
+        if (mPostFirstFrameFallback != null) {
+            mStartupHandler.removeCallbacks(mPostFirstFrameFallback);
+            mPostFirstFrameFallback = null;
+        }
         XposedActivateHelper.clear(this);
         super.onDestroy();
     }

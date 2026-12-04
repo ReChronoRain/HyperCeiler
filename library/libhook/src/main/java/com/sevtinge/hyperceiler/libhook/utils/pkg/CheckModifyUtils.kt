@@ -44,8 +44,13 @@ object CheckModifyUtils {
      * 仅允许在应用进程调用，写入后由应用侧同步到 Hook 进程。
      */
     fun setCheckResult(pkg: String, isModified: Boolean) {
-        clearCheckResult(pkg)
-        PrefsBridge.putByApp("debug_mode_$pkg", isModified)
+        val key = "debug_mode_$pkg"
+        val prefs = PrefsBridge.getSharedPreferences()
+        val wrappedKey = "prefs_key_$key"
+        if (prefs != null && prefs.contains(wrappedKey) && prefs.getBoolean(wrappedKey, !isModified) == isModified) {
+            return
+        }
+        PrefsBridge.putByApp(key, isModified)
     }
 
     /**
@@ -98,6 +103,30 @@ object CheckModifyUtils {
     }
 
     fun isApkModified(context: Context, pkg: String, vararg acceptedSignatures: String): Boolean {
+        val normalizedAccepted = acceptedSignatures
+            .map { normalizeHexSignature(it) }
+            .filter { it.isNotEmpty() }
+            .toSet()
+        if (normalizedAccepted.isEmpty()) return true
+
+        val installedSignatures = try {
+            val pi = context.packageManager.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES)
+            val signingInfo = pi.signingInfo
+            val certs = signingInfo?.let {
+                if (it.hasMultipleSigners()) it.apkContentsSigners else it.signingCertificateHistory
+            }
+            certs?.map { it.toByteArray() } ?: emptyList()
+        } catch (_: Exception) {
+            emptyList()
+        }
+
+        if (installedSignatures.isNotEmpty()) {
+            for (sig in installedSignatures) {
+                if (sha256Hex(sig) in normalizedAccepted) return false
+            }
+            return true
+        }
+
         return isApkModified(context, getApkFilePath(context, pkg), acceptedSignatures.asList())
     }
 

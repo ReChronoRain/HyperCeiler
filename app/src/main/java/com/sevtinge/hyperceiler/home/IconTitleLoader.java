@@ -4,19 +4,24 @@ import android.content.Context;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
+import android.content.res.Resources;
 import android.graphics.drawable.Drawable;
 import android.os.LocaleList;
+import android.os.Process;
 import android.text.TextUtils;
 
 import com.sevtinge.hyperceiler.utils.AppIconCache;
 import com.sevtinge.hyperceiler.utils.LanguageHelper;
 import com.sevtinge.hyperceiler.utils.ThreadUtils;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -24,6 +29,14 @@ public class IconTitleLoader {
 
     private static final Map<String, CharSequence> sLabelCache = new ConcurrentHashMap<>();
     private static final AtomicInteger sLabelCacheGeneration = new AtomicInteger();
+    private static final Map<String, List<LoadCallback>> sInFlightCallbacks = new ConcurrentHashMap<>();
+    private static final AtomicInteger sWorkerSeq = new AtomicInteger();
+    private static final ExecutorService sIconExecutor = Executors.newFixedThreadPool(2, r ->
+        new Thread(() -> {
+            Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND);
+            r.run();
+        }, "IconLoader-" + sWorkerSeq.incrementAndGet())
+    );
 
     public record AppInfo(Drawable icon, CharSequence label) {
     }
@@ -53,23 +66,40 @@ public class IconTitleLoader {
             return;
         }
 
-        ThreadUtils.getBackgroundExecutor().execute(() -> {
+        String requestKey = pkg + "#" + iconSizePx + "#" + localeTag + "#" + generation;
+        final boolean[] shouldSubmit = {false};
+        sInFlightCallbacks.compute(requestKey, (k, existing) -> {
+            if (existing == null) {
+                shouldSubmit[0] = true;
+                List<LoadCallback> list = new ArrayList<>(2);
+                list.add(callback);
+                return list;
+            }
+            existing.add(callback);
+            return existing;
+        });
+        if (!shouldSubmit[0]) {
+            return;
+        }
+
+        sIconExecutor.execute(() -> {
+            AppInfo result = null;
             try {
-                PackageManager pm = labelContext.getPackageManager();
-                ApplicationInfo info = pm.getApplicationInfo(pkg, 0);
-                String labelCacheKey = buildLabelCacheKey(pkg, localeTag);
-                CharSequence label = sLabelCache.computeIfAbsent(labelCacheKey, ignored -> loadLabel(labelContext, info, pm, locale));
-                Drawable icon = AppIconCache.loadIcon(appContext, pkg, iconSizePx);
-                if (icon == null) {
-                    icon = info.loadIcon(pm);
+                result = loadSync(labelContext, appContext, pkg, iconSizePx, locale, localeTag, generation);
+            } catch (Exception ignored) {
+            } finally {
+                List<LoadCallback> callbacks = sInFlightCallbacks.remove(requestKey);
+                AppInfo finalResult = result;
+                if (finalResult != null && callbacks != null && !callbacks.isEmpty()) {
+                    ThreadUtils.postOnMainThread(() -> {
+                        if (generation == sLabelCacheGeneration.get()) {
+                            for (LoadCallback cb : callbacks) {
+                                cb.onReady(finalResult);
+                            }
+                        }
+                    });
                 }
-                AppInfo result = new AppInfo(icon, label);
-                ThreadUtils.postOnMainThread(() -> {
-                    if (generation == sLabelCacheGeneration.get()) {
-                        callback.onReady(result);
-                    }
-                });
-            } catch (Exception ignored) {}
+            }
         });
     }
 
@@ -83,46 +113,77 @@ public class IconTitleLoader {
         Locale locale = getLocaleSnapshot(labelContext);
         String localeTag = locale.toLanguageTag();
         int generation = sLabelCacheGeneration.get();
-        // 过滤出 label 或当前尺寸图标尚未缓存的包名
-        List<String> toLoad = packageNames.stream()
-            .filter(pkg -> pkg != null && (sLabelCache.get(buildLabelCacheKey(pkg, localeTag)) == null
-                || AppIconCache.getCached(appContext, pkg, iconSizePx) == null))
-            .toList();
+        List<String> toLoad = new ArrayList<>();
+        for (String pkg : packageNames) {
+            if (pkg != null && (sLabelCache.get(buildLabelCacheKey(pkg, localeTag)) == null
+                || AppIconCache.getCached(appContext, pkg, iconSizePx) == null)) {
+                toLoad.add(pkg);
+            }
+        }
 
         if (toLoad.isEmpty()) {
-            onComplete.run();
+            if (onComplete != null) {
+                onComplete.run();
+            }
             return;
         }
 
-        CountDownLatch latch = new CountDownLatch(toLoad.size());
+        CountDownLatch latch = onComplete != null ? new CountDownLatch(toLoad.size()) : null;
         for (String pkg : toLoad) {
-            ThreadUtils.getBackgroundExecutor().execute(() -> {
+            sIconExecutor.execute(() -> {
                 try {
-                    PackageManager pm = labelContext.getPackageManager();
-                    ApplicationInfo info = pm.getApplicationInfo(pkg, 0);
-                    CharSequence label = loadLabel(labelContext, info, pm, locale);
-                    if (generation == sLabelCacheGeneration.get()) {
-                        sLabelCache.put(buildLabelCacheKey(pkg, localeTag), label);
+                    if (generation == sLabelCacheGeneration.get()
+                        && (sLabelCache.get(buildLabelCacheKey(pkg, localeTag)) == null
+                            || AppIconCache.getCached(appContext, pkg, iconSizePx) == null)) {
+                        loadSync(labelContext, appContext, pkg, iconSizePx, locale, localeTag, generation);
                     }
-                    AppIconCache.loadIcon(appContext, pkg, iconSizePx);
                 } catch (Exception ignored) {
                 } finally {
-                    latch.countDown();
+                    if (latch != null) {
+                        latch.countDown();
+                    }
                 }
             });
         }
 
-        // 在后台等待全部完成，然后回到主线程
-        ThreadUtils.getBackgroundExecutor().execute(() -> {
-            try {
-                latch.await(5, TimeUnit.SECONDS);
-            } catch (InterruptedException ignored) {}
-            ThreadUtils.postOnMainThread(() -> {
-                if (generation == sLabelCacheGeneration.get()) {
-                    onComplete.run();
-                }
+        if (latch != null) {
+            ThreadUtils.getBackgroundExecutor().execute(() -> {
+                try {
+                    latch.await(5, TimeUnit.SECONDS);
+                } catch (InterruptedException ignored) {}
+                ThreadUtils.postOnMainThread(() -> {
+                    if (generation == sLabelCacheGeneration.get()) {
+                        onComplete.run();
+                    }
+                });
             });
-        });
+        }
+    }
+
+    private static AppInfo loadSync(
+        Context labelContext,
+        Context appContext,
+        String pkg,
+        int iconSizePx,
+        Locale locale,
+        String localeTag,
+        int generation
+    ) throws PackageManager.NameNotFoundException {
+        PackageManager pm = labelContext.getPackageManager();
+        ApplicationInfo info = pm.getApplicationInfo(pkg, 0);
+        String labelCacheKey = buildLabelCacheKey(pkg, localeTag);
+        CharSequence label = sLabelCache.get(labelCacheKey);
+        if (label == null) {
+            label = loadLabel(labelContext, info, pm, locale);
+            if (generation == sLabelCacheGeneration.get()) {
+                sLabelCache.put(labelCacheKey, label);
+            }
+        }
+        Drawable icon = AppIconCache.loadIcon(appContext, pkg, iconSizePx);
+        if (icon == null) {
+            icon = info.loadIcon(pm);
+        }
+        return new AppInfo(icon, label);
     }
 
     public static void clearLabelCache() {
@@ -131,7 +192,6 @@ public class IconTitleLoader {
     }
 
     private static String buildLabelCacheKey(String pkg, String localeTag) {
-        // 首页标题会被应用 label 覆盖，所以缓存必须按 locale 分桶。
         return pkg + "#" + localeTag;
     }
 
@@ -139,14 +199,13 @@ public class IconTitleLoader {
         if (info.nonLocalizedLabel != null) {
             return info.nonLocalizedLabel;
         }
-        if (info.labelRes != 0) {
+        if (info.labelRes != 0 && !matchesSystemPrimaryLocale(locale)) {
             try {
                 Context packageContext = context.createPackageContext(info.packageName, 0);
                 Configuration configuration = new Configuration(packageContext.getResources().getConfiguration());
                 LocaleList localeList = new LocaleList(locale);
                 configuration.setLocales(localeList);
                 configuration.setLocale(locale);
-                // 目标包资源要套用当前页面语言，否则会退回系统语言标题。
                 Context localizedPackageContext = packageContext.createConfigurationContext(configuration);
                 CharSequence localized = localizedPackageContext.getText(info.labelRes);
                 if (!TextUtils.isEmpty(localized)) {
@@ -158,6 +217,23 @@ public class IconTitleLoader {
 
         CharSequence fallback = info.loadLabel(pm);
         return TextUtils.isEmpty(fallback) ? info.packageName : fallback;
+    }
+
+    private static boolean matchesSystemPrimaryLocale(Locale locale) {
+        if (locale == null) {
+            return true;
+        }
+        try {
+            LocaleList systemLocales = Resources.getSystem().getConfiguration().getLocales();
+            if (!systemLocales.isEmpty()) {
+                Locale sys = systemLocales.get(0);
+                return locale.getLanguage().equals(sys.getLanguage())
+                    && locale.getCountry().equals(sys.getCountry())
+                    && locale.getScript().equals(sys.getScript());
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
     }
 
     private static Locale getLocaleSnapshot(Context context) {

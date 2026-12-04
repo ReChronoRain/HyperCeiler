@@ -3,6 +3,7 @@ package com.sevtinge.hyperceiler.search;
 import static com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isHyperOSVersion;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.content.res.XmlResourceParser;
@@ -13,6 +14,7 @@ import androidx.preference.PreferenceCategory;
 import androidx.preference.PreferenceGroup;
 import androidx.preference.PreferenceScreen;
 
+import com.sevtinge.hyperceiler.BuildConfig;
 import com.sevtinge.hyperceiler.common.log.AndroidLog;
 import com.sevtinge.hyperceiler.dashboard.DashboardFragment;
 import com.sevtinge.hyperceiler.home.HomePageFragment;
@@ -43,6 +45,8 @@ public class SearchHelper {
     public static final int MARK_COLOR_VIBRANT = Color.parseColor("#277af7");
     private static final String ANDROID_NS = "http://schemas.android.com/apk/res/android";
     private static final String APP_NS = "http://schemas.android.com/apk/res-auto";
+    private static final String PREF_INDEX_META = "search_index_meta";
+    private static final String KEY_INDEX_FINGERPRINT = "fingerprint";
 
     private static final Set<Integer> REGISTERED = Collections.synchronizedSet(new HashSet<>());
 
@@ -60,12 +64,61 @@ public class SearchHelper {
 
     public static void initIndex(Context context, boolean force) {
         AndroidLog.d(TAG, "initIndex: force = " + force);
+        Context appContext = context.getApplicationContext();
         ThreadPoolManager.getInstance().submit(() -> {
-            ModDao dao = AppDatabase.getInstance(context).modDao();
-            if (force || dao.getCount() == 0) {
-                rebuildIndex(context, dao);
+            ModDao dao = AppDatabase.getInstance(appContext).modDao();
+            String fingerprint = buildIndexFingerprint(appContext);
+            SharedPreferences meta = appContext.getSharedPreferences(PREF_INDEX_META, Context.MODE_PRIVATE);
+            String storedFingerprint = meta.getString(KEY_INDEX_FINGERPRINT, null);
+            boolean fingerprintMatches = fingerprint.equals(storedFingerprint);
+            if (force || !fingerprintMatches || dao.getCount() == 0) {
+                rebuildIndex(appContext, dao);
+                meta.edit().putString(KEY_INDEX_FINGERPRINT, fingerprint).apply();
+            } else if (GROUP_PACKAGE_MAP.isEmpty() || GROUP_ICON_MAP.isEmpty()) {
+                populateGroupMapsOnly(appContext);
             }
         });
+    }
+
+    private static String buildIndexFingerprint(Context context) {
+        return BuildConfig.VERSION_CODE + "|" + BuildConfig.GIT_HASH + "|"
+            + LanguageHelper.getCurrentLocale(context).toLanguageTag() + "|"
+            + isHyperOSVersion(4f);
+    }
+
+    private static void populateGroupMapsOnly(Context context) {
+        int headersXmlResId = HomePageFragment.getHomeHeadersResourceId();
+        if (headersXmlResId == 0) {
+            return;
+        }
+        Resources res = getLocaleResources(context);
+        GROUP_PACKAGE_MAP.clear();
+        GROUP_ICON_MAP.clear();
+        try (XmlResourceParser xml = res.getXml(headersXmlResId)) {
+            int eventType = xml.getEventType();
+            while (eventType != XmlPullParser.END_DOCUMENT) {
+                if (eventType == XmlPullParser.START_TAG && isPreferenceHeaderTag(xml.getName())) {
+                    String titleAttr = xml.getAttributeValue(ANDROID_NS, "title");
+                    String summaryAttr = xml.getAttributeValue(ANDROID_NS, "summary");
+                    String iconAttr = xml.getAttributeValue(ANDROID_NS, "icon");
+
+                    String groupTitle = resolveStringRef(res, titleAttr);
+                    String packageName = resolveStringRef(res, summaryAttr);
+                    if (packageName == null) packageName = summaryAttr;
+                    int iconResId = resolveResId(iconAttr);
+
+                    if (groupTitle != null && packageName != null) {
+                        GROUP_PACKAGE_MAP.put(groupTitle, packageName);
+                    }
+                    if (groupTitle != null && iconResId > 0) {
+                        GROUP_ICON_MAP.put(groupTitle, iconResId);
+                    }
+                }
+                eventType = xml.next();
+            }
+        } catch (Throwable t) {
+            AndroidLog.e(TAG, "Failed to populate search group maps", t);
+        }
     }
 
     private static void rebuildIndex(Context context, ModDao dao) {

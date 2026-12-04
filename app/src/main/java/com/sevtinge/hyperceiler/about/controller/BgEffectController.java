@@ -17,6 +17,9 @@ public class BgEffectController implements Runnable {
     private final View mTarget;
     private float mTime;
     private float mTimeDirection = 1.0f;
+    private boolean mPaused;
+    private boolean mTypeConfigured;
+    private View.OnLayoutChangeListener mPendingLayoutListener;
 
     BgEffectPainter mBgEffectPainter;
 
@@ -24,18 +27,101 @@ public class BgEffectController implements Runnable {
         mTarget = target;
     }
 
-    public void start() {
+    public void prepareStaticFrame(Context context, View view, ActionBar actionBar) {
         if (mBgEffectPainter == null) {
             mBgEffectPainter = new BgEffectPainter(mTarget.getContext());
-            mLastGlobalTime = System.nanoTime();
+            mPaused = true;
             resetTime();
+        }
+        if (!mTypeConfigured && view.getParent() instanceof ViewGroup parent
+            && parent.getWidth() > 0 && parent.getHeight() > 0) {
+            setType(context, view, actionBar);
+            mTypeConfigured = true;
+        }
+        if (mTarget.getWidth() > 0 && mTarget.getHeight() > 0 && mTypeConfigured) {
+            renderStaticFrameNow();
+        } else {
+            scheduleStaticFrameOnLayout(context, view, actionBar);
+        }
+    }
+
+    private void scheduleStaticFrameOnLayout(Context context, View view, ActionBar actionBar) {
+        clearPendingLayoutListener();
+        mPendingLayoutListener = (v, l, t, r, b, ol, ot, or, ob) -> {
+            if (mBgEffectPainter == null) {
+                clearPendingLayoutListener();
+                return;
+            }
+            if (mTarget.getWidth() > 0 && mTarget.getHeight() > 0
+                && view.getParent() instanceof ViewGroup parent
+                && parent.getWidth() > 0 && parent.getHeight() > 0) {
+                clearPendingLayoutListener();
+                if (!mTypeConfigured) {
+                    setType(context, view, actionBar);
+                    mTypeConfigured = true;
+                }
+                renderStaticFrameNow();
+            }
+        };
+        mTarget.addOnLayoutChangeListener(mPendingLayoutListener);
+    }
+
+    private void clearPendingLayoutListener() {
+        if (mPendingLayoutListener != null) {
+            mTarget.removeOnLayoutChangeListener(mPendingLayoutListener);
+            mPendingLayoutListener = null;
+        }
+    }
+
+    private void renderStaticFrameNow() {
+        if (mBgEffectPainter == null || mTarget.getWidth() <= 0 || mTarget.getHeight() <= 0) {
+            return;
+        }
+        mBgEffectPainter.setResolution(mTarget.getWidth(), mTarget.getHeight());
+        mBgEffectPainter.updateMaterials(0f);
+        mTarget.setRenderEffect(mBgEffectPainter.getRenderEffect());
+        mTarget.invalidate();
+    }
+
+    public void start() {
+        mPaused = false;
+        if (mBgEffectPainter == null) {
+            mBgEffectPainter = new BgEffectPainter(mTarget.getContext());
+            resetTime();
+        } else {
+            mLastGlobalTime = System.nanoTime();
+        }
+        if (mTarget.getWidth() > 0 && mTarget.getHeight() > 0) {
+            renderStaticFrameNow();
+        }
+        mTarget.removeCallbacks(this);
+        mTarget.postOnAnimation(this);
+    }
+
+    public void pause() {
+        mPaused = true;
+        mTarget.removeCallbacks(this);
+    }
+
+    public void resume() {
+        if (mBgEffectPainter == null) {
+            return;
+        }
+        if (mPaused) {
+            mPaused = false;
+            mLastGlobalTime = System.nanoTime();
+            mTarget.removeCallbacks(this);
             mTarget.postOnAnimation(this);
         }
     }
 
+    public boolean isTypeConfigured() {
+        return mTypeConfigured;
+    }
+
     @Override
     public void run() {
-        if (mBgEffectPainter != null) {
+        if (mBgEffectPainter != null && !mPaused) {
             tickPingPong();
             if (mTarget.getWidth() > 0 && mTarget.getHeight() > 0) {
                 mBgEffectPainter.setResolution(mTarget.getWidth(), mTarget.getHeight());
@@ -68,6 +154,9 @@ public class BgEffectController implements Runnable {
     }
 
     public void stop() {
+        clearPendingLayoutListener();
+        mPaused = true;
+        mTypeConfigured = false;
         if (mBgEffectPainter != null) {
             mTarget.removeCallbacks(this);
             mBgEffectPainter.stop();
@@ -82,6 +171,7 @@ public class BgEffectController implements Runnable {
     }
 
     public void setType(Context context, View view, ActionBar actionBar) {
+        mTypeConfigured = true;
         resetTime();
         calcAnimationBound(context, view, actionBar);
         if (isDarkModeEnable(context)) {
