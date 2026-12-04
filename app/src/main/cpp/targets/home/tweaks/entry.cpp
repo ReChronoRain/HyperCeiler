@@ -1003,19 +1003,35 @@ uint64_t MonitorPeriodMs(const State& state) {
 void MonitorLoop() {
     uint64_t nextConfigCheck = 0;
     uint64_t nextDiagnosticSample = 0;
+    uint64_t nextDiscoverAt = 0;
+    uint64_t discoverBackoffMs = 1500;
+    uint32_t lastLoadedCount = g_loadedCount.load(std::memory_order_acquire);
 
     for (;;) {
-        if (!TryDiscoverImage()) {
-            static uint64_t firstFailAt = 0;
-            static bool dumped = false;
-            const uint64_t now = NowMs();
-            if (firstFailAt == 0) firstFailAt = now;
-            if (!dumped && now - firstFailAt > 3000) {
-                dumped = true;
-                LOGW("一直找不到 %s（已等 %llu ms），记一次现场供排查", kTargetLibName,
-                     static_cast<unsigned long long>(now - firstFailAt));
-                DumpLoadedLibraries(50);
-                DumpApkMaps(30);
+        const uint32_t loadedCount = g_loadedCount.load(std::memory_order_acquire);
+        const uint64_t discoverNow = NowMs();
+        if (loadedCount != lastLoadedCount) {
+            lastLoadedCount = loadedCount;
+            nextDiscoverAt = 0;
+            discoverBackoffMs = 1500;
+        }
+        if (!g_imageKnown.load(std::memory_order_acquire) && discoverNow >= nextDiscoverAt) {
+            if (!TryDiscoverImage()) {
+                nextDiscoverAt = discoverNow + discoverBackoffMs;
+                discoverBackoffMs = std::min<uint64_t>(discoverBackoffMs * 2, 60000);
+                static uint64_t firstFailAt = 0;
+                static bool dumped = false;
+                if (firstFailAt == 0) firstFailAt = discoverNow;
+                if (!dumped && discoverNow - firstFailAt > 3000) {
+                    dumped = true;
+                    LOGW("一直找不到 %s（已等 %llu ms），记一次现场供排查", kTargetLibName,
+                         static_cast<unsigned long long>(discoverNow - firstFailAt));
+                    DumpLoadedLibraries(50);
+                    DumpApkMaps(30);
+                }
+            } else {
+                nextDiscoverAt = 0;
+                discoverBackoffMs = 1500;
             }
         }
 
@@ -1124,7 +1140,8 @@ void StartHomeLayoutEngine() {
             [](void*) -> void* {
                 // Named for field triage: an unnamed thread in the launcher cannot be attributed
                 // to a component, and this one is a permanent loop.
-                (void)pthread_setname_np(pthread_self(), "hc-home-layout-engine");
+                // Linux TASK_COMM_LEN is 16 bytes (15 chars + NUL); keep within limit.
+                (void)pthread_setname_np(pthread_self(), "hc-home-tweaks");
                 MonitorLoop();
                 return nullptr;
             },

@@ -1623,8 +1623,9 @@ const char* diagnostic_feature(size_t slot) {
 
 
 bool g_runtime_features_scanned=false;
-home_layout::BindingRetry g_knob_bind_retry,g_aux_bind_retry,g_scale_bind_retry,g_capture_bind_retry;
+home_layout::BindingRetry g_dart_discovery_retry,g_knob_bind_retry,g_aux_bind_retry,g_scale_bind_retry,g_capture_bind_retry;
 void reset_binding_retries(){
+    g_dart_discovery_retry.reset();
     g_knob_bind_retry.reset();g_aux_bind_retry.reset();
     g_scale_bind_retry.reset();g_capture_bind_retry.reset();
 }
@@ -1669,8 +1670,14 @@ std::optional<std::string> launcher_apk(const std::vector<nhk::FileMapping> &all
     return path;
 }
 
+uint64_t monotonic_ms();
+
 bool ensure_dart_library() {
     if (g_dart) return true;
+    if (!g_first_render_discovery && !home_layout_engine::InLoaderCallback()
+            && !g_dart_discovery_retry.due(monotonic_ms())) {
+        return false;
+    }
     std::ifstream maps("/proc/self/maps");
     if (!maps) { report_layout_image_failure("maps-open"); return false; }
     const auto all = nhk::parse_file_mappings(maps);
@@ -2470,6 +2477,7 @@ std::optional<Located> locate() {
                 static_cast<unsigned long long>(*animation_owner));
         }
     }
+    g_dart_discovery_retry.reset();
     if (ensure_dart_library()) {
         located.dart_container_path = g_dart->path;
         located.dart_view_begin = g_dart->view_begin;
@@ -6246,6 +6254,7 @@ void *worker(void *) {
             // A matching image can arrive after the initial Rust/Dart snapshot.
             // Re-discover it on this worker, then let the existing bank path
             // admit and install any newly available sites.
+            g_dart_discovery_retry.reset();
             auto refreshed = locate();
             if (refreshed) {
                 if (!located) located.emplace();
@@ -6662,7 +6671,10 @@ void *worker(void *) {
          * every armed slot instead of one per slot. A read failure here is treated like any other
          * unproven state and falls into the repair below, exactly as the per-slot validated read did.
          */
-        if (live && interval_due(last_generation_check, now, kGenerationCheckMs)) {
+        const bool has_armed_state = !order.empty() || g_capacity_bound
+            || g_widget_move_address != 0 || g_auto_close_words[0].address != 0
+            || g_dock_title_words[0].address != 0;
+        if (live && has_armed_state && interval_due(last_generation_check, now, kGenerationCheckMs)) {
             last_generation_check = now;
             const auto inventory = current_mappings();
             live = inventory.has_value() && bank_generation_holds(order, *inventory);
@@ -8173,6 +8185,7 @@ void prime_home_layout_knobs(HookFunction hook, UnhookFunction unhook) {
 
     g_hook_function = hook;
     g_unhook_function = unhook;
+    g_dart_discovery_retry.reset();
     if (!ensure_dart_library()) return;
     char debug_gate[PROP_VALUE_MAX] = {};
     if (__system_property_get("debug.hyperceiler.layout.override", debug_gate) > 0
@@ -8291,6 +8304,7 @@ void prime_home_layout_probe(HookFunction hook, UnhookFunction unhook) {
     if (hook == nullptr) return;
     g_hook_function = hook;
     g_unhook_function = unhook;
+    g_dart_discovery_retry.reset();
     if (!ensure_dart_library()) return;
     g_knobs[2].hook_mode = true;
     g_knobs[2].symbol = "GridSizeCalRules.stableWorkspaceCellPaddingTop";

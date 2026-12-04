@@ -1664,12 +1664,15 @@ void maybe_install_madvise_guard_locked() {
             madvise_guard_state.store(0U, std::memory_order_release);
         }
     };
-    const auto stay_pending = [&](const char *reason) {
+    const auto defer_pending = [&](const std::string &key, const std::string &detail) {
         if (pending_failures < 6) ++pending_failures;
         const uint64_t delay = std::min<uint64_t>(1ULL << pending_failures, 60) * 1000000000ULL;
         retry_at_ns = now_ns && now_ns <= UINT64_MAX - delay ? now_ns + delay : 0;
-        report_guard_pending(reason, reason);
+        report_guard_pending(key, detail);
         madvise_guard_state.store(0U, std::memory_order_release);
+    };
+    const auto stay_pending = [&](const char *reason) {
+        defer_pending(reason, reason);
     };
 
     std::vector<nhk::FileMapping> all; std::string maps_text;
@@ -1685,10 +1688,9 @@ void maybe_install_madvise_guard_locked() {
         // Not loaded yet: stay pending and spend no attempt. The runtime may be
         // dlopen'd seconds after the launcher starts, and a budget consumed by
         // "not yet" would end in a permanent give-up before it ever appears.
-        report_guard_pending("runtime-not-mapped",
+        defer_pending("runtime-not-mapped",
             "runtime not mapped across " + std::to_string(all.size())
                 + " file mapping(s)");
-        madvise_guard_state.store(0U, std::memory_order_release);
         return;
     }
     // Stable-snapshot discipline, measured on the *target's own* mappings: the
@@ -1712,9 +1714,8 @@ void maybe_install_madvise_guard_locked() {
         }
     }
     if (header_map == nullptr) {
-        report_guard_pending("runtime-window-empty",
+        defer_pending("runtime-window-empty",
             "no mapping inside the runtime window of " + target->path);
-        madvise_guard_state.store(0U, std::memory_order_release);
         return;
     }
     if (header_map->end - header_map->begin < kGuardHeaderBytes) {
