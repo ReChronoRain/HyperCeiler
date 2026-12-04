@@ -27,15 +27,31 @@ import android.view.View
 import androidx.annotation.DimenRes
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import java.util.WeakHashMap
+import java.util.concurrent.ConcurrentHashMap
 
 // -------------------- Context 资源查找 --------------------
+
+private val resIdCacheLock = Any()
+private val resIdCacheByResources = WeakHashMap<Resources, ConcurrentHashMap<String, Int>>()
 
 @SuppressLint("DiscouragedApi")
 fun Resources.getIdByName(
     name: String,
     type: String,
     packageName: String
-): Int = getIdentifier(name, type, packageName)
+): Int {
+    val map = synchronized(resIdCacheLock) {
+        resIdCacheByResources.getOrPut(this) { ConcurrentHashMap(32) }
+    }
+    val key = "$packageName:$type/$name"
+    map[key]?.let { return it }
+    val id = getIdentifier(name, type, packageName)
+    if (id != 0) {
+        map[key] = id
+    }
+    return id
+}
 
 @SuppressLint("DiscouragedApi")
 fun Context.getIdByName(

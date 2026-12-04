@@ -215,21 +215,83 @@ object NewNetworkSpeed : BaseHook() {
         }
     }
 
+    private val getTxBytesMethod by lazy {
+        runCatching {
+            TrafficStats::class.java.getDeclaredMethod("getTxBytes", String::class.java).apply {
+                isAccessible = true
+            }
+        }.getOrNull()
+    }
+
+    private val getRxBytesMethod by lazy {
+        runCatching {
+            TrafficStats::class.java.getDeclaredMethod("getRxBytes", String::class.java).apply {
+                isAccessible = true
+            }
+        }.getOrNull()
+    }
+
+    @Volatile
+    private var cachedInterfaceNames: Array<String> = emptyArray()
+    @Volatile
+    private var lastInterfaceScanMs: Long = 0L
+    private val interfaceScanInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    private fun scheduleInterfaceRefreshIfNeeded(nowMs: Long) {
+        if (cachedInterfaceNames.isNotEmpty() && nowMs - lastInterfaceScanMs < 10000L) {
+            return
+        }
+        if (!interfaceScanInFlight.compareAndSet(false, true)) return
+        com.sevtinge.hyperceiler.libhook.utils.api.ThreadPoolManager.execute {
+            try {
+                val names = ArrayList<String>(4)
+                val list = NetworkInterface.getNetworkInterfaces()
+                if (list != null) {
+                    while (list.hasMoreElements()) {
+                        val iFace = list.nextElement()
+                        if (iFace.isUp && !iFace.isVirtual && !iFace.isLoopback && !iFace.isPointToPoint) {
+                            val name = iFace.name
+                            if (!name.isNullOrEmpty()) {
+                                names.add(name)
+                            }
+                        }
+                    }
+                }
+                cachedInterfaceNames = names.toTypedArray()
+                lastInterfaceScanMs = android.os.SystemClock.elapsedRealtime()
+            } catch (_: Throwable) {
+            } finally {
+                interfaceScanInFlight.set(false)
+            }
+        }
+    }
+
     private fun getTrafficBytes(out: LongArray) {
         out[0] = 0L // tx
         out[1] = 0L // rx
 
         runCatching {
-            val list = NetworkInterface.getNetworkInterfaces()
-            list?.asSequence()
-                ?.filter { it.isUp && !it.isVirtual && !it.isLoopback && !it.isPointToPoint && it.name.isNotEmpty() }
-                ?.forEach { iFace ->
-                    TrafficStats::class.java.apply {
-                        out[0] += callStaticMethod("getTxBytes", iFace.name) as Long
-                        out[1] += callStaticMethod("getRxBytes", iFace.name) as Long
-                    }
-                }
+            val txMethod = getTxBytesMethod
+            val rxMethod = getRxBytesMethod
+            if (txMethod == null || rxMethod == null) {
+                out[0] = TrafficStats.getTotalTxBytes()
+                out[1] = TrafficStats.getTotalRxBytes()
+                return
+            }
+            scheduleInterfaceRefreshIfNeeded(android.os.SystemClock.elapsedRealtime())
+            val names = cachedInterfaceNames
+            if (names.isEmpty()) {
+                out[0] = TrafficStats.getTotalTxBytes()
+                out[1] = TrafficStats.getTotalRxBytes()
+                return
+            }
+            for (name in names) {
+                out[0] += txMethod.invoke(null, name) as Long
+                out[1] += rxMethod.invoke(null, name) as Long
+            }
         }.onFailure { t ->
+            cachedInterfaceNames = emptyArray()
+            lastInterfaceScanMs = 0L
             XposedLog.e(TAG, this.lpparam.packageName, t)
             out[0] = TrafficStats.getTotalTxBytes()
             out[1] = TrafficStats.getTotalRxBytes()

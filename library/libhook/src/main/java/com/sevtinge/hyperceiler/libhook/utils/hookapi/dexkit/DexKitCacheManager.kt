@@ -82,6 +82,9 @@ internal object DexKitCacheManager {
     @Volatile
     private var cacheInitialized = false
 
+    @Volatile
+    private var nativeLibLoaded = false
+
     // ======================== 生命周期 ========================
 
     /**
@@ -103,22 +106,14 @@ internal object DexKitCacheManager {
                     "DexKit requires ApplicationInfo, unavailable for ${target.packageName}"
                 )
 
-            // 初始化 CacheBridge 缓存（每个进程只做一次）
+            // 初始化本地 JSON 缓存（每个进程只做一次）；仅在缓存未命中时再延迟加载 libdexkit.so 与原生桥
             if (!cacheInitialized) {
-                System.loadLibrary("dexkit")
-
                 val jsonCache = createJsonFileCache(appInfo, target)
-                try {
-                    DexKitCacheBridge.init(jsonCache)
-                } catch (_: IllegalStateException) {
-                    // 当前进程里已经初始化过，直接复用即可
-                }
                 cache = jsonCache
                 cacheInitialized = true
             }
 
-            // 创建或复用 RecyclableBridge
-            bridge = createRecyclableBridge(appInfo, target.classLoader)
+            bridge = null
 
             XposedLog.d(this.tag, "DexKitCacheManager initialized for ${target.packageName}")
         }
@@ -141,8 +136,8 @@ internal object DexKitCacheManager {
             return deserializeAndResolve(cached, classLoader) as T
         }
 
-        // 缓存未命中，获取原生桥执行查询
-        val currentBridge = bridge ?: throw IllegalStateException("DexKit not initialized")
+        // 缓存未命中，延迟加载 libdexkit.so 并获取原生桥执行查询
+        val currentBridge = getOrCreateBridge(currentTarget)
         var result: Any? = null
         currentBridge.withBridge { rawBridge ->
             // 规则里普遍用 singleOrNull()/firstOrNull() 兜底，查不到时 IDexKit 会返回 null。
@@ -180,8 +175,8 @@ internal object DexKitCacheManager {
             return cachedList.map { deserializeAndResolve(it, classLoader) as T }
         }
 
-        // 缓存未命中，获取原生桥执行查询
-        val currentBridge = bridge ?: throw IllegalStateException("DexKit not initialized")
+        // 缓存未命中，延迟加载 libdexkit.so 并获取原生桥执行查询
+        val currentBridge = getOrCreateBridge(currentTarget)
         val resultList = mutableListOf<T>()
         currentBridge.withBridge { rawBridge ->
             val baseDataList = try {
@@ -232,10 +227,34 @@ internal object DexKitCacheManager {
      *
      * 仅在当前进程已经初始化 CacheBridge 时可用。
      */
+    private fun getOrCreateBridge(currentTarget: PackageTarget): RecyclableBridge {
+        bridge?.let { return it }
+        synchronized(lock) {
+            bridge?.let { return it }
+            val appInfo = currentTarget.applicationInfo
+                ?: throw IllegalStateException("DexKit requires ApplicationInfo, unavailable for ${currentTarget.packageName}")
+            if (!nativeLibLoaded) {
+                System.loadLibrary("dexkit")
+                val jsonCache = cache ?: createJsonFileCache(appInfo, currentTarget).also { cache = it }
+                try {
+                    DexKitCacheBridge.init(jsonCache)
+                } catch (_: IllegalStateException) {
+                    // 当前进程里已经初始化过，直接复用即可
+                }
+                nativeLibLoaded = true
+            }
+            return createRecyclableBridge(appInfo, currentTarget.classLoader).also { bridge = it }
+        }
+    }
+
     fun clearAllCache() {
         synchronized(lock) {
             if (cacheInitialized) {
-                DexKitCacheBridge.clearAllCache()
+                if (nativeLibLoaded) {
+                    DexKitCacheBridge.clearAllCache()
+                } else {
+                    cache?.clearAll()
+                }
                 cache?.flush()
             }
         }

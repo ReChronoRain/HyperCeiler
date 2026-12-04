@@ -253,7 +253,7 @@ public abstract class TileUtils extends BaseHook {
      * 注册自定义磁贴到系统
      */
     private void registerCustomTile() {
-        if (isMoreHyperOSVersion(4f) && registerCustomTileWithHost()) return;
+        if (registerCustomTileWithHost()) return;
 
         findAndHookMethod(CLASS_SYSTEMUI_APP, "onCreate", new IMethodHook() {
             @Override

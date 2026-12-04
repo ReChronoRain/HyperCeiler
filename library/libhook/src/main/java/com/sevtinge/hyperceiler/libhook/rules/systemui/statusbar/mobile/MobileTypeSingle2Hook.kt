@@ -847,6 +847,8 @@ object MobileTypeSingle2Hook : BaseHook() {
 
     @RequiresPermission(Manifest.permission.READ_PHONE_STATE)
     private fun refreshBoundViewsNow() {
+        if (boundViews.isEmpty()) return
+        val wifiConnectedNow = safeIsWifiConnected()
         boundViews.values.forEach { viewSet ->
             val iter = viewSet.iterator()
             while (iter.hasNext()) {
@@ -855,13 +857,16 @@ object MobileTypeSingle2Hook : BaseHook() {
                     iter.remove()
                     continue
                 }
-                applyBoundViewState(rootView)
+                applyBoundViewState(rootView, wifiConnectedNow)
             }
         }
     }
 
     @RequiresPermission(Manifest.permission.READ_PHONE_STATE)
-    private fun applyBoundViewState(rootView: ViewGroup) {
+    private fun applyBoundViewState(
+        rootView: ViewGroup,
+        precomputedWifiConnected: Boolean? = null
+    ) {
         val viewSubId = runCatching { rootView.getIntField("subId") }.getOrDefault(-1)
         if (viewSubId == -1) return
 
@@ -876,7 +881,7 @@ object MobileTypeSingle2Hook : BaseHook() {
         val mobileTypeSmallView = rootView.findViewByIdName("mobile_type") as? ImageView
         val inOutView = rootView.findViewByIdName("mobile_left_mobile_inout") as? ImageView
 
-        val wifiConnectedNow = safeIsWifiConnected()
+        val wifiConnectedNow = precomputedWifiConnected ?: safeIsWifiConnected()
         val normalizedWifiDefaultConnection = normalizeWifiDefaultConnection(isWifiDefaultConnection, wifiConnectedNow)
         val effectiveWifiDefaultConnection = normalizedWifiDefaultConnection ?: wifiConnectedNow
         val resolvedLargeVisible = visibilityResolver.resolveLargeMobileTypeVisibility(
@@ -904,9 +909,9 @@ object MobileTypeSingle2Hook : BaseHook() {
             return
         }
         val effectiveWifiConnected = if (!showMobileType && mobileNetworkType == 2) {
-            safeIsWifiConnected() ?: renderState.wifiConnected
+            wifiConnectedNow ?: renderState.wifiConnected
         } else {
-            renderState.wifiConnected ?: safeIsWifiConnected()
+            renderState.wifiConnected ?: wifiConnectedNow
         }
         val resolvedSmallVisible = visibilityResolver.resolveSmallMobileTypeVisibility(
             mobileTypeVisible = renderState.mobileTypeVisible,

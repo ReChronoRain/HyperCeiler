@@ -61,6 +61,16 @@ object StatusBarClockNew : BaseHook() {
     private val secondsFrameCallback = SecondsFrameCallback()
 
     private val updateTimeMethodCache = ConcurrentHashMap<Class<*>, Method>()
+    private val clockEntryNameCache = ConcurrentHashMap<Int, String>()
+
+    private fun getClockEntryName(textView: TextView): String? {
+        val id = textView.id
+        if (id == View.NO_ID) return null
+        clockEntryNameCache[id]?.let { return it }
+        val resolved = runCatching { textView.resources.getResourceEntryName(id) }.getOrNull() ?: return null
+        clockEntryNameCache[id] = resolved
+        return resolved
+    }
 
     private val formatExecutorHolder = lazy { Executors.newSingleThreadExecutor() }
 
@@ -303,14 +313,13 @@ object StatusBarClockNew : BaseHook() {
     private fun applyMiuiClockStyleAndFormat(hook: HookParam) {
         val textV = hook.thisObject as TextView
         val context = textV.context
-        val miuiClockName = textV.resources.getResourceEntryName(textV.id) ?: return
+        val miuiClockName = getClockEntryName(textV) ?: return
         val isHide =
             (isHidePClock && miuiClockName == "pad_clock") || miuiClockName == "normal_control_center_date_view"
-        val isEmpty = setOf(
-            getFormatN.isEmpty() && miuiClockName == "date_time",
-            getFormatP.isEmpty() && miuiClockName == "pad_clock",
-            miuiClockName == "horizontal_time"
-        ).any { it }
+        val isEmpty =
+            (getFormatN.isEmpty() && miuiClockName == "date_time") ||
+                (getFormatP.isEmpty() && miuiClockName == "pad_clock") ||
+                miuiClockName == "horizontal_time"
 
         if (isHide) return
         setMiuiClockStyle(miuiClockName, textV)
@@ -321,21 +330,18 @@ object StatusBarClockNew : BaseHook() {
     }
 
     private fun setMiuiClockStyle(name: String, text: TextView) {
-        val shouldUseBold = setOf(
-            sBold && name == "clock",
-            bBold && name == "big_time",
-            nBold && name in setOf("date_time", "horizontal_time"),
-            pBold && name == "pad_clock"
-        ).any { it }
+        val isSmallDate = name == "date_time" || name == "horizontal_time"
+        val shouldUseBold =
+            (sBold && name == "clock") ||
+                (bBold && name == "big_time") ||
+                (nBold && isSmallDate) ||
+                (pBold && name == "pad_clock")
 
         val expectedTextSize = when {
             clockSizeS != 12 && name == "clock" -> clockSizeS.toFloat()
             // TODO：通知中心大时钟无法调整字体大小，待排查
             clockSizeB != 50 && name == "big_time" -> clockSizeB.toFloat()
-            clockSizeN != 12 && name in setOf(
-                "date_time",
-                "horizontal_time"
-            ) -> clockSizeN.toFloat()
+            clockSizeN != 12 && isSmallDate -> clockSizeN.toFloat()
             clockSizeP != 12 && name == "pad_clock" -> clockSizeP.toFloat()
             else -> -1f
         }

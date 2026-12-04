@@ -46,13 +46,21 @@ import io.github.lingqiqi5211.ezhooktool.core.findMethod
 import io.github.lingqiqi5211.ezhooktool.core.loadClass
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createAfterHook
 import java.lang.ref.WeakReference
+import java.util.WeakHashMap
 
 object NewPluginHelperKt : BaseHook() {
+    private val loadedHookNamesByLoader = WeakHashMap<ClassLoader, MutableSet<String>>()
+
     private val isStyle by lazy {
         PrefsBridge.getStringAsInt("system_ui_others_pct_style", 0)
     }
 
     override fun init() {
+        registerHotReloadCleanup {
+            synchronized(loadedHookNamesByLoader) {
+                loadedHookNamesByLoader.clear()
+            }
+        }
         // from hyperstar2.0
         /*loadClass("com.android.systemui.shared.plugins.PluginActionManager\$PluginContextWrapper")
             .constructors.first().createAfterHook {
@@ -145,6 +153,12 @@ object NewPluginHelperKt : BaseHook() {
                     )
                 }
 
+                if (PrefsBridge.getBoolean("system_framework_volume_media_steps_enable")) {
+                    enabledLoaders.add(
+                        Pair("VolumeMediaStepsPlugin", ::applyPluginVolumeMediaSteps)
+                    )
+                }
+
                 loadClassLoaders(componentName.toString(), classLoader, enabledLoaders)
             }
 
@@ -210,6 +224,10 @@ object NewPluginHelperKt : BaseHook() {
                     enabledLoaders.add(Pair("UnlockCarSicknessTile") { cl -> UnlockCarSicknessTile.initUnlockCarSicknessTile(cl) })
                 }
 
+                if (PrefsBridge.getBoolean("system_framework_volume_media_steps_enable")) {
+                    enabledLoaders.add(Pair("VolumeMediaStepsPlugin", ::applyPluginVolumeMediaSteps))
+                }
+
                 loadClassLoaders(componentName.toString(), classLoader, enabledLoaders)
             }
 
@@ -258,16 +276,44 @@ object NewPluginHelperKt : BaseHook() {
         }
     }
 
+    private fun applyPluginVolumeMediaSteps(classLoader: ClassLoader) {
+        val steps = PrefsBridge.getInt("system_framework_volume_media_steps", 15)
+        if (steps <= 15) return
+        val volumeUtilsClass = runCatching {
+            classLoader.loadClass("miui.systemui.util.VolumeUtils")
+        }.getOrNull() ?: return
+        runCatching {
+            volumeUtilsClass.getDeclaredField("MEDIA_VOL_STEPS").apply {
+                isAccessible = true
+                setInt(null, steps)
+            }
+        }
+        runCatching {
+            volumeUtilsClass.getDeclaredField("MEDIA_VOL_STEPS_IS_15").apply {
+                isAccessible = true
+                setBoolean(null, false)
+            }
+        }
+    }
+
     private fun loadClassLoaders(
         tag: String,
         classLoader: ClassLoader,
         loaders: List<Pair<String, (ClassLoader) -> Unit>>
     ) {
         for ((name, loader) in loaders) {
+            val shouldLoad = synchronized(loadedHookNamesByLoader) {
+                val loaded = loadedHookNamesByLoader.getOrPut(classLoader) { HashSet() }
+                loaded.add(name)
+            }
+            if (!shouldLoad) continue
             runCatching {
                 loader(classLoader)
                 XposedLog.d(TAG, lpparam.packageName, "$name is loaded success.")
             }.onFailure {
+                synchronized(loadedHookNamesByLoader) {
+                    loadedHookNamesByLoader[classLoader]?.remove(name)
+                }
                 XposedLog.e(TAG, lpparam.packageName, "[$tag] $name is fail loaded, log: ${it.stackTraceToString()}" )
             }
         }

@@ -19,6 +19,7 @@
 package com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.mobile
 
 import android.content.Context
+import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.PorterDuff
@@ -52,6 +53,8 @@ import io.github.lingqiqi5211.ezhooktool.xposed.dsl.getBooleanField
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.getIntField
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.getObjectField
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.getObjectFieldAs
+import java.lang.reflect.Field
+import java.lang.reflect.Method
 import java.util.concurrent.ConcurrentHashMap
 
 class DualRowSignalHookV : MobileSignalHook() {
@@ -76,7 +79,7 @@ class DualRowSignalHookV : MobileSignalHook() {
         PrefsBridge.getString("system_ui_status_mobile_network_icon_style", "")
     }
 
-    private val dualSignalResMap = HashMap<String, Bitmap>(64)
+    private val dualSignalResMap = ConcurrentHashMap<String, Bitmap>(16)
     private val simSignalLevels = ConcurrentHashMap<Int, Int>()
     private val simDataSimState = ConcurrentHashMap<Int, Boolean>()
     private val simSlotIndices = ConcurrentHashMap<Int, Int>()
@@ -85,13 +88,23 @@ class DualRowSignalHookV : MobileSignalHook() {
     private var networkControllerInstance: Any? = null
 
     @Volatile
-    private var dualSignalResLoaded = false
+    private var cachedModuleRes: Resources? = null
+
+    @Volatile
+    private var mobileTypeLayoutHooked = false
+
+    @Volatile
+    private var legacyDensityFallbackApplied = false
+
+    private val fieldCache = ConcurrentHashMap<String, Field>()
+    private val methodCache = ConcurrentHashMap<String, Method>()
 
     private val viewDarkState = ConcurrentHashMap<Int, DarkInfo>()
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
 
     override fun init() {
         BaseHook.registerHandlerHotReloadCleanup(mainHandler)
+        mobileTypeLayoutHooked = hookMobileTypeLayoutParams()
         listenMobileSignal()
 
         hookConstructAndBind { rootView, subId ->
@@ -101,6 +114,39 @@ class DualRowSignalHookV : MobileSignalHook() {
         hookDarkMode { rootView, darkInfo ->
             onDarkModeChanged(rootView, darkInfo)
         }
+    }
+
+    private fun hookMobileTypeLayoutParams(): Boolean {
+        val binderClass = findClassIfExists(
+            "com.android.systemui.statusbar.pipeline.mobile.ui.binder.MiuiMobileIconBinder"
+        ) ?: return false
+        val method = binderClass.declaredMethods.firstOrNull {
+            it.name == "updateMobileTypeLayoutParams" && it.parameterCount == 3
+        } ?: return false
+        return runCatching {
+            findAndHookMethod(
+                binderClass,
+                "updateMobileTypeLayoutParams",
+                method.parameterTypes[0],
+                method.parameterTypes[1],
+                method.parameterTypes[2],
+                object : io.github.lingqiqi5211.ezhooktool.xposed.java.IMethodHook {
+                    override fun after(param: io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam) {
+                        if (getActiveMobileControllerCount() <= 1) return
+                        val drawable = param.args[0] ?: return
+                        val imageView = param.args[2] as? ImageView ?: return
+                        val lp = imageView.layoutParams as? ViewGroup.MarginLayoutParams ?: return
+                        val mHeight = getCachedIntField(drawable, "mHeight", -1)
+                        if (mHeight < 0) return
+                        val targetTopMargin = DisplayUtils.dp2px(3f) - (mHeight / 2)
+                        if (lp.topMargin != targetTopMargin) {
+                            lp.topMargin = targetTopMargin
+                            imageView.layoutParams = lp
+                        }
+                    }
+                }
+            ) != null
+        }.getOrDefault(false)
     }
 
     // ==================== 视图创建 ====================
@@ -124,7 +170,9 @@ class DualRowSignalHookV : MobileSignalHook() {
             return
         }
 
-        ensureDualSignalResLoaded(rootView.context)
+        if (cachedModuleRes == null) {
+            cachedModuleRes = getModuleRes(rootView.context.applicationContext ?: rootView.context)
+        }
 
         mobileGroup.setPadding(
             DisplayUtils.dp2px(leftMargin * 0.5f), 0,
@@ -217,9 +265,12 @@ class DualRowSignalHookV : MobileSignalHook() {
             refreshDualIconsForView(rootView, isUseTint = false, isLight = true)
         }
 
-        setDensityReplacement("com.android.systemui", "dimen", "status_bar_mobile_type_half_to_top_distance", 3f)
-        setDensityReplacement("com.android.systemui", "dimen", "status_bar_mobile_left_inout_over_strength", 0f)
-        setDensityReplacement("com.android.systemui", "dimen", "status_bar_mobile_type_middle_to_strength_start", -0.4f)
+        if (!mobileTypeLayoutHooked && !legacyDensityFallbackApplied) {
+            legacyDensityFallbackApplied = true
+            setDensityReplacement("com.android.systemui", "dimen", "status_bar_mobile_type_half_to_top_distance", 3f)
+            setDensityReplacement("com.android.systemui", "dimen", "status_bar_mobile_left_inout_over_strength", 0f)
+            setDensityReplacement("com.android.systemui", "dimen", "status_bar_mobile_type_middle_to_strength_start", -0.4f)
+        }
     }
 
     // ==================== 反色处理 ====================
@@ -237,10 +288,64 @@ class DualRowSignalHookV : MobileSignalHook() {
 
     // ==================== 活跃 SIM 数量查询 ====================
 
+    private fun findFieldCached(clazz: Class<*>, fieldName: String): Field? {
+        val key = "${clazz.name}#$fieldName"
+        fieldCache[key]?.let { return it }
+        var cur: Class<*>? = clazz
+        while (cur != null) {
+            try {
+                val f = cur.getDeclaredField(fieldName)
+                f.isAccessible = true
+                fieldCache[key] = f
+                return f
+            } catch (_: NoSuchFieldException) {
+                cur = cur.superclass
+            }
+        }
+        return null
+    }
+
+    private fun findNoArgMethodCached(clazz: Class<*>, methodName: String): Method? {
+        val key = "${clazz.name}#$methodName"
+        methodCache[key]?.let { return it }
+        var cur: Class<*>? = clazz
+        while (cur != null) {
+            try {
+                val m = cur.getDeclaredMethod(methodName)
+                m.isAccessible = true
+                methodCache[key] = m
+                return m
+            } catch (_: NoSuchMethodException) {
+                cur = cur.superclass
+            }
+        }
+        return null
+    }
+
+    private fun getCachedObjectField(target: Any, fieldName: String): Any? {
+        val f = findFieldCached(target.javaClass, fieldName) ?: return null
+        return f.get(target)
+    }
+
+    private fun getCachedBooleanField(target: Any, fieldName: String, defaultValue: Boolean): Boolean {
+        val f = findFieldCached(target.javaClass, fieldName) ?: return defaultValue
+        return try { f.getBoolean(target) } catch (_: Throwable) { defaultValue }
+    }
+
+    private fun getCachedIntField(target: Any, fieldName: String, defaultValue: Int): Int {
+        val f = findFieldCached(target.javaClass, fieldName) ?: return defaultValue
+        return try { f.getInt(target) } catch (_: Throwable) { defaultValue }
+    }
+
+    private fun callCachedIntMethod(target: Any, methodName: String, defaultValue: Int): Int {
+        val m = findNoArgMethodCached(target.javaClass, methodName) ?: return defaultValue
+        return try { (m.invoke(target) as? Int) ?: defaultValue } catch (_: Throwable) { defaultValue }
+    }
+
     private fun getActiveMobileControllerCount(): Int {
         val controller = networkControllerInstance ?: return 0
         return try {
-            controller.getObjectFieldAs<SparseArray<*>>("mMobileSignalControllers").size
+            (getCachedObjectField(controller, "mMobileSignalControllers") as? SparseArray<*>)?.size ?: 0
         } catch (e: Throwable) {
             XposedLog.w(TAG, lpparam.packageName, "getActiveMobileControllerCount error: ${e.message}")
             0
@@ -262,43 +367,17 @@ class DualRowSignalHookV : MobileSignalHook() {
         return bitmap
     }
 
-    private fun ensureDualSignalResLoaded(context: Context) {
-        if (dualSignalResLoaded) return
-        synchronized(this) {
-            if (dualSignalResLoaded) return
-
-            val modRes = getModuleRes(context.applicationContext ?: context)
-            dualSignalResMap.clear()
-
-            val colorModes = if (selectedIconStyle == "theme") {
-                arrayOf(
-                    Triple("", false, true),
-                    Triple("dark", false, false)
-                )
-            } else {
-                arrayOf(
-                    Triple("", false, true),
-                    Triple("dark", false, false),
-                    Triple("tint", true, true)
-                )
-            }
-
-            for (slot in 1..2) {
-                for (lvl in 0..5) {
-                    for ((_, isUseTint, isLight) in colorModes) {
-                        val resName = getSignalIconResName(slot, lvl, isUseTint, isLight)
-                        val resId = modRes.getIdByName(resName, "drawable", ProjectApi.mAppModulePkg)
-                        if (resId != 0) {
-                            modRes.getDrawable(resId, null)?.let { drawable ->
-                                dualSignalResMap[resName] = drawableToBitmap(drawable)
-                            }
-                        }
-                    }
-                }
-            }
-
-            dualSignalResLoaded = dualSignalResMap.isNotEmpty()
+    private fun getOrLoadDualSignalBitmap(context: Context, resName: String): Bitmap? {
+        dualSignalResMap[resName]?.let { return it }
+        val modRes = cachedModuleRes ?: getModuleRes(context.applicationContext ?: context).also {
+            cachedModuleRes = it
         }
+        val resId = modRes.getIdByName(resName, "drawable", ProjectApi.mAppModulePkg)
+        if (resId == 0) return null
+        val drawable = modRes.getDrawable(resId, null) ?: return null
+        val bmp = drawableToBitmap(drawable)
+        dualSignalResMap.putIfAbsent(resName, bmp)
+        return dualSignalResMap[resName] ?: bmp
     }
 
     private fun listenMobileSignal() {
@@ -308,35 +387,34 @@ class DualRowSignalHookV : MobileSignalHook() {
                 val signalController = chain.thisObject ?: return@createInterceptHook result
 
                 if (networkControllerInstance == null) {
-                    runCatching {
-                        networkControllerInstance =
-                            signalController.getObjectField("mNetworkController")
-                    }
+                    networkControllerInstance = getCachedObjectField(signalController, "mNetworkController")
                 }
 
-                val subscriptionInfo = signalController.getObjectFieldAs<Any>("mSubscriptionInfo")
-                val subscriptionId = subscriptionInfo.callMethodAs<Int>("getSubscriptionId")
-                val slotIndex = runCatching {
-                    subscriptionInfo.callMethodAs<Int>("getSimSlotIndex")
-                }.getOrElse {
+                val subscriptionInfo = getCachedObjectField(signalController, "mSubscriptionInfo")
+                    ?: return@createInterceptHook result
+                val subscriptionId = callCachedIntMethod(subscriptionInfo, "getSubscriptionId", -1)
+                if (subscriptionId == -1) return@createInterceptHook result
+                val slotIndex = callCachedIntMethod(
+                    subscriptionInfo,
+                    "getSimSlotIndex",
                     SubscriptionManager.getSlotIndex(subscriptionId)
-                }
-                val currentState = signalController.getObjectFieldAs<Any>("mCurrentState")
+                )
+                val currentState = getCachedObjectField(signalController, "mCurrentState")
+                    ?: return@createInterceptHook result
 
-                val dataSim = currentState.getBooleanField("dataSim")
-                val connected = currentState.getBooleanField("connected")
-                val enabled = runCatching {
-                    currentState.getBooleanField("enabled")
-                }.getOrDefault(true)
-                val signalStrength = currentState.getObjectField("signalStrength")
+                val dataSim = getCachedBooleanField(currentState, "dataSim", false)
+                val connected = getCachedBooleanField(currentState, "connected", false)
+                val enabled = getCachedBooleanField(currentState, "enabled", true)
+                val signalStrength = getCachedObjectField(currentState, "signalStrength")
                 val rawLevel = if (!connected) {
                     0
                 } else {
-                    runCatching {
-                        signalStrength?.callMethodAs<Int>("getMiuiLevel") ?: 0
-                    }.getOrElse {
-                        runCatching { currentState.getIntField("level") }.getOrDefault(0)
+                    val miuiLvl = if (signalStrength != null) {
+                        callCachedIntMethod(signalStrength, "getMiuiLevel", Int.MIN_VALUE)
+                    } else {
+                        Int.MIN_VALUE
                     }
+                    if (miuiLvl != Int.MIN_VALUE) miuiLvl else getCachedIntField(currentState, "level", 0)
                 }
                 val mappedLevel = if (rawLevel >= 2) rawLevel + 1 else rawLevel
                 val previousLevel = simSignalLevels[subscriptionId] ?: 0
@@ -454,8 +532,8 @@ class DualRowSignalHookV : MobileSignalHook() {
 
         val slot1ResName = getSignalIconResName(1, dataLevel, isUseTint, isLight)
         val slot2ResName = getSignalIconResName(2, noDataLevel, isUseTint, isLight)
-        val slot1Bitmap = dualSignalResMap[slot1ResName]
-        val slot2Bitmap = dualSignalResMap[slot2ResName]
+        val slot1Bitmap = getOrLoadDualSignalBitmap(rootView.context, slot1ResName)
+        val slot2Bitmap = getOrLoadDualSignalBitmap(rootView.context, slot2ResName)
         if (slot1Bitmap == null || slot2Bitmap == null) {
             XposedLog.w(
                 TAG,

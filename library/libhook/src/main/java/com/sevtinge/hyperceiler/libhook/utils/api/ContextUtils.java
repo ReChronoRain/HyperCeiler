@@ -43,6 +43,9 @@ public class ContextUtils {
     }
 
     private static final String TAG = "HyperCeiler";
+    private static final long WAIT_TIMEOUT_MS = 10000L;
+    private static final long WAIT_POLL_INTERVAL_MS = 50L;
+
     // 尝试全部
     public static final int FLAG_ALL = 0;
     // 仅获取当前应用
@@ -50,9 +53,50 @@ public class ContextUtils {
     // 获取 Android 系统
     public static final int FlAG_ONLY_ANDROID = 2;
 
+    private static volatile boolean sMethodsResolved = false;
+    private static Method sCurrentApplicationMethod;
+    private static Method sCurrentActivityThreadMethod;
+    private static Method sGetSystemContextMethod;
+    private static Method sGetSystemUiContextMethod;
+
+    private static void ensureMethodsResolved() {
+        if (sMethodsResolved) return;
+        synchronized (ContextUtils.class) {
+            if (sMethodsResolved) return;
+            try {
+                Class<?> clz = Class.forName("android.app.ActivityThread");
+                Method currentApp = clz.getDeclaredMethod("currentApplication");
+                currentApp.setAccessible(true);
+                sCurrentApplicationMethod = currentApp;
+
+                Method currentThread = clz.getDeclaredMethod("currentActivityThread");
+                currentThread.setAccessible(true);
+                sCurrentActivityThreadMethod = currentThread;
+
+                Method getSysCtx = clz.getDeclaredMethod("getSystemContext");
+                getSysCtx.setAccessible(true);
+                sGetSystemContextMethod = getSysCtx;
+
+                try {
+                    Method getSysUiCtx = clz.getDeclaredMethod("getSystemUiContext");
+                    getSysUiCtx.setAccessible(true);
+                    sGetSystemUiContextMethod = getSysUiCtx;
+                } catch (Throwable ignored) {
+                }
+            } catch (Throwable e) {
+                AndroidLog.e(TAG, "ensureMethodsResolved: ", e);
+            }
+            sMethodsResolved = true;
+        }
+    }
+
     public static Context getContext(@Duration int flag) {
         try {
-            return invokeMethod(flag);
+            Context context = getContextInternal(flag);
+            if (context == null) {
+                AndroidLog.e(TAG, "getContext: Context is null (flag=" + flag + ")");
+            }
+            return context;
         } catch (Throwable e) {
             AndroidLog.e(TAG, "getContext: ", e);
             return null;
@@ -61,98 +105,84 @@ public class ContextUtils {
 
     public static Context getContextNoError(@Duration int flag) {
         try {
-            return invokeMethod(flag);
+            return getContextInternal(flag);
         } catch (Throwable e) {
-            // AndroidLog.e(TAG, "getContext: ", e);
             return null;
         }
     }
 
     /**
      * 循环获取当前应用的 Context 为了防止过早获取导致的 null.
-     * 使用方法:
-     * <pre> {@code
-     * handler = new Handler();
-     * ContextUtils.getWaitContext(new ContextUtils.IContext() {
-     *   @Override
-     *   public void hadContext(Context context) {
-     *      handler.post(new Runnable() {
-     *        @Override
-     *        public void run() {
-     *          ToastHelper.makeText(context, "getContext");
-     *        }
-     *      });
-     *   }
-     * }, true/false);
-     * }
-     * 当然 Handler 是可选项, 适用于 Toast 显示等场景。
+     *
      * @param iContext 回调获取 Context
      * @author 焕晨HChen
      */
     public static void getWaitContext(IContext iContext, boolean isSystem) {
+        int flag = isSystem ? FlAG_ONLY_ANDROID : FLAG_CURRENT_APP;
+        Context immediate = getContextNoError(flag);
+        if (immediate != null) {
+            ThreadPoolManager.getInstance().submit(() -> iContext.hadContext(immediate));
+            return;
+        }
         ThreadPoolManager.getInstance().submit(() -> {
-            Context context = getContextNoError(isSystem ? FlAG_ONLY_ANDROID : FLAG_CURRENT_APP);
+            Context context = getContextNoError(flag);
             if (context == null) {
-                long time = System.currentTimeMillis();
-                long timeout = 10000; // 10秒
-                while (true) {
-                    long nowTime = System.currentTimeMillis();
-                    context = getContextNoError(isSystem ? FlAG_ONLY_ANDROID : FLAG_CURRENT_APP);
-                    // AndroidLog.i(TAG, "getWaitContext: " + context);
-                    if (context != null || nowTime - time > timeout) {
+                long deadline = System.currentTimeMillis() + WAIT_TIMEOUT_MS;
+                while (context == null && System.currentTimeMillis() < deadline) {
+                    try {
+                        Thread.sleep(WAIT_POLL_INTERVAL_MS);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
                         break;
                     }
+                    context = getContextNoError(flag);
                 }
             }
             iContext.hadContext(context);
         });
-        ThreadPoolManager.shutdown();
     }
 
     public interface IContext {
         void hadContext(@Nullable Context context);
     }
 
-    private static Context invokeMethod(int flag) throws Throwable {
-        Context context;
-        Class<?> clz = Class.forName("android.app.ActivityThread");
+    @Nullable
+    private static Context getContextInternal(int flag) throws Throwable {
+        ensureMethodsResolved();
         switch (flag) {
-            case 0 -> {
-                if ((context = currentApp(clz)) == null) {
-                    context = android(clz);
-                }
+            case FLAG_ALL -> {
+                Context ctx = currentApp();
+                return ctx != null ? ctx : android();
             }
-            case 1 -> context = currentApp(clz);
-            case 2 -> context = android(clz);
-            default -> throw new Throwable("Unexpected flag");
+            case FLAG_CURRENT_APP -> {
+                return currentApp();
+            }
+            case FlAG_ONLY_ANDROID -> {
+                return android();
+            }
+            default -> throw new IllegalArgumentException("Unexpected flag: " + flag);
         }
-        if (context == null) throw new Throwable("Context is null");
-        return context;
     }
 
-    private static Context currentApp(Class<?> clz) throws Throwable {
-        // 获取当前界面应用 Context
-        Method currentApplication = clz.getDeclaredMethod("currentApplication");
-        currentApplication.setAccessible(true);
-        return (Application) currentApplication.invoke(null);
+    @Nullable
+    private static Context currentApp() throws Throwable {
+        Method m = sCurrentApplicationMethod;
+        if (m == null) return null;
+        return (Application) m.invoke(null);
     }
 
-    private static Context android(Class<?> clz) throws Throwable {
-        // 获取 Android
-        Context context;
-        Method currentActivityThread = clz.getDeclaredMethod("currentActivityThread");
-        currentActivityThread.setAccessible(true);
-        Object o = currentActivityThread.invoke(null);
-        Method getSystemContext = clz.getDeclaredMethod("getSystemContext");
-        getSystemContext.setAccessible(true);
-        context = (Context) getSystemContext.invoke(o);
-        if (context == null) {
-            Method getSystemUiContext = clz.getDeclaredMethod("getSystemUiContext");
-            getSystemUiContext.setAccessible(true);
-            context = (Context) getSystemContext.invoke(o);
+    @Nullable
+    private static Context android() throws Throwable {
+        Method currentThread = sCurrentActivityThreadMethod;
+        Method getSysCtx = sGetSystemContextMethod;
+        if (currentThread == null || getSysCtx == null) return null;
+        Object at = currentThread.invoke(null);
+        if (at == null) return null;
+        Context context = (Context) getSysCtx.invoke(at);
+        if (context == null && sGetSystemUiContextMethod != null) {
+            context = (Context) sGetSystemUiContextMethod.invoke(at);
         }
         return context;
     }
 
 }
-
