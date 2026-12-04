@@ -22,9 +22,13 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.TrafficStats
+import android.os.SystemClock
 import android.text.TextUtils
+import android.view.View
+import android.view.ViewGroup
 import android.widget.TextView
 import androidx.annotation.RequiresPermission
 import com.sevtinge.hyperceiler.common.log.XposedLog
@@ -32,32 +36,45 @@ import com.sevtinge.hyperceiler.common.utils.PrefsBridge
 import com.sevtinge.hyperceiler.libhook.R
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
 import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.StatusBarRefreshClock
-import com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreHyperOSVersion
+import com.sevtinge.hyperceiler.libhook.utils.api.ThreadPoolManager
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.tool.AppsTool.getModuleRes
-import io.github.lingqiqi5211.ezhooktool.core.callStaticMethod
 import io.github.lingqiqi5211.ezhooktool.core.findMethod
-import io.github.lingqiqi5211.ezhooktool.xposed.dsl.getObjectField
-import io.github.lingqiqi5211.ezhooktool.xposed.dsl.getObjectFieldAs
 import io.github.lingqiqi5211.ezhooktool.core.loadClassOrNull
-import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createAfterHooks
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createBeforeHook
+import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createBeforeHooks
+import io.github.lingqiqi5211.ezhooktool.xposed.dsl.getObjectField
+import java.lang.reflect.Field
+import java.util.Collections
+import java.util.WeakHashMap
 import java.net.NetworkInterface
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.roundToLong
 
 object NewNetworkSpeed : BaseHook() {
-    private var measureTimeNanos: Long = 0L
+    private const val TAG = "NewNetworkSpeed"
+    private const val SLOT_TEXT_ICON_TAG = "slot_text_icon"
 
-    private var newTxBytesFixed: Long = 0
-    private var newRxBytesFixed: Long = 0
+    private class PreparedSpeed(
+        val primary: String,
+        val secondary: String,
+        val hasCustomText: Boolean,
+        val sampledAtMs: Long
+    )
 
-    private var txBytesTotal: Long = 0
-    private var rxBytesTotal: Long = 0
+    private val sampleLock = Any()
+    private val asyncSampleInFlight = AtomicBoolean(false)
+    private val preparedSpeedRef = AtomicReference<PreparedSpeed?>()
 
-    private var txSpeed: Long = 0
-    private var rxSpeed: Long = 0
-
-    private var txArrow = ""
-    private var rxArrow = ""
+    //  获取时间点，存储实时速率（仅在 sampleLock 后台采样线程内读写）
+    private var measureTimeNanos = 0L
+    private var txBytesTotal = 0L
+    private var rxBytesTotal = 0L
+    private var txSpeed = 0L
+    private var rxSpeed = 0L
+    private var newTxBytesFixed = 0L
+    private var newRxBytesFixed = 0L
+    private val sampleTrafficBuf = LongArray(2)
 
     //  隐藏慢速
     private val hideLow by lazy {
@@ -84,14 +101,38 @@ object NewNetworkSpeed : BaseHook() {
         PrefsBridge.getStringAsInt("system_ui_statusbar_network_speed_style", 0)
     }
 
+    private val userFixedWidth by lazy {
+        PrefsBridge.getInt("system_ui_statusbar_network_speed_fixedcontent_width", 10)
+    }
     private val needTotal by lazy {
         (networkStyle == 1 || networkStyle == 2)
     }
     private val sharedStrArr = arrayOf("", "")
+
     @Volatile
     private var cachedUnits: CharArray? = null
+
     @Volatile
     private var cachedUnitSuffix: String? = null
+
+    @Volatile
+    private var networkConnected: Boolean = true
+
+    @Volatile
+    private var networkCallbackRegistered: Boolean = false
+
+    @Volatile
+    private var registeredConnectivityManager: ConnectivityManager? = null
+
+    @Volatile
+    private var registeredNetworkCallback: ConnectivityManager.NetworkCallback? = null
+
+    private var mContextField: Field? = null
+    private var mNetworkSpeedNumberField: Field? = null
+    private var mNetworkSpeedNumberTextField: Field? = null
+    private val dirtyMeters = Collections.newSetFromMap(WeakHashMap<View, Boolean>())
+    private val visibilitySyncCallback = Runnable { flushDirtyMetersIfVisible() }
+
     private const val KB = 1024.0
     private const val MB = KB * KB
     private const val GB = MB * 1024.0
@@ -105,121 +146,291 @@ object NewNetworkSpeed : BaseHook() {
 
     @RequiresPermission(Manifest.permission.ACCESS_NETWORK_STATE)
     override fun init() {
-        if (isMoreHyperOSVersion(3f) && networkStyle != 0) {
-            // 仅 HyperOS 3+ 出现末尾加空格的情况
+        StatusBarRefreshClock.registerVisibilitySyncCallback(visibilitySyncCallback)
+        registerHotReloadCleanup {
+            StatusBarRefreshClock.unregisterVisibilitySyncCallback(visibilitySyncCallback)
+            dirtyMeters.clear()
+            unregisterNetworkCallback()
+            preparedSpeedRef.set(null)
+            asyncSampleInFlight.set(false)
+            mContextField = null
+            mNetworkSpeedNumberField = null
+            mNetworkSpeedNumberTextField = null
+        }
+
+        // 1. 接管 NetworkSpeedView.updateNetworkSpeed()：
+        //    - 仅在文本确实变化时单次 setText（消除 HyperOS 3+ 末尾追加空格后的二次 setText 与双倍 requestLayout）
+        //    - 配合宽度迟滞稳定器，让 TextView.setText() 命中 AOSP checkForRelayout() 快速路径（零整窗 requestLayout）
+        if (networkStyle != 0) {
             nsvCls?.let { cls ->
+                resolveNetworkSpeedViewFields(cls)
                 runCatching {
                     cls.declaredMethods.filter {
-                        (it.name.startsWith("updateNetworkSpeed") && it.parameterCount == 0) ||
-                        (it.name == "setNetworkSpeed" && it.parameterCount == 2)
-                    }.createAfterHooks {
-                        val mNetworkSpeedNumberText = it.thisObject.getObjectFieldAs<TextView>("mNetworkSpeedNumberText")
-                        val mNetworkSpeedNumber = it.thisObject.getObjectFieldAs<CharSequence>("mNetworkSpeedNumber")
-                        if (mNetworkSpeedNumber != null && mNetworkSpeedNumberText != null) {
-                            if (!TextUtils.equals(mNetworkSpeedNumber, mNetworkSpeedNumberText.text)) {
-                                mNetworkSpeedNumberText.text = mNetworkSpeedNumber
-                            }
+                        it.name == "updateNetworkSpeed" && it.parameterCount == 0
+                    }.createBeforeHooks { param ->
+                        val meter = param.thisObject as? View ?: return@createBeforeHooks
+                        if (SLOT_TEXT_ICON_TAG == meter.tag) return@createBeforeHooks
+                        // 跳过不可见宿主窗口/容器中的隐藏 NetworkSpeedView，同时标记为脏，
+                        // 待该宿主窗口恢复可见时立刻补刷最新网速，避免切回桌面后残留在旧速度。
+                        if (!StatusBarRefreshClock.isParentAlphaVisible(meter)) {
+                            dirtyMeters.add(meter)
+                            param.result = null
+                            return@createBeforeHooks
+                        }
+                        dirtyMeters.remove(meter)
+                        if (applyNetworkSpeedToMeter(meter)) {
+                            param.result = null
                         }
                     }
                 }.onFailure { e ->
-                    XposedLog.e(TAG, lpparam.packageName, "failed to hook NetworkSpeedView space fix: ${e.message}", e)
+                    XposedLog.e(TAG, lpparam.packageName, "failed to hook NetworkSpeedView.updateNetworkSpeed: ${e.message}", e)
                 }
             }
         }
 
+        // 2. NetworkSpeedController.updateText(String[]) 运行在主线程（Choreographer.doFrame）：
+        //    绝不在主线程发起 ConnectivityManager / TrafficStats Binder IPC，直接读取后台预采样结果。
         runCatching {
-            nscCls!!.findMethod { name("updateText"); paramCount(1) }.createBeforeHook {
-                // 获取该方法中的 Context
-                val mContext = it.thisObject.getObjectField("mContext") as Context
+            val controllerCls = nscCls ?: return
+            mContextField = runCatching {
+                controllerCls.getDeclaredField("mContext").apply { isAccessible = true }
+            }.getOrNull()
 
-                // 息屏时暂停获取与刷新网速数据
+            controllerCls.findMethod { name("updateText"); paramCount(1) }.createBeforeHook { param ->
+                val mContext = (mContextField?.get(param.thisObject) as? Context)
+                    ?: (param.thisObject.getObjectField("mContext") as? Context)
+                    ?: return@createBeforeHook
+
+                // 息屏时暂停刷新
                 if (!StatusBarRefreshClock.isScreenInteractive(mContext)) {
-                    it.result = null
+                    param.result = null
                     return@createBeforeHook
                 }
 
-                // 更新网速
-                updateNetworkSpeed(mContext)
-
-                // 设置上下行网速图标
-                val txLow = txSpeed < lowLevel
-                val rxLow = rxSpeed < lowLevel
-                txArrow = when (icons) {
-                    2 -> if (txLow) "△" else "▲"
-                    3 -> if (txLow) " ▵" else " ▴"
-                    4 -> if (txLow) " ☖" else " ☗"
-                    5 -> "↑"
-                    6 -> "⇧"
-                    else -> ""
-                }
-                rxArrow = when (icons) {
-                    2 -> if (rxLow) "▽" else "▼"
-                    3 -> if (rxLow) " ▿" else " ▾"
-                    4 -> if (rxLow) " ⛉" else " ⛊"
-                    5 -> "↓"
-                    6 -> "⇩"
-                    else -> ""
+                val nowElapsed = SystemClock.elapsedRealtime()
+                val prepared = preparedSpeedRef.get()
+                if (prepared == null || nowElapsed - prepared.sampledAtMs > 2000L) {
+                    // 未命中后台预采样（冷启动首帧或旧 ROM 路径）时异步补采，绝不阻塞主线程
+                    scheduleAsyncSample(mContext)
                 }
 
-                val strArr = sharedStrArr
-                strArr[0] = ""
-                strArr[1] = ""
-
-                // 设置 tx/rx 字符串
-                val txStr = if (hideLow && !allHideLow && txLow) "" else {
-                    if (swapPlaces) "$txArrow${humanReadableByteCount(mContext, txSpeed)}"
-                    else "${humanReadableByteCount(mContext, txSpeed)}$txArrow"
+                if (dirtyMeters.isNotEmpty()) {
+                    flushDirtyMetersIfVisible()
                 }
-                val rxStr = if (hideLow && !allHideLow && rxLow) "" else {
-                    if (swapPlaces) "$rxArrow${humanReadableByteCount(mContext, rxSpeed)}"
-                    else "${humanReadableByteCount(mContext, rxSpeed)}$rxArrow"
-                }
-                val totalStr = if (needTotal) humanReadableByteCount(mContext, txSpeed + rxSpeed) else ""
-
-                // 存储隐藏慢速判断结果
-                val isLowSpeed = hideLow && (txSpeed + rxSpeed) < lowLevel
-                val isAllLowSpeed = hideLow && allHideLow && txLow && rxLow
-
-                when (networkStyle) {
-                    1, 2 -> {
-                        // 单/双排显示总速率
-                        if (isLowSpeed) {
-                            strArr[0] = ""
-                        } else {
-                            strArr[0] = totalStr
-                        }
-                        it.args[0] = strArr
-                    }
-                    3 -> {
-                        // 同一行显示上/下行
-                        if (isAllLowSpeed) {
-                            strArr[0] = ""
-                        } else {
-                            strArr[0] = if (rxStr.isNotEmpty()) "$txStr $rxStr" else txStr
-                        }
-                        it.args[0] = strArr
-                    }
-                    4 -> {
-                        // 上下两行显示
-                        if (isAllLowSpeed) {
-                            strArr[0] = ""
-                        } else {
-                            strArr[0] = "$txStr\n$rxStr"
-                        }
-                        it.args[0] = strArr
-                    }
-                    else -> {
-                        if (isLowSpeed) {
-                            strArr[0] = ""
-                            strArr[1] = ""
-                            it.args[0] = strArr
-                        }
-                    }
+                if (prepared != null && prepared.hasCustomText) {
+                    sharedStrArr[0] = prepared.primary
+                    sharedStrArr[1] = prepared.secondary
+                    param.args[0] = sharedStrArr
+                } else if (networkStyle != 0) {
+                    // 尚未完成首次采样时保持当前文本（或空），避免退回系统单行格式闪烁
+                    sharedStrArr[0] = prepared?.primary ?: ""
+                    sharedStrArr[1] = prepared?.secondary ?: ""
+                    param.args[0] = sharedStrArr
                 }
             }
         }.onFailure { e ->
             XposedLog.e(TAG, lpparam.packageName, "hook failed by network speed: ${e.message}", e)
         }
+    }
+
+    /**
+     * 供 NetworkSpeedSpacing 在 NetworkSpeedController 后台 Handler (mBgHandler) 上于整秒前 35ms 调用，
+     * 将全部 ConnectivityManager / TrafficStats 采样与字符串格式化留在后台线程完成。
+     */
+    @JvmStatic
+    @RequiresPermission(Manifest.permission.ACCESS_NETWORK_STATE)
+    fun preSampleOnBackground(context: Context?) {
+        val ctx = context ?: return
+        if (!StatusBarRefreshClock.isScreenInteractive(ctx)) return
+        sampleAndFormatLocked(ctx.applicationContext ?: ctx)
+    }
+
+    @RequiresPermission(Manifest.permission.ACCESS_NETWORK_STATE)
+    private fun scheduleAsyncSample(context: Context) {
+        if (!asyncSampleInFlight.compareAndSet(false, true)) return
+        val appCtx = context.applicationContext ?: context
+        ThreadPoolManager.execute {
+            try {
+                if (StatusBarRefreshClock.isScreenInteractive(appCtx)) {
+                    sampleAndFormatLocked(appCtx)
+                }
+            } catch (_: Throwable) {
+            } finally {
+                asyncSampleInFlight.set(false)
+            }
+        }
+    }
+
+    @RequiresPermission(Manifest.permission.ACCESS_NETWORK_STATE)
+    private fun sampleAndFormatLocked(mContext: Context) {
+        synchronized(sampleLock) {
+            ensureNetworkCallback(mContext)
+            updateNetworkSpeed(mContext)
+
+            val txLow = txSpeed < lowLevel
+            val rxLow = rxSpeed < lowLevel
+            val txArrow = when (icons) {
+                2 -> if (txLow) "△" else "▲"
+                3 -> if (txLow) " ▵" else " ▴"
+                4 -> if (txLow) " ☖" else " ☗"
+                5 -> "↑"
+                6 -> "⇧"
+                else -> ""
+            }
+            val rxArrow = when (icons) {
+                2 -> if (rxLow) "▽" else "▼"
+                3 -> if (rxLow) " ▿" else " ▾"
+                4 -> if (rxLow) " ⛉" else " ⛊"
+                5 -> "↓"
+                6 -> "⇩"
+                else -> ""
+            }
+
+            val txStr = if (hideLow && !allHideLow && txLow) "" else {
+                val v = humanReadableByteCount(mContext, txSpeed)
+                if (swapPlaces) "$txArrow$v" else "$v$txArrow"
+            }
+            val rxStr = if (hideLow && !allHideLow && rxLow) "" else {
+                val v = humanReadableByteCount(mContext, rxSpeed)
+                if (swapPlaces) "$rxArrow$v" else "$v$rxArrow"
+            }
+            val totalStr = if (needTotal) humanReadableByteCount(mContext, txSpeed + rxSpeed) else ""
+
+            val isLowSpeed = hideLow && (txSpeed + rxSpeed) < lowLevel
+            val isAllLowSpeed = hideLow && allHideLow && txLow && rxLow
+
+            var out0 = ""
+            val out1 = ""
+            var hasCustom = true
+            when (networkStyle) {
+                1, 2 -> {
+                    out0 = if (isLowSpeed) "" else totalStr
+                }
+                3 -> {
+                    out0 = if (isAllLowSpeed) "" else if (rxStr.isNotEmpty()) "$txStr $rxStr" else txStr
+                }
+                4 -> {
+                    out0 = if (isAllLowSpeed) "" else "$txStr\n$rxStr"
+                }
+                else -> {
+                    if (isLowSpeed) {
+                        out0 = ""
+                    } else {
+                        hasCustom = false
+                    }
+                }
+            }
+
+            preparedSpeedRef.set(PreparedSpeed(out0, out1, hasCustom, SystemClock.elapsedRealtime()))
+        }
+    }
+
+    @RequiresPermission(Manifest.permission.ACCESS_NETWORK_STATE)
+    private fun ensureNetworkCallback(context: Context) {
+        if (networkCallbackRegistered) return
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        // 初始化一次当前连接态（此时已在后台线程）
+        networkConnected = queryConnectedState(cm)
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                networkConnected = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
+            }
+
+            override fun onLost(network: Network) {
+                networkConnected = queryConnectedState(cm)
+            }
+        }
+        runCatching {
+            cm.registerDefaultNetworkCallback(cb)
+            registeredConnectivityManager = cm
+            registeredNetworkCallback = cb
+            networkCallbackRegistered = true
+        }
+    }
+
+    private fun unregisterNetworkCallback() {
+        val cm = registeredConnectivityManager
+        val cb = registeredNetworkCallback
+        registeredConnectivityManager = null
+        registeredNetworkCallback = null
+        networkCallbackRegistered = false
+        if (cm != null && cb != null) {
+            runCatching { cm.unregisterNetworkCallback(cb) }
+        }
+    }
+
+    @RequiresPermission(Manifest.permission.ACCESS_NETWORK_STATE)
+    private fun queryConnectedState(cm: ConnectivityManager): Boolean {
+        return runCatching {
+            val net = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(net) ?: return false
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
+        }.getOrDefault(true)
+    }
+
+    private fun applyNetworkSpeedToMeter(meter: View): Boolean {
+        val numberField = mNetworkSpeedNumberField ?: return false
+        val numberTextField = mNetworkSpeedNumberTextField ?: return false
+        val number = numberField.get(meter) as? CharSequence ?: return false
+        val numberText = numberTextField.get(meter) as? TextView ?: return false
+        // 确保非固定宽度模式下保持原生 WRAP_CONTENT，避免热重载遗留宽度导致截断省略号
+        val fixedW = userFixedWidth
+        if (fixedW <= 10) {
+            val mLp = meter.layoutParams
+            if (mLp != null && mLp.width != ViewGroup.LayoutParams.WRAP_CONTENT) {
+                mLp.width = ViewGroup.LayoutParams.WRAP_CONTENT
+                meter.layoutParams = mLp
+            }
+            val container = numberText.parent as? View
+            if (container != null && container !== meter) {
+                val cLp = container.layoutParams
+                if (cLp != null && cLp.width != ViewGroup.LayoutParams.WRAP_CONTENT) {
+                    cLp.width = ViewGroup.LayoutParams.WRAP_CONTENT
+                    container.layoutParams = cLp
+                }
+            }
+            val nLp = numberText.layoutParams
+            if (nLp != null && nLp.width != ViewGroup.LayoutParams.WRAP_CONTENT) {
+                nLp.width = ViewGroup.LayoutParams.WRAP_CONTENT
+                numberText.layoutParams = nLp
+            }
+        }
+        StatusBarRefreshClock.setTextPreservingLayout(numberText, number)
+        return true
+    }
+
+    private fun flushDirtyMetersIfVisible() {
+        if (dirtyMeters.isEmpty()) return
+        val iter = dirtyMeters.iterator()
+        while (iter.hasNext()) {
+            val meter = iter.next()
+            if (!meter.isAttachedToWindow) {
+                iter.remove()
+                continue
+            }
+            if (!StatusBarRefreshClock.isParentAlphaVisible(meter)) continue
+            iter.remove()
+            runCatching { applyNetworkSpeedToMeter(meter) }
+        }
+    }
+
+    private fun resolveNetworkSpeedViewFields(cls: Class<*>) {
+        mNetworkSpeedNumberField = findFieldInHierarchy(cls, "mNetworkSpeedNumber")
+        mNetworkSpeedNumberTextField = findFieldInHierarchy(cls, "mNetworkSpeedNumberText")
+    }
+
+    private fun findFieldInHierarchy(cls: Class<*>, name: String): Field? {
+        var c: Class<*>? = cls
+        while (c != null && c != Any::class.java) {
+            try {
+                return c.getDeclaredField(name).apply { isAccessible = true }
+            } catch (_: NoSuchFieldException) {
+                c = c.superclass
+            }
+        }
+        return null
     }
 
     private val getTxBytesMethod by lazy {
@@ -240,16 +451,17 @@ object NewNetworkSpeed : BaseHook() {
 
     @Volatile
     private var cachedInterfaceNames: Array<String> = emptyArray()
+
     @Volatile
     private var lastInterfaceScanMs: Long = 0L
-    private val interfaceScanInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val interfaceScanInFlight = AtomicBoolean(false)
 
     private fun scheduleInterfaceRefreshIfNeeded(nowMs: Long) {
         if (cachedInterfaceNames.isNotEmpty() && nowMs - lastInterfaceScanMs < 10000L) {
             return
         }
         if (!interfaceScanInFlight.compareAndSet(false, true)) return
-        com.sevtinge.hyperceiler.libhook.utils.api.ThreadPoolManager.execute {
+        ThreadPoolManager.execute {
             try {
                 val names = ArrayList<String>(4)
                 val list = NetworkInterface.getNetworkInterfaces()
@@ -265,7 +477,7 @@ object NewNetworkSpeed : BaseHook() {
                     }
                 }
                 cachedInterfaceNames = names.toTypedArray()
-                lastInterfaceScanMs = android.os.SystemClock.elapsedRealtime()
+                lastInterfaceScanMs = SystemClock.elapsedRealtime()
             } catch (_: Throwable) {
             } finally {
                 interfaceScanInFlight.set(false)
@@ -285,7 +497,7 @@ object NewNetworkSpeed : BaseHook() {
                 out[1] = TrafficStats.getTotalRxBytes()
                 return
             }
-            scheduleInterfaceRefreshIfNeeded(android.os.SystemClock.elapsedRealtime())
+            scheduleInterfaceRefreshIfNeeded(SystemClock.elapsedRealtime())
             val names = cachedInterfaceNames
             if (names.isEmpty()) {
                 out[0] = TrafficStats.getTotalTxBytes()
@@ -309,7 +521,6 @@ object NewNetworkSpeed : BaseHook() {
     @SuppressLint("DefaultLocale")
     private fun humanReadableByteCount(ctx: Context, bytes: Long): String {
         try {
-            // 缓存模块 resources/units/suffix 以提高性能
             if (cachedUnits == null) {
                 val modRes = getModuleRes(ctx)
                 cachedUnitSuffix = if (PrefsBridge.getBoolean("system_ui_statusbar_network_speed_sec_unit")) "" else modRes.getString(R.string.system_ui_statusbar_network_speed_Bs)
@@ -352,55 +563,46 @@ object NewNetworkSpeed : BaseHook() {
 
     @RequiresPermission(Manifest.permission.ACCESS_NETWORK_STATE)
     private fun updateNetworkSpeed(mContext: Context) {
-        val connectivityManager = mContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val network = connectivityManager.activeNetwork
-        val capabilities = network?.let { connectivityManager.getNetworkCapabilities(it) }
-        val isConnected = capabilities?.run {
-            hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
-        } ?: false
+        val isConnected = if (networkCallbackRegistered) {
+            networkConnected
+        } else {
+            val cm = mContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            if (cm != null) queryConnectedState(cm) else true
+        }
 
         if (!isConnected) {
-            // 如果已为 0，就不用做任何事情，避免不必要的计算
             if (txSpeed != 0L || rxSpeed != 0L) {
                 txSpeed = 0L
                 rxSpeed = 0L
             }
-            // 不改变 measureTimeNanos 或 bytesTotal，让恢复连接后第一帧跳过速度计算（避免巨大速度）
             return
         }
 
         val nowNanos = System.nanoTime()
         var interval = nowNanos - measureTimeNanos
 
-        // 首次运行或异常情况下初始化时间点
         if (measureTimeNanos == 0L || interval <= 0L) {
             measureTimeNanos = nowNanos
-            // initialize totals but do not compute speeds this tick
-            val out = LongArray(2)
-            getTrafficBytes(out)
-            txBytesTotal = out[0]
-            rxBytesTotal = out[1]
+            getTrafficBytes(sampleTrafficBuf)
+            txBytesTotal = sampleTrafficBuf[0]
+            rxBytesTotal = sampleTrafficBuf[1]
             txSpeed = 0L
             rxSpeed = 0L
             return
         }
 
-        // 限制极短的时间间隔, 150ms 可以避免连续 UI 回调带来的抖动与高开销
         if (interval < 150_000_000L) {
-            // 仅更新时间测点，不计算速度
             measureTimeNanos = nowNanos
             return
         }
-        // 限制过长的时间间隔，避免异常情况导致的巨大速度
         if (interval > 10_000_000_000L) {
             interval = 10_000_000_000L
         }
         measureTimeNanos = nowNanos
 
-        val out = LongArray(2)
-        getTrafficBytes(out)
-        val newTxBytes = out[0]
-        val newRxBytes = out[1]
+        getTrafficBytes(sampleTrafficBuf)
+        val newTxBytes = sampleTrafficBuf[0]
+        val newRxBytes = sampleTrafficBuf[1]
 
         if (txBytesTotal != 0L || rxBytesTotal != 0L) {
             newTxBytesFixed = (newTxBytes - txBytesTotal).takeIf { it >= 0 } ?: 0
@@ -410,7 +612,6 @@ object NewNetworkSpeed : BaseHook() {
             txSpeed = (newTxBytesFixed / seconds).roundToLong()
             rxSpeed = (newRxBytesFixed / seconds).roundToLong()
         } else {
-            // 首次读取之后不计算速度（上面的分支已经在首次中止），这里只是安全赋值
             txSpeed = 0L
             rxSpeed = 0L
         }

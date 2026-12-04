@@ -225,6 +225,16 @@ internal object StatusBarClockTransition {
     }
 
     /**
+     * 若过渡动画的幽灵假状态栏时钟正在显示，返回其绑定的真实状态栏时钟（过渡期间系统会将其设为 INVISIBLE），
+     * 供 StatusBarClockNew 豁免不可见跳过，保证幽灵时钟秒数照常跳动。
+     */
+    fun getGhostSourceClock(): TextView? {
+        val ghost = ghostClockRef?.get() ?: return null
+        if (ghost.visibility != View.VISIBLE || !ghost.isAttachedToWindow) return null
+        return statusBarClockRef?.get()
+    }
+
+    /**
      * 每秒时钟刷新时同步刷新正在过渡中的幽灵小时钟文本（支持拖拽停顿期间秒数照常跳动）。
      */
     fun syncGhostTextIfVisible() {
@@ -312,6 +322,9 @@ internal object StatusBarClockTransition {
         val ghost = ensureGhostView(headerView, sbClock) ?: return
         val padPx = dp2px(BLUR_PAD_DP)
         if (!ghostStyleCaptured || enteringZone) {
+            // 进入过渡区间前立刻同步真实状态栏时钟与大时钟（防止从通知中心/控制中心切换或返回时首帧闪现旧秒数）
+            StatusBarClockNew.syncClockNow(sbClock)
+            StatusBarClockNew.syncClockNow(bigTime)
             syncGhostStyleAndSize(ghost, sbClock, padPx)
             ghostStyleCaptured = true
         } else if (!TextUtils.equals(ghost.text, sbClock.text)) {

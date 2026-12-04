@@ -194,16 +194,31 @@ object BatteryDetailIndicator : BaseHook() {
 
     private val textIconTagId = getFakeResId("battery_text_icon_tag")
     private val pendingClearBlurTagId = getFakeResId("battery_pending_clear_blur_tag")
+    private val nonZeroBlurTagId = getFakeResId("battery_nonzero_blur_tag")
+    private val controllerVisTagId = getFakeResId("battery_controller_vis_tag")
     private val mStatusbarTextIcons = CopyOnWriteArrayList<View>()
+    private val dirtyStatusbarViews = Collections.newSetFromMap(WeakHashMap<View, Boolean>())
+    private val visibilitySyncCallback = Runnable { flushDirtyStatusbarViews() }
     private val clockCache = Collections.synchronizedMap(WeakHashMap<View, WeakReference<TextView>>())
     @Volatile private var cachedClockId = -1
     @Volatile private var screenListenerRegistered = false
     @Volatile var isCreatingCustomIcon = false
 
+    private var nsvSetVisByControllerMethod: Method? = null
+    private var nsvNumberField: Field? = null
+    private var nsvNumberTextField: Field? = null
+    private var nsvUnitTextField: Field? = null
+    private var nsvHelperField: Field? = null
+    private var nsvGetBlurRadiusMethod: Method? = null
+    private var nsvSetBlurRadiusMethod: Method? = null
+    private var viewGetRenderEffectMethod: Method? = null
+    @Volatile private var helperBlurRadiusField: Field? = null
+
     private var workerThread: HandlerThread? = null
     private var workerHandler: Handler? = null
     private var mainHandler: Handler? = null
     private val pendingSample = AtomicReference<TextIconInfo?>()
+    @Volatile private var lastTextIconInfo: TextIconInfo? = null
 
     private val frameTickListener = object : StatusBarRefreshClock.FrameTickListener {
         override fun getIntervalMs(): Long {
@@ -211,8 +226,12 @@ object BatteryDetailIndicator : BaseHook() {
         }
 
         override fun onFrameTick(nowMs: Long, alignedBoundaryMs: Long) {
-            val ready = pendingSample.getAndSet(null) ?: return
-            updateStatusbarViews(ready)
+            val ready = pendingSample.getAndSet(null)
+            if (ready != null) {
+                updateStatusbarViews(ready)
+            } else {
+                flushDirtyStatusbarViews()
+            }
         }
     }
 
@@ -287,6 +306,15 @@ object BatteryDetailIndicator : BaseHook() {
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.MATCH_PARENT
                 )
+                lp.width = ViewGroup.LayoutParams.WRAP_CONTENT
+                view.layoutParams = lp
+                getNumberTextView(view)?.let { num ->
+                    val nlp = num.layoutParams
+                    if (nlp != null && nlp.width != ViewGroup.LayoutParams.WRAP_CONTENT) {
+                        nlp.width = ViewGroup.LayoutParams.WRAP_CONTENT
+                        num.layoutParams = nlp
+                    }
+                }
                 ViewHelper.initStatusbarTextIcon(view.context, lp, view, isBatteryAtRight)
             }
         }
@@ -298,6 +326,7 @@ object BatteryDetailIndicator : BaseHook() {
         screenListenerRegistered = true
         StatusBarRefreshClock.registerScreenListener(context, screenStateListener)
         StatusBarRefreshClock.registerFrameTickListener(context, frameTickListener)
+        StatusBarRefreshClock.registerVisibilitySyncCallback(visibilitySyncCallback)
     }
 
     private val prefChangeListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
@@ -325,6 +354,8 @@ object BatteryDetailIndicator : BaseHook() {
         registerHotReloadCleanup {
             StatusBarRefreshClock.unregisterScreenListener(screenStateListener)
             StatusBarRefreshClock.unregisterFrameTickListener(frameTickListener)
+            StatusBarRefreshClock.unregisterVisibilitySyncCallback(visibilitySyncCallback)
+            dirtyStatusbarViews.clear()
             pendingSample.set(null)
             screenListenerRegistered = false
             runCatching {
@@ -336,13 +367,78 @@ object BatteryDetailIndicator : BaseHook() {
             workerHandler = null
             mainHandler?.removeCallbacksAndMessages(null)
             mainHandler = null
+            lastTextIconInfo = null
+            nsvSetVisByControllerMethod = null
+            nsvNumberField = null
+            nsvNumberTextField = null
+            nsvUnitTextField = null
+            nsvHelperField = null
+            nsvGetBlurRadiusMethod = null
+            nsvSetBlurRadiusMethod = null
+            viewGetRenderEffectMethod = null
+            helperBlurRadiusField = null
             mStatusbarTextIcons.clear()
             clockCache.clear()
             cachedClockId = -1
         }
     }
 
+    private fun findFieldInHierarchy(cls: Class<*>, name: String): Field? {
+        var c: Class<*>? = cls
+        while (c != null && c != Any::class.java) {
+            try {
+                return c.getDeclaredField(name).apply { isAccessible = true }
+            } catch (_: NoSuchFieldException) {
+                c = c.superclass
+            }
+        }
+        return null
+    }
+
+    private fun findMethodInHierarchy(cls: Class<*>, name: String, vararg params: Class<*>): Method? {
+        var c: Class<*>? = cls
+        while (c != null && c != Any::class.java) {
+            try {
+                return c.getDeclaredMethod(name, *params).apply { isAccessible = true }
+            } catch (_: NoSuchMethodException) {
+                c = c.superclass
+            }
+        }
+        return null
+    }
+
+    private fun resolveNetworkSpeedViewReflection(nsvCls: Class<*>) {
+        nsvSetVisByControllerMethod = findMethodInHierarchy(nsvCls, METHOD_SET_VISIBILITY_BY_CONTROLLER, Boolean::class.javaPrimitiveType!!)
+        nsvNumberField = findFieldInHierarchy(nsvCls, "mNetworkSpeedNumber")
+        nsvNumberTextField = findFieldInHierarchy(nsvCls, FIELD_NETWORK_SPEED_NUMBER_TEXT)
+        nsvUnitTextField = findFieldInHierarchy(nsvCls, FIELD_NETWORK_SPEED_UNIT_TEXT)
+        nsvHelperField = findFieldInHierarchy(nsvCls, "mHelper")
+        nsvGetBlurRadiusMethod = findMethodInHierarchy(nsvCls, "getBlurRadius")
+        nsvSetBlurRadiusMethod = findMethodInHierarchy(nsvCls, "setBlurRadius", Int::class.javaPrimitiveType!!)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            viewGetRenderEffectMethod = findMethodInHierarchy(View::class.java, "getRenderEffect")
+        }
+    }
+
+    private fun getNumberTextView(view: View): TextView? {
+        val f = nsvNumberTextField
+        if (f != null) {
+            return runCatching { f.get(view) as? TextView }.getOrNull() ?: (view as? TextView)
+        }
+        return view.getObjectFieldOrNullAs<TextView>(FIELD_NETWORK_SPEED_NUMBER_TEXT) ?: (view as? TextView)
+    }
+
+    private fun getUnitTextView(view: View): View? {
+        val f = nsvUnitTextField
+        if (f != null) {
+            return runCatching { f.get(view) as? View }.getOrNull()
+        }
+        return view.getObjectFieldOrNullAs<View>(FIELD_NETWORK_SPEED_UNIT_TEXT)
+    }
+
     private fun setupNetworkSpeedViewHooks(nsvCls: Class<*>) {
+        resolveNetworkSpeedViewReflection(nsvCls)
+
         runCatching {
             nsvCls.declaredMethods.filter { it.name == "getSlot" && it.parameterCount == 0 }.createBeforeHooks { param ->
                 val nsView = param.thisObject as? View
@@ -361,7 +457,7 @@ object BatteryDetailIndicator : BaseHook() {
                     val state = param.args[0] as? Int ?: 0
                     val visible = state != 2
                     val container = nsView.getObjectFieldOrNullAs<View>(FIELD_CONTAINER)
-                    val number = nsView.getObjectFieldOrNullAs<TextView>(FIELD_NETWORK_SPEED_NUMBER_TEXT) ?: (nsView as? TextView)
+                    val number = getNumberTextView(nsView)
                     if (visible) {
                         if (container != null && container.visibility != View.VISIBLE) {
                             container.visibility = View.VISIBLE
@@ -369,6 +465,7 @@ object BatteryDetailIndicator : BaseHook() {
                         if (number != null && number.visibility != View.VISIBLE) {
                             number.visibility = View.VISIBLE
                         }
+                        lastTextIconInfo?.let { applyTextIconInfoToView(nsView, it) }
                     }
                     if (visible && nsView.alpha >= 0.99f) {
                         clearBlurEffect(nsView, number)
@@ -383,14 +480,12 @@ object BatteryDetailIndicator : BaseHook() {
             nsvCls.declaredMethods.filter { it.name == "updateNetworkSpeed" && it.parameterCount == 0 }.createBeforeHooks { param ->
                 val nsView = param.thisObject as? View ?: return@createBeforeHooks
                 if (!ViewHelper.isCustomTextIcon(nsView)) return@createBeforeHooks
-                val number = nsView.getObjectFieldOrNullAs<TextView>(FIELD_NETWORK_SPEED_NUMBER_TEXT)
-                    ?: (nsView as? TextView)
-                val targetText = nsView.getObjectFieldOrNull("mNetworkSpeedNumber") as? CharSequence ?: ""
-                if (number != null && !TextUtils.equals(targetText, number.text)) {
-                    number.text = targetText
-                }
-                if (!TextUtils.equals(targetText, nsView.contentDescription)) {
-                    nsView.contentDescription = targetText
+                val number = getNumberTextView(nsView)
+                val targetText = runCatching { nsvNumberField?.get(nsView) as? CharSequence }.getOrNull()
+                    ?: (nsView.getObjectFieldOrNull("mNetworkSpeedNumber") as? CharSequence)
+                    ?: ""
+                if (number != null) {
+                    StatusBarRefreshClock.setTextPreservingLayout(number, targetText)
                 }
                 param.result = null
             }
@@ -401,10 +496,13 @@ object BatteryDetailIndicator : BaseHook() {
                 val nsView = param.thisObject as? View
                 if (nsView != null && ViewHelper.isCustomTextIcon(nsView)) {
                     val radius = param.args[0] as? Int ?: 0
-                    if (radius == 0 && (nsView.width == 0 || nsView.height == 0)) {
+                    if (radius != 0) {
+                        nsView.setTag(nonZeroBlurTagId, true)
+                    } else if (nsView.width == 0 || nsView.height == 0) {
                         nsView.setTag(pendingClearBlurTagId, true)
-                    } else if (radius == 0) {
+                    } else {
                         nsView.setTag(pendingClearBlurTagId, null)
+                        nsView.setTag(nonZeroBlurTagId, null)
                     }
                 }
             }
@@ -436,11 +534,10 @@ object BatteryDetailIndicator : BaseHook() {
 
     private fun syncColorWithClock(iconView: View, clockView: TextView? = null) {
         val clock = clockView ?: findCachedClock(iconView)
-        val number = iconView.getObjectFieldOrNullAs<TextView>(FIELD_NETWORK_SPEED_NUMBER_TEXT)
-            ?: (iconView as? TextView)
+        val number = getNumberTextView(iconView)
         if (number != null && clock != null) {
             val colors = clock.textColors
-            if (colors != null) {
+            if (colors != null && number.currentTextColor != clock.currentTextColor) {
                 number.setTextColor(colors)
             }
             // Sync alpha to match clock's transparency state (fixes lock screen depth effect washout)
@@ -527,53 +624,136 @@ object BatteryDetailIndicator : BaseHook() {
     }
 
     private fun clearBlurEffect(iconView: View, numberView: View?) {
+        val pendingClear = iconView.getTag(pendingClearBlurTagId) == true
+        val hasBlur = iconView.getTag(nonZeroBlurTagId) == true
+        if (!pendingClear && !hasBlur) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            runCatching {
-                if (iconView.callMethod("getRenderEffect") != null) {
-                    iconView.setRenderEffect(null)
-                }
-            }
-            if (numberView != null) {
+            val getEffect = viewGetRenderEffectMethod
+            if (getEffect != null) {
                 runCatching {
-                    if (numberView.callMethod("getRenderEffect") != null) {
-                        numberView.setRenderEffect(null)
+                    if (getEffect.invoke(iconView) != null) {
+                        iconView.setRenderEffect(null)
+                    }
+                }
+                if (numberView != null) {
+                    runCatching {
+                        if (getEffect.invoke(numberView) != null) {
+                            numberView.setRenderEffect(null)
+                        }
                     }
                 }
             }
         }
         if (iconView.width > 0 && iconView.height > 0) {
-            val helper = iconView.getObjectFieldOrNull("mHelper")
-            val currentRadius = runCatching { iconView.callMethod("getBlurRadius") as? Int }.getOrNull()
-                ?: runCatching { helper?.getIntField("blurRadius") }.getOrNull()
+            val helper = runCatching { nsvHelperField?.get(iconView) }.getOrNull()
+            val currentRadius = runCatching { nsvGetBlurRadiusMethod?.invoke(iconView) as? Int }.getOrNull()
+                ?: runCatching {
+                    if (helper != null) {
+                        var hf = helperBlurRadiusField
+                        if (hf == null) {
+                            hf = findFieldInHierarchy(helper.javaClass, "blurRadius")
+                            helperBlurRadiusField = hf
+                        }
+                        hf?.getInt(helper)
+                    } else null
+                }.getOrNull()
                 ?: 0
-            val pendingClear = iconView.getTag(pendingClearBlurTagId) == true
             if (currentRadius != 0 || pendingClear) {
                 if (currentRadius == 0 && helper != null) {
-                    runCatching { helper.setObjectField("blurRadius", -1) }
+                    runCatching {
+                        var hf = helperBlurRadiusField
+                        if (hf == null) {
+                            hf = findFieldInHierarchy(helper.javaClass, "blurRadius")
+                            helperBlurRadiusField = hf
+                        }
+                        hf?.setInt(helper, -1)
+                    }
                 }
-                runCatching { iconView.callMethod("setBlurRadius", 0) }
+                runCatching {
+                    val setBlur = nsvSetBlurRadiusMethod
+                    if (setBlur != null) {
+                        setBlur.invoke(iconView, 0)
+                    } else {
+                        iconView.callMethod("setBlurRadius", 0)
+                    }
+                }
                 iconView.setTag(pendingClearBlurTagId, null)
+                iconView.setTag(nonZeroBlurTagId, null)
+            } else {
+                iconView.setTag(nonZeroBlurTagId, null)
             }
         }
     }
 
     private fun updateStatusbarViews(tii: TextIconInfo) {
+        lastTextIconInfo = tii
         for (tv in mStatusbarTextIcons) {
-            runCatching { tv.callMethod(METHOD_SET_VISIBILITY_BY_CONTROLLER, tii.iconShow) }
-                .onFailure { tv.visibility = if (tii.iconShow) View.VISIBLE else View.GONE }
-            if (tii.iconShow) {
-                val number = tv.getObjectFieldOrNullAs<TextView>(FIELD_NETWORK_SPEED_NUMBER_TEXT)
-                    ?: (tv as? TextView)
-                runCatching { tv.callMethod(METHOD_SET_NETWORK_SPEED, tii.iconText, "") }
-                    .onFailure {
-                        number?.text = tii.iconText
+            if (!StatusBarRefreshClock.isParentAlphaVisible(tv)) {
+                dirtyStatusbarViews.add(tv)
+                continue
+            }
+            dirtyStatusbarViews.remove(tv)
+            applyTextIconInfoToView(tv, tii)
+        }
+    }
+
+    private fun flushDirtyStatusbarViews() {
+        val latest = lastTextIconInfo ?: return
+        if (dirtyStatusbarViews.isEmpty()) return
+        for (tv in mStatusbarTextIcons) {
+            if (!dirtyStatusbarViews.contains(tv)) continue
+            if (!StatusBarRefreshClock.isParentAlphaVisible(tv)) continue
+            dirtyStatusbarViews.remove(tv)
+            applyTextIconInfoToView(tv, latest)
+        }
+    }
+
+    private fun applyTextIconInfoToView(tv: View, tii: TextIconInfo) {
+        val lastVis = tv.getTag(controllerVisTagId) as? Boolean
+        if (lastVis != tii.iconShow || (tv.visibility == View.VISIBLE) != tii.iconShow) {
+            tv.setTag(controllerVisTagId, tii.iconShow)
+            val setVis = nsvSetVisByControllerMethod
+            if (setVis != null) {
+                runCatching { setVis.invoke(tv, tii.iconShow) }
+                    .onFailure { tv.visibility = if (tii.iconShow) View.VISIBLE else View.GONE }
+            } else {
+                runCatching { tv.callMethod(METHOD_SET_VISIBILITY_BY_CONTROLLER, tii.iconShow) }
+                    .onFailure { tv.visibility = if (tii.iconShow) View.VISIBLE else View.GONE }
+            }
+        }
+        if (tii.iconShow) {
+            val number = getNumberTextView(tv)
+            if (number != null) {
+                if (fixedWidth <= 10) {
+                    val tvLp = tv.layoutParams
+                    if (tvLp != null && tvLp.width != ViewGroup.LayoutParams.WRAP_CONTENT) {
+                        tvLp.width = ViewGroup.LayoutParams.WRAP_CONTENT
+                        tv.layoutParams = tvLp
                     }
-                if (!isBatteryAtRight) {
-                    syncColorWithClock(tv)
+                    val container = number.parent as? View
+                    if (container != null && container !== tv) {
+                        val cLp = container.layoutParams
+                        if (cLp != null && cLp.width != ViewGroup.LayoutParams.WRAP_CONTENT) {
+                            cLp.width = ViewGroup.LayoutParams.WRAP_CONTENT
+                            container.layoutParams = cLp
+                        }
+                    }
+                    val nLp = number.layoutParams
+                    if (nLp != null && nLp.width != ViewGroup.LayoutParams.WRAP_CONTENT) {
+                        nLp.width = ViewGroup.LayoutParams.WRAP_CONTENT
+                        number.layoutParams = nLp
+                    }
                 }
-                if (tv.visibility == View.VISIBLE && tv.alpha >= 0.99f) {
-                    clearBlurEffect(tv, number)
+                if (!TextUtils.equals(number.text, tii.iconText)) {
+                    runCatching { nsvNumberField?.set(tv, tii.iconText) }
+                    StatusBarRefreshClock.setTextPreservingLayout(number, tii.iconText)
                 }
+            }
+            if (!isBatteryAtRight) {
+                syncColorWithClock(tv)
+            }
+            if (tv.visibility == View.VISIBLE && tv.alpha >= 0.99f) {
+                clearBlurEffect(tv, number)
             }
         }
     }
@@ -1083,7 +1263,7 @@ object BatteryDetailIndicator : BaseHook() {
             val intervalMs = updateSpacing * 1000L
             val msUntilBoundary = StatusBarRefreshClock.msUntilNextBoundary(intervalMs)
 
-            if (!isImmediate && mStatusbarTextIcons.isNotEmpty() && msUntilBoundary in 5L..150L) {
+            if (!isImmediate && mStatusbarTextIcons.isNotEmpty() && msUntilBoundary in 5L..180L) {
                 // 预采样完成：交由 StatusBarRefreshClock 在整周期 VSYNC 帧与时钟/网速同帧提交
                 pendingSample.set(tii)
             } else {
@@ -1093,7 +1273,7 @@ object BatteryDetailIndicator : BaseHook() {
 
             sendEmptyMessageDelayed(
                 MSG_WORKER_TICK,
-                StatusBarRefreshClock.nextPreSampleDelayMs(intervalMs)
+                StatusBarRefreshClock.nextPreSampleDelayMs(intervalMs, 60L)
             )
         }
 

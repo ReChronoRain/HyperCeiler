@@ -22,9 +22,12 @@ import android.content.Context
 import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
+import android.text.TextUtils
+import android.text.format.DateFormat
 import android.util.TypedValue
 import android.view.Choreographer
 import android.view.View
+import android.view.ViewGroup
 import android.widget.TextView
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
@@ -35,13 +38,18 @@ import com.sevtinge.hyperceiler.libhook.utils.hookapi.LazyClass.mNewClockClass
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.beforeHookMethod
 import io.github.lingqiqi5211.ezhooktool.core.callMethod
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.getObjectField
+import io.github.lingqiqi5211.ezhooktool.xposed.dsl.getObjectFieldOrNull
 import io.github.lingqiqi5211.ezhooktool.core.loadClass
+import io.github.lingqiqi5211.ezhooktool.core.loadClassOrNull
 import io.github.lingqiqi5211.ezhooktool.core.java.Constructors
 import io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createAfterHook
+import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createAfterHooks
 import java.lang.ref.WeakReference
 import java.lang.reflect.Method
 import java.util.Collections
+import java.util.Locale
+import java.util.TimeZone
 import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
@@ -73,6 +81,21 @@ object StatusBarClockNew : BaseHook() {
 
     private val formatExecutor: ExecutorService
         get() = formatExecutorHolder.value
+
+    private val mainFormatPatternSb = StringBuilder(64)
+    private val mainFormatOutSb = StringBuilder(128)
+    private data class MinuteSecondTemplate(
+        val minuteKey: Long,
+        val localeHash: Int,
+        val is24Hour: Boolean,
+        val template: String,
+        val secPos: Int
+    )
+
+    private const val SEC_SENTINEL = '\uE001'
+    private var lastMainFormatSec = Long.MIN_VALUE
+    private val mainFormatCache = HashMap<String, String>(4)
+    private val minuteTemplateCache = HashMap<String, MinuteSecondTemplate>(4)
 
     private data class CachedClockData(
         val controllerRef: WeakReference<Any>,
@@ -221,7 +244,12 @@ object StatusBarClockNew : BaseHook() {
     }
 
     override fun init() {
-        registerHotReloadCleanup { secondsFrameCallback.dispose() }
+        registerHotReloadCleanup {
+            secondsFrameCallback.dispose()
+            lastMainFormatSec = Long.MIN_VALUE
+            mainFormatCache.clear()
+            minuteTemplateCache.clear()
+        }
         if (PrefsBridge.getBoolean("system_ui_statusbar_clock_transition_anim", false)) {
             StatusBarClockTransition.init(lpparam.classLoader, lpparam.packageName)
         }
@@ -235,6 +263,18 @@ object StatusBarClockNew : BaseHook() {
             ?.let { views -> synchronized(views) { views.filterIsInstance<TextView>() } }
             ?: emptyList()
         for (clock in restoredClocks) {
+            if (fixedWidth <= 30) {
+                val resName = runCatching { clock.resources.getResourceEntryName(clock.id) }.getOrNull()
+                if (resName == "clock") {
+                    clock.post {
+                        val lp = clock.layoutParams
+                        if (lp != null && lp.width != ViewGroup.LayoutParams.WRAP_CONTENT) {
+                            lp.width = ViewGroup.LayoutParams.WRAP_CONTENT
+                            clock.layoutParams = lp
+                        }
+                    }
+                }
+            }
             runCatching { findMethodInHierarchy(clock.javaClass, "updateTime") }
                 .getOrNull()
                 ?.let { secondsFrameCallback.registerClock(clock, it) }
@@ -308,6 +348,96 @@ object StatusBarClockNew : BaseHook() {
                 }
             }
         }
+
+        // 当通知中心头部变为 VISIBLE 时立即同步一次隐藏期间跳过刷新的大时钟/日期时钟，避免首帧旧秒数
+        loadClassOrNull(
+            "com.android.systemui.controlcenter.shade.NotificationHeaderExpandController\$start\$1\$1",
+            lpparam.classLoader
+        )?.let { visCls ->
+            runCatching {
+                visCls.declaredMethods.filter {
+                    it.name == "emit" && it.parameterCount == 2
+                }.createAfterHooks { param ->
+                    val vis = (param.args[0] as? Number)?.toInt() ?: return@createAfterHooks
+                    if (vis == View.VISIBLE) {
+                        StatusBarRefreshClock.setControlCenterFullyExpanded(false)
+                        secondsFrameCallback.refreshShownNow(skipCoveredStatusBar = false)
+                        StatusBarRefreshClock.notifyStatusBarVisibilityChanged()
+                    }
+                }
+            }
+        }
+
+        // 精确监听控制中心展开进度：仅在完全展开（progress >= 0.999f，顶部小时钟彻底不可见）时暂停隐藏的
+        // StatusBarWindowView 时钟刷新；下拉/上滑过渡动画第一帧即恢复实时走秒并立刻同步当前时间，
+        // 同时唤醒硬件/网速指示器刷新刚刚变为可见的宿主窗口视图。
+        loadClassOrNull(
+            "com.android.systemui.controlcenter.shade.ControlCenterHeaderExpandController\$controlCenterCallback\$1",
+            lpparam.classLoader
+        )?.let { ccCbCls ->
+            runCatching {
+                ccCbCls.declaredMethods.filter {
+                    it.name == "onExpansionChanged" && it.parameterCount == 1
+                }.createAfterHooks { param ->
+                    val progress = param.args[0] as? Float ?: return@createAfterHooks
+                    val fullyExpanded = progress >= 0.999f
+                    val ccHeaderView = if (fullyExpanded) {
+                        runCatching {
+                            val expandCtrl = param.thisObject.getObjectFieldOrNull("this\$0")
+                            val headerCtrl = expandCtrl?.getObjectFieldOrNull("headerController")?.callMethod("get")
+                            headerCtrl?.getObjectFieldOrNull("headerView") as? View
+                        }.getOrNull()
+                    } else null
+                    val changed = StatusBarRefreshClock.setControlCenterFullyExpanded(fullyExpanded, ccHeaderView)
+                    if (changed) {
+                        if (!fullyExpanded) {
+                            secondsFrameCallback.refreshShownNow(skipCoveredStatusBar = false, includeHiddenStatusBarClock = true)
+                        }
+                        StatusBarRefreshClock.notifyStatusBarVisibilityChanged()
+                    } else if (progress <= 0.001f) {
+                        StatusBarRefreshClock.notifyStatusBarVisibilityChanged()
+                    }
+                }
+                ccCbCls.declaredMethods.filter {
+                    it.name == "onVisibleChanged" && it.parameterCount == 1
+                }.createAfterHooks { param ->
+                    val visible = param.args[0] as? Boolean ?: return@createAfterHooks
+                    if (!visible && StatusBarRefreshClock.setControlCenterFullyExpanded(false)) {
+                        secondsFrameCallback.refreshShownNow(skipCoveredStatusBar = false, includeHiddenStatusBarClock = true)
+                    }
+                    StatusBarRefreshClock.notifyStatusBarVisibilityChanged()
+                }
+                ccCbCls.declaredMethods.filter {
+                    it.name == "onAppearanceChanged" && it.parameterCount == 2
+                }.createAfterHooks { param ->
+                    val expanded = param.args[0] as? Boolean ?: return@createAfterHooks
+                    if (!expanded && StatusBarRefreshClock.setControlCenterFullyExpanded(false)) {
+                        secondsFrameCallback.refreshShownNow(skipCoveredStatusBar = false, includeHiddenStatusBarClock = true)
+                    }
+                    StatusBarRefreshClock.notifyStatusBarVisibilityChanged()
+                }
+            }
+        }
+
+        // 兜底：状态栏恢复显示时也确保解除控制中心遮挡态并同步时钟与所有指示器
+        val collapsedCls = loadClassOrNull(
+            "com.android.systemui.statusbar.phone.MiuiCollapsedStatusBarFragment",
+            lpparam.classLoader
+        ) ?: loadClassOrNull(
+            "com.android.systemui.statusbar.phone.CollapsedStatusBarFragment",
+            lpparam.classLoader
+        )
+        collapsedCls?.let { cls ->
+            runCatching {
+                cls.declaredMethods.filter {
+                    it.name == "showClock" || it.name == "showSystemIconArea"
+                }.createAfterHooks {
+                    StatusBarRefreshClock.setControlCenterFullyExpanded(false)
+                    secondsFrameCallback.refreshShownNow(skipCoveredStatusBar = false, includeHiddenStatusBarClock = true)
+                    StatusBarRefreshClock.notifyStatusBarVisibilityChanged()
+                }
+            }
+        }
     }
 
     private fun applyMiuiClockStyleAndFormat(hook: HookParam) {
@@ -375,9 +505,17 @@ object StatusBarClockNew : BaseHook() {
             "pad_clock" -> if (pClockVerticalOffset != 12) dp2px((pClockVerticalOffset - 12) * 0.5f) else 0
             else -> if (nClockVerticalOffset != 12) dp2px((nClockVerticalOffset - 12) * 0.5f) else 0
         }
+        if (name == "clock" && fixedWidth <= 30) {
+            val lp = text.layoutParams
+            if (lp != null && lp.width != ViewGroup.LayoutParams.WRAP_CONTENT) {
+                lp.width = ViewGroup.LayoutParams.WRAP_CONTENT
+                text.layoutParams = lp
+            }
+        }
+
         val expectedWidth = if (name == "clock" && fixedWidth > 30) {
             (text.resources.displayMetrics.density * fixedWidth).toInt()
-        } else text.width
+        } else ViewGroup.LayoutParams.WRAP_CONTENT
 
         val old = styleSnapshotMap[text]
         val newSnapshot = StyleSnapshot(
@@ -398,7 +536,9 @@ object StatusBarClockNew : BaseHook() {
         if (expectedAlign != null) text.textAlignment = expectedAlign
         if (expectedLineSpacingMult != null) text.setLineSpacing(0f, expectedLineSpacingMult)
         text.setPaddingRelative(left, top, right, 0)
-        if (expectedWidth != text.width && expectedWidth > 0) text.width = expectedWidth
+        if (name == "clock" && fixedWidth > 30 && expectedWidth != text.width && expectedWidth > 0) {
+            text.width = expectedWidth
+        }
 
         styleSnapshotMap[text] = newSnapshot
     }
@@ -434,12 +574,11 @@ object StatusBarClockNew : BaseHook() {
             cd
         }.getOrNull() ?: return
 
-        val localFormatSb = StringBuilder(64)
-        when (name) {
-            "clock" -> localFormatSb.append(sClockName)
-            "big_time" -> if (isSync) localFormatSb.append(safeFormatB) else localFormatSb.append(safeFormatS)
-            "pad_clock" -> localFormatSb.append(safeFormatP)
-            else -> localFormatSb.append(safeFormatN)
+        val pattern = when (name) {
+            "clock" -> sClockName
+            "big_time" -> if (isSync) safeFormatB else safeFormatS
+            "pad_clock" -> safeFormatP
+            else -> safeFormatN
         }
 
         val calendarObj = cachedData.calendarRef.get() ?: run {
@@ -449,34 +588,155 @@ object StatusBarClockNew : BaseHook() {
         val setTimeMethod = cachedData.setTimeMethod
         val formatMethod = cachedData.formatMethod
 
-        formatExecutor.submit {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
             try {
-                if (setTimeMethod != null) {
-                    setTimeMethod.isAccessible = true
-                    setTimeMethod.invoke(calendarObj, System.currentTimeMillis())
-                } else {
-                    calendarObj.callMethod("setTimeInMillis", System.currentTimeMillis())
+                val now = System.currentTimeMillis()
+                val nowSec = now / 1000L
+                if (nowSec != lastMainFormatSec) {
+                    lastMainFormatSec = nowSec
+                    mainFormatCache.clear()
                 }
-
-                if (formatMethod != null) {
-                    val tb = StringBuilder(128)
-                    formatMethod.isAccessible = true
-                    formatMethod.invoke(calendarObj, context, tb, localFormatSb)
-                    val final = tb.toString()
-                    textV.post { textV.text = final }
+                val cachedText = mainFormatCache[pattern]
+                val finalText = if (cachedText != null) {
+                    cachedText
                 } else {
-                    val tb = StringBuilder(128)
-                    calendarObj.callMethod("format", context, tb, localFormatSb)
-                    val final = tb.toString()
-                    textV.post { textV.text = final }
+                    formatMainThreadWithMinuteCache(
+                        context = context,
+                        calendarObj = calendarObj,
+                        setTimeMethod = setTimeMethod,
+                        formatMethod = formatMethod,
+                        pattern = pattern,
+                        now = now
+                    ).also { mainFormatCache[pattern] = it }
+                }
+                if (!TextUtils.equals(textV.text, finalText)) {
+                    StatusBarRefreshClock.setTextPreservingLayout(textV, finalText)
                 }
             } catch (_: Throwable) {
-                // 若失败，移除缓存以后续重试
+                clockDataCache.remove(textV)
+            }
+            return
+        }
+
+        val localFormatSb = StringBuilder(pattern)
+        formatExecutor.submit {
+            try {
+                val now = System.currentTimeMillis()
+                if (setTimeMethod != null) {
+                    setTimeMethod.isAccessible = true
+                    setTimeMethod.invoke(calendarObj, now)
+                } else {
+                    calendarObj.callMethod("setTimeInMillis", now)
+                }
+
+                val tb = StringBuilder(128)
+                if (formatMethod != null) {
+                    formatMethod.isAccessible = true
+                    formatMethod.invoke(calendarObj, context, tb, localFormatSb)
+                } else {
+                    calendarObj.callMethod("format", context, tb, localFormatSb)
+                }
+                val finalText = tb.toString()
+                textV.post {
+                    if (!TextUtils.equals(textV.text, finalText)) {
+                        StatusBarRefreshClock.setTextPreservingLayout(textV, finalText)
+                    }
+                }
+            } catch (_: Throwable) {
                 clockDataCache.remove(textV)
             }
         }
     }
 
+
+    private fun findSimpleSecondTokenIndex(pattern: String): Int {
+        val idx = pattern.indexOf("ss")
+        if (idx < 0) return -1
+        if (pattern.indexOf("ss", idx + 2) >= 0) return -1
+        if (pattern.indexOf('S') >= 0) return -1
+        var quotesBefore = 0
+        for (i in 0 until pattern.length) {
+            val c = pattern[i]
+            if (i < idx && c == '\'') quotesBefore++
+            if (c == 's' && i != idx && i != idx + 1) return -1
+        }
+        return if ((quotesBefore and 1) == 0) idx else -1
+    }
+
+    private fun formatMainThreadWithMinuteCache(
+        context: Context,
+        calendarObj: Any,
+        setTimeMethod: Method?,
+        formatMethod: Method?,
+        pattern: String,
+        now: Long
+    ): String {
+        val ssIdx = findSimpleSecondTokenIndex(pattern)
+        if (ssIdx >= 0) {
+            val offsetMs = TimeZone.getDefault().getOffset(now)
+            val minuteKey = (now + offsetMs) / 60_000L
+            val localeHash = Locale.getDefault().hashCode()
+            val is24Hour = DateFormat.is24HourFormat(context)
+            var tmpl = minuteTemplateCache[pattern]
+            if (tmpl == null || tmpl.minuteKey != minuteKey || tmpl.localeHash != localeHash || tmpl.is24Hour != is24Hour) {
+                if (setTimeMethod != null) {
+                    setTimeMethod.isAccessible = true
+                    setTimeMethod.invoke(calendarObj, now)
+                } else {
+                    calendarObj.callMethod("setTimeInMillis", now)
+                }
+                mainFormatPatternSb.setLength(0)
+                mainFormatPatternSb.append(pattern, 0, ssIdx)
+                mainFormatPatternSb.append(SEC_SENTINEL)
+                mainFormatPatternSb.append(pattern, ssIdx + 2, pattern.length)
+                mainFormatOutSb.setLength(0)
+                if (formatMethod != null) {
+                    formatMethod.isAccessible = true
+                    formatMethod.invoke(calendarObj, context, mainFormatOutSb, mainFormatPatternSb)
+                } else {
+                    calendarObj.callMethod("format", context, mainFormatOutSb, mainFormatPatternSb)
+                }
+                val formatted = mainFormatOutSb.toString()
+                val pos = formatted.indexOf(SEC_SENTINEL)
+                if (pos >= 0 && formatted.indexOf(SEC_SENTINEL, pos + 1) < 0) {
+                    tmpl = MinuteSecondTemplate(minuteKey, localeHash, is24Hour, formatted, pos)
+                    minuteTemplateCache[pattern] = tmpl
+                } else {
+                    tmpl = null
+                }
+            }
+            if (tmpl != null) {
+                val sec = Math.floorMod(now / 1000L, 60L).toInt()
+                mainFormatOutSb.setLength(0)
+                mainFormatOutSb.append(tmpl.template, 0, tmpl.secPos)
+                mainFormatOutSb.append(('0'.code + sec / 10).toChar())
+                mainFormatOutSb.append(('0'.code + sec % 10).toChar())
+                mainFormatOutSb.append(tmpl.template, tmpl.secPos + 1, tmpl.template.length)
+                return mainFormatOutSb.toString()
+            }
+        }
+
+        if (setTimeMethod != null) {
+            setTimeMethod.isAccessible = true
+            setTimeMethod.invoke(calendarObj, now)
+        } else {
+            calendarObj.callMethod("setTimeInMillis", now)
+        }
+        mainFormatPatternSb.setLength(0)
+        mainFormatPatternSb.append(pattern)
+        mainFormatOutSb.setLength(0)
+        if (formatMethod != null) {
+            formatMethod.isAccessible = true
+            formatMethod.invoke(calendarObj, context, mainFormatOutSb, mainFormatPatternSb)
+        } else {
+            calendarObj.callMethod("format", context, mainFormatOutSb, mainFormatPatternSb)
+        }
+        return mainFormatOutSb.toString()
+    }
+
+    internal fun syncClockNow(clock: TextView) {
+        secondsFrameCallback.syncClockNow(clock)
+    }
 
     private fun safeSplitFirst(str: String?): String {
         return str?.split("\n")?.firstOrNull() ?: ""
@@ -519,16 +779,47 @@ object StatusBarClockNew : BaseHook() {
 
             override fun onFrameTick(nowMs: Long, alignedBoundaryMs: Long) {
                 if (!active || clockMap.isEmpty()) return
-                for (entry in clockMap) {
-                    val view = entry.key
-                    val method = entry.value
-                    if (!view.isAttachedToWindow) continue
-                    runCatching {
-                        method.invoke(view)
+                refreshShownNow(skipCoveredStatusBar = true)
+            }
+        }
+
+        fun syncClockNow(clock: TextView) {
+            val method = clockMap[clock]
+                ?: updateTimeMethodCache[clock.javaClass]
+                ?: runCatching { findMethodInHierarchy(clock.javaClass, "updateTime") }.getOrNull()?.also {
+                    updateTimeMethodCache[clock.javaClass] = it
+                }
+                ?: return
+            runCatching {
+                method.isAccessible = true
+                method.invoke(clock)
+            }
+        }
+
+        fun refreshShownNow(
+            skipCoveredStatusBar: Boolean = false,
+            includeHiddenStatusBarClock: Boolean = false
+        ) {
+            if (clockMap.isEmpty()) return
+            val ghostSourceClock = StatusBarClockTransition.getGhostSourceClock()
+            val ccCovering = skipCoveredStatusBar && ghostSourceClock == null &&
+                StatusBarRefreshClock.isControlCenterCoveringStatusBar()
+            for (entry in clockMap) {
+                val view = entry.key
+                val method = entry.value
+                val isGhostSource = view === ghostSourceClock
+                val isStatusBarClock = view.rootView?.javaClass?.simpleName == "StatusBarWindowView"
+                if (!isGhostSource && !(includeHiddenStatusBarClock && isStatusBarClock)) {
+                    if (!view.isAttachedToWindow || !view.isShown) continue
+                    if (ccCovering && isStatusBarClock) {
+                        continue
                     }
                 }
-                StatusBarClockTransition.syncGhostTextIfVisible()
+                runCatching {
+                    method.invoke(view)
+                }
             }
+            StatusBarClockTransition.syncGhostTextIfVisible()
         }
 
         /**
