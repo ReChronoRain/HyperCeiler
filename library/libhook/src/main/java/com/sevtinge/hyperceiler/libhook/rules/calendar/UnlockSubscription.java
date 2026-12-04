@@ -32,12 +32,14 @@ import org.luckypray.dexkit.result.base.BaseData;
 
 import java.lang.reflect.Method;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam;
 
 public class UnlockSubscription extends BaseHook {
 
     Method targetMethod;
+    private final AtomicBoolean mEditorHooked = new AtomicBoolean(false);
 
     @Override
     protected boolean useDexKit() {
@@ -67,6 +69,9 @@ public class UnlockSubscription extends BaseHook {
         hookMethod(targetMethod, new IMethodHook() {
             @Override
             public void before(HookParam param) {
+                if (!mEditorHooked.compareAndSet(false, true)) {
+                    return;
+                }
                 XposedLog.d(TAG, getPackageName(), "1");
                 try {
                     findAndHookMethod(findClass("android.app.SharedPreferencesImpl$EditorImpl"), "putBoolean", String.class, boolean.class, new IMethodHook() {

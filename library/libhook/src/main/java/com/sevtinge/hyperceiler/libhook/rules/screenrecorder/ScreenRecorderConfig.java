@@ -32,12 +32,15 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.Arrays;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam;
 
 public class ScreenRecorderConfig extends BaseHook {
     private Method mFrameMethod;
     private Method mBitRateMethod;
+    private final AtomicBoolean mFrameArrayPatched = new AtomicBoolean(false);
+    private final AtomicBoolean mBitRateArrayPatched = new AtomicBoolean(false);
 
     @Override
     protected boolean useDexKit() {
@@ -78,6 +81,9 @@ public class ScreenRecorderConfig extends BaseHook {
                     param.getArgs()[0] = 1200;
                     param.getArgs()[1] = 1;
 
+                    if (!mFrameArrayPatched.compareAndSet(false, true)) {
+                        return;
+                    }
                     Field[] fields = param.getExecutable().getDeclaringClass().getDeclaredFields();
                     for (Field field : fields) {
                         field.setAccessible(true);
@@ -104,6 +110,9 @@ public class ScreenRecorderConfig extends BaseHook {
                     param.getArgs()[0] = 1200;
                     param.getArgs()[1] = 1;
 
+                    if (!mBitRateArrayPatched.compareAndSet(false, true)) {
+                        return;
+                    }
                     Field[] fields = param.getExecutable().getDeclaringClass().getDeclaredFields();
                     for (Field field : fields) {
                         field.setAccessible(true);

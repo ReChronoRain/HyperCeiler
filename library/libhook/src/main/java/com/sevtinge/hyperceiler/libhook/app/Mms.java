@@ -32,9 +32,12 @@ public class Mms extends BaseLoad {
 
     @Override
     public void onPackageLoaded() {
+        // 非 DexKit 规则
+        initHook(AutoCopyVerificationCode.INSTANCE, PrefsBridge.getBoolean("mms_verification_code_auto_copy"));
+
+        // DexKit 规则（集中入队，统一并行解析）
         initHook(new DisableRiskTip(), PrefsBridge.getBoolean("mms_disable_fraud_risk_tip") || PrefsBridge.getBoolean("mms_disable_overseas_risk_tip"));
         initHook(new DisableAd(), PrefsBridge.getBoolean("mms_disable_ad"));
         initHook(new ImOldDevice(), PrefsBridge.getBoolean("mms_im_old_device"));
-        initHook(AutoCopyVerificationCode.INSTANCE, PrefsBridge.getBoolean("mms_verification_code_auto_copy"));
     }
 }

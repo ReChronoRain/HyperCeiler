@@ -48,6 +48,12 @@ public class HyperCeilerSettings extends BaseHook {
     private Class<?> mPreferenceHeader;
     private final int opt = PrefsBridge.getStringAsInt("prefs_key_settings_icon", 0);
     private final int mIconModeInt = PrefsBridge.getStringAsInt("prefs_key_settings_icon_mode", 0);
+    private volatile boolean mTargetIdsResolved = false;
+    private volatile int mDeviceId;
+    private volatile int mThemesId;
+    private volatile int mSpecialId;
+    private volatile int mTimerId;
+    private volatile boolean mIsLegacyMiui;
 
     @Override
     public void init() {
@@ -85,7 +91,9 @@ public class HyperCeilerSettings extends BaseHook {
     }
 
     private Object createHyperCeilerHeader(Context context) {
-        mPreferenceHeader = findClassIfExists("com.android.settingslib.miuisettings.preference.PreferenceActivity$Header");
+        if (mPreferenceHeader == null) {
+            mPreferenceHeader = findClassIfExists("com.android.settingslib.miuisettings.preference.PreferenceActivity$Header");
+        }
         if (mPreferenceHeader == null) return null;
 
         Resources modRes = getModuleRes(context);
@@ -139,16 +147,32 @@ public class HyperCeilerSettings extends BaseHook {
     }
 
     private int findInsertPosition(List<Object> headers, Context context, Object header) {
-        int device = context.getResources().getIdentifier("my_device", "id", context.getPackageName());
-        int themes = context.getResources().getIdentifier("launcher_settings", "id", context.getPackageName());
-        int special = context.getResources().getIdentifier("other_special_feature_settings", "id", context.getPackageName());
-        int timer = context.getResources().getIdentifier("app_timer", "id", context.getPackageName());
+        if (!mTargetIdsResolved) {
+            Resources res = context.getResources();
+            String pkg = context.getPackageName();
+            mDeviceId = res.getIdentifier("my_device", "id", pkg);
+            mThemesId = res.getIdentifier("launcher_settings", "id", pkg);
+            mSpecialId = res.getIdentifier("other_special_feature_settings", "id", pkg);
+            mTimerId = res.getIdentifier("app_timer", "id", pkg);
+            mIsLegacyMiui = PropUtils.getProp("ro.miui.ui.version.code", 0) < 14;
+            mTargetIdsResolved = true;
+        }
+
+        int targetId = switch (opt) {
+            case 1 -> mDeviceId;
+            case 2 -> mThemesId;
+            case 3 -> mIsLegacyMiui ? mSpecialId : mTimerId;
+            default -> 0;
+        };
+        if (targetId == 0) {
+            return -1;
+        }
 
         for (int position = 0; position < headers.size(); position++) {
             Object head = headers.get(position);
             long id = getLongField(head, "id");
 
-            if (shouldInsertAfter(id, device, themes, special, timer)) {
+            if (id == targetId) {
                 int groupId = getIntField(head, "groupId");
                 setIntField(header, "groupId", groupId);
                 return position + 1;
@@ -156,11 +180,5 @@ public class HyperCeilerSettings extends BaseHook {
         }
 
         return -1;
-    }
-
-    private boolean shouldInsertAfter(long id, int device, int themes, int special, int timer) {
-        return (opt == 1 && id == device)
-            || (opt == 2 && id == themes)
-            || (opt == 3 && id == (PropUtils.getProp("ro.miui.ui.version.code", 0) < 14 ? special : timer));
     }
 }

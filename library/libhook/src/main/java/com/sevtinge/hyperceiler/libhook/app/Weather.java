@@ -29,8 +29,11 @@ import com.sevtinge.hyperceiler.libhook.rules.weather.UnlockSuperBlur;
 public class Weather extends BaseLoad {
     @Override
     public void onPackageLoaded() {
-        initHook(new SetCardLightDarkMode(), PrefsBridge.getStringAsInt("weather_card_display_type", 0) != 0);
+        // 非 DexKit 规则
         initHook(new SetDeviceLevel(), PrefsBridge.getStringAsInt("weather_device_level", 3) != 3);
+
+        // DexKit 规则（集中入队，统一并行解析）
+        initHook(new SetCardLightDarkMode(), PrefsBridge.getStringAsInt("weather_card_display_type", 0) != 0);
         initHook(UnlockSuperBlur.INSTANCE, PrefsBridge.getBoolean("weather_unlock_blur"));
     }
 }

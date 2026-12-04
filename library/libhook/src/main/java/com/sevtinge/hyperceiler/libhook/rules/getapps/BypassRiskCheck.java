@@ -30,6 +30,17 @@ import io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam;
 import io.github.lingqiqi5211.ezhooktool.xposed.java.IMethodHook;
 
 public class BypassRiskCheck extends BaseHook {
+    private volatile Object mTotalExcellent;
+
+    private Object getTotalExcellent() {
+        Object cached = mTotalExcellent;
+        if (cached != null) return cached;
+        Class<?> totalResultCls = findClassIfExists("com.xiaomi.market.common.component.componentbeans.TotalResult");
+        if (totalResultCls == null) return null;
+        Object val = getStaticObjectField(totalResultCls, "TOTAL_EXCELLENT");
+        mTotalExcellent = val;
+        return val;
+    }
     @Override
     public void init() {
         boolean isNew = getPackageVersionCode(getLpparam()) >= 40005740;
@@ -47,7 +58,7 @@ public class BypassRiskCheck extends BaseHook {
             findAndHookMethod(result, "getTotalResult", new IMethodHook() {
                 @Override
                 public void before(HookParam param) {
-                    param.setResult(getStaticObjectField(findClassIfExists("com.xiaomi.market.common.component.componentbeans.TotalResult"), "TOTAL_EXCELLENT"));
+                    param.setResult(getTotalExcellent());
                 }
             });
             findAndHookMethod("com.xiaomi.market.business_ui.main.mine.app_security.AppSecurityCheckManager", "getRiskResultTxtByMine", int.class, int.class, new IMethodHook() {
@@ -78,7 +89,7 @@ public class BypassRiskCheck extends BaseHook {
             findAndHookMethod("com.xiaomi.market.common.component.componentbeans.AppSecurityCheckRules$Companion", "getTotalResult", "com.xiaomi.market.common.component.componentbeans.AppSecurityCheckRules", "com.xiaomi.market.common.component.componentbeans.GuardResult", "com.xiaomi.market.common.component.componentbeans.RiskAppResult", "com.xiaomi.market.common.component.componentbeans.UnknownAppResult", new IMethodHook() {
                 @Override
                 public void before(HookParam param) {
-                    param.setResult(getStaticObjectField(findClassIfExists("com.xiaomi.market.common.component.componentbeans.TotalResult"), "TOTAL_EXCELLENT"));
+                    param.setResult(getTotalExcellent());
                 }
             });
         }
@@ -97,7 +108,7 @@ public class BypassRiskCheck extends BaseHook {
         findAndHookMethod("com.xiaomi.market.business_ui.main.mine.app_security.AppSecurityCheckManager", "getSecurityResultTxtByPage", "com.xiaomi.market.common.component.componentbeans.TotalResult", int.class, int.class, new IMethodHook() {
             @Override
             public void before(HookParam param) {
-                param.getArgs()[0] = getStaticObjectField(findClassIfExists("com.xiaomi.market.common.component.componentbeans.TotalResult"), "TOTAL_EXCELLENT");
+                param.getArgs()[0] = getTotalExcellent();
                 param.getArgs()[2] = 0;
             }
         });

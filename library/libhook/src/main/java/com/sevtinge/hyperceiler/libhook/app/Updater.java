@@ -36,16 +36,25 @@ public class Updater extends BaseLoad {
 
     @Override
     public void onPackageLoaded() {
-        if (PrefsBridge.getBoolean("updater_enable_miui_version")) {
-            if (PrefsBridge.getStringAsInt("updater_version_mode", 1) != 1) {
-                initHook(VersionCodeNew.INSTANCE, true);
-            } else {
+        boolean enableMiuiVersion = PrefsBridge.getBoolean("updater_enable_miui_version");
+        boolean useNewVersionMode = PrefsBridge.getStringAsInt("updater_version_mode", 1) != 1;
+
+        // 非 DexKit 规则
+        if (enableMiuiVersion) {
+            if (!useNewVersionMode) {
                 initHook(new VersionCodeModify(), !TextUtils.isEmpty(PrefsBridge.getString("various_updater_miui_version", "")));
             }
             initHook(AndroidVersionCode.INSTANCE, !TextUtils.isEmpty(PrefsBridge.getString("various_updater_android_version", "")));
-            initHook(DeviceModify.INSTANCE, !TextUtils.isEmpty(PrefsBridge.getString("updater_device", "")));
         }
         initHook(new VabUpdate(), PrefsBridge.getBoolean("updater_fuck_vab"));
+
+        // DexKit 规则（集中入队，统一并行解析）
+        if (enableMiuiVersion) {
+            if (useNewVersionMode) {
+                initHook(VersionCodeNew.INSTANCE, true);
+            }
+            initHook(DeviceModify.INSTANCE, !TextUtils.isEmpty(PrefsBridge.getString("updater_device", "")));
+        }
         initHook(AutoUpdateDialog.INSTANCE, PrefsBridge.getBoolean("updater_diable_dialog"));
     }
 }

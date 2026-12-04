@@ -26,58 +26,57 @@ import io.github.lingqiqi5211.ezhooktool.xposed.java.IMethodHook;
 
 public class CollapseMiuiTitle extends BaseHook {
 
+    private Class<?> mActionBarCls;
+
     @Override
     public void init() {
         Class<?> abvCls = findClassIfExists("com.miui.internal.widget.AbsActionBarView");
+        mActionBarCls = findClassIfExists("miui.app.ActionBar");
 
         int opt = PrefsBridge.getStringAsInt("various_collapse_miui_title", 0);
 
-        if (abvCls != null)
+        if (abvCls != null) {
+            final Object expandObj = resolveActionBarState(false);
+            final Object collapseObj = resolveActionBarState(true);
+            final int stateExpand = expandObj instanceof Integer i ? i : 1;
+            final int stateCollapse = collapseObj instanceof Integer i ? i : 0;
             hookAllConstructors(abvCls, new IMethodHook() {
                 @Override
                 public void after(HookParam param) {
-                    com.sevtinge.hyperceiler.libhook.base.BaseHook.setIntField(param.getThisObject(), "mExpandState", (int) com.sevtinge.hyperceiler.libhook.base.BaseHook.getStaticObjectField(
-                            findClassIfExists("miui.app.ActionBar"),
-                            "STATE_EXPAND"));
-                    com.sevtinge.hyperceiler.libhook.base.BaseHook.setIntField(param.getThisObject(), "mInnerExpandState", (int) com.sevtinge.hyperceiler.libhook.base.BaseHook.getStaticObjectField(
-                            findClassIfExists("miui.app.ActionBar"),
-                            "STATE_COLLAPSE"));
+                    com.sevtinge.hyperceiler.libhook.base.BaseHook.setIntField(param.getThisObject(), "mExpandState", stateExpand);
+                    com.sevtinge.hyperceiler.libhook.base.BaseHook.setIntField(param.getThisObject(), "mInnerExpandState", stateCollapse);
                     if (opt == 2)
                         com.sevtinge.hyperceiler.libhook.base.BaseHook.setBooleanField(param.getThisObject(), "mResizable", false);
                 }
             });
+        }
 
         abvCls = findClassIfExists("miuix.appcompat.internal.app.widget.ActionBarView");
-        if (abvCls != null)
+        if (abvCls != null) {
+            final Object targetExpandState = resolveActionBarState(opt == 1 || opt == 3);
+            final boolean resizable = !(opt == 3 || opt == 4);
             hookAllConstructors(abvCls, new IMethodHook() {
                 @Override
                 public void after(HookParam param) {
                     try {
-                        setExpandState(param.getThisObject(), opt == 1 || opt == 3);
-                        setResizable(param.getThisObject(), opt == 3 || opt == 4);
+                        if (targetExpandState != null) {
+                            com.sevtinge.hyperceiler.libhook.base.BaseHook.callMethod(param.getThisObject(), "setExpandState", targetExpandState);
+                        }
+                        com.sevtinge.hyperceiler.libhook.base.BaseHook.callMethod(param.getThisObject(), "setResizable", resizable);
                     } catch (Throwable ignore) {
                     }
                 }
             });
-    }
-
-    private void setExpandState(Object obj, boolean state) {
-        if (state) {
-            com.sevtinge.hyperceiler.libhook.base.BaseHook.callMethod(obj, "setExpandState", com.sevtinge.hyperceiler.libhook.base.BaseHook.getObjectField(
-                    findClassIfExists("miui.app.ActionBar"),
-                    "STATE_COLLAPSE"));
-        } else {
-            com.sevtinge.hyperceiler.libhook.base.BaseHook.callMethod(obj, "setExpandState", com.sevtinge.hyperceiler.libhook.base.BaseHook.getObjectField(
-                    findClassIfExists("miui.app.ActionBar"),
-                    "STATE_EXPAND"));
         }
     }
 
-    private void setResizable(Object obj, boolean state) {
-        if (state) {
-            com.sevtinge.hyperceiler.libhook.base.BaseHook.callMethod(obj, "setResizable", false);
-        } else {
-            com.sevtinge.hyperceiler.libhook.base.BaseHook.callMethod(obj, "setResizable", true);
+    private Object resolveActionBarState(boolean collapse) {
+        if (mActionBarCls == null) return null;
+        try {
+            return com.sevtinge.hyperceiler.libhook.base.BaseHook.getStaticObjectField(
+                mActionBarCls, collapse ? "STATE_COLLAPSE" : "STATE_EXPAND");
+        } catch (Throwable ignore) {
+            return null;
         }
     }
 }

@@ -104,7 +104,6 @@ public class SystemSettingsB extends BaseLoad {
         // initHook(new BluetoothRestrict(), PrefsBridge.getBoolean("various_disable_bluetooth_restrict"));
         initHook(new ControlCenterStyle(), PrefsBridge.getBoolean("system_control_center_unlock_old"));
         initHook(NoveltyHaptic.INSTANCE, PrefsBridge.getBoolean("system_settings_novelty_haptic"));
-        initHook(UnlockTaplusForSettings.INSTANCE, PrefsBridge.getBoolean("content_extension_unlock_taplus"));
 
         if (isPad()) {
             initHook(new ShowAutoUIMode(), PrefsBridge.getBoolean("system_settings_unlock_ui_mode"));

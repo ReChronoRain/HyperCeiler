@@ -38,17 +38,15 @@ public class Camera extends BaseLoad {
 
     @Override
     public void onPackageLoaded() {
-        // 拍照
-        initHook(new CustomWatermark(), PrefsBridge.getBoolean("camera_custom_watermark"));
-        initHook(new BlackLeica(), PrefsBridge.getBoolean("camera_black_leica"));
-
-        // 设置
-        initHook(new EnableLabOptions(), PrefsBridge.getBoolean("camera_settings_lab_options"));
+        // 非 DexKit 规则
         initHook(new UnlockTrackEyes(), PrefsBridge.getBoolean("camera_settings_track_eyes"));
 
+        // DexKit 规则（集中入队，统一并行解析）
+        initHook(new CustomWatermark(), PrefsBridge.getBoolean("camera_custom_watermark"));
+        initHook(new BlackLeica(), PrefsBridge.getBoolean("camera_black_leica"));
+        initHook(new EnableLabOptions(), PrefsBridge.getBoolean("camera_settings_lab_options"));
         initHook(new MaxScreenBrightness(), PrefsBridge.getBoolean("camera_max_brightness"));
         initHook(new CustomCameraColor(), PrefsBridge.getBoolean("camera_custom_theme_color"));
-
         initHook(UnlockSuperHighQuality.INSTANCE, PrefsBridge.getBoolean("camera_super_high_quality"));
         initHook(Unlock4k60.INSTANCE, PrefsBridge.getBoolean("camera_unlock_4k60"));
         initHook(UnlockLeica.INSTANCE, PrefsBridge.getBoolean("camera_unlock_leica"));

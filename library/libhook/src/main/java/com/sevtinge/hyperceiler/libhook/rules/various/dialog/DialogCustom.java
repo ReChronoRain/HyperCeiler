@@ -31,6 +31,7 @@ import com.sevtinge.hyperceiler.libhook.base.BaseHook;
 import com.sevtinge.hyperceiler.libhook.utils.api.DisplayUtils;
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.blur.BlurUtils;
 
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 
 import io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam;
@@ -41,6 +42,8 @@ public class DialogCustom extends BaseHook {
     private int mDialogGravity;
     private int mDialogHorizontalMargin;
     private int mDialogBottomMargin;
+    private Field mWindowField;
+    private Field mParentPanelField;
 
     @Override
     public void init() {
@@ -57,12 +60,17 @@ public class DialogCustom extends BaseHook {
             return;
         }
 
+        mWindowField = findFieldIfExists(alertControllerCls, "mWindow");
+        if (mWindowField != null) mWindowField.setAccessible(true);
+        mParentPanelField = findFieldIfExists(alertControllerCls, "mParentPanel");
+        if (mParentPanelField != null) mParentPanelField.setAccessible(true);
+
         if (PrefsBridge.getBoolean("various_dialog_window_blur")) {
             final int blurRadius = PrefsBridge.getInt("various_dialog_window_blur_radius", 60);
             hookAllConstructors(alertControllerCls, new IMethodHook() {
                 @Override
                 public void after(HookParam param) {
-                    Window window = (Window) getObjectField(param.getThisObject(), "mWindow");
+                    Window window = getWindow(param.getThisObject());
                     if (window != null) {
                         window.getAttributes().setBlurBehindRadius(blurRadius);
                         window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
@@ -87,7 +95,7 @@ public class DialogCustom extends BaseHook {
         IMethodHook panelHook = new IMethodHook() {
             @Override
             public void after(HookParam param) {
-                View parentPanel = (View) getObjectField(param.getThisObject(), "mParentPanel");
+                View parentPanel = getParentPanel(param.getThisObject());
                 if (parentPanel == null) return;
                 applyPanelLayout(parentPanel);
                 new BlurUtils(parentPanel, "various_dialog_bg_blur");
@@ -106,7 +114,7 @@ public class DialogCustom extends BaseHook {
             hookAllMethods(alertControllerCls, "updateParentPanelMarginByWindowInsets", new IMethodHook() {
                 @Override
                 public void after(HookParam param) {
-                    View parentPanel = (View) getObjectField(param.getThisObject(), "mParentPanel");
+                    View parentPanel = getParentPanel(param.getThisObject());
                     if (parentPanel == null) return;
                     applyPanelLayout(parentPanel);
                 }
@@ -114,6 +122,26 @@ public class DialogCustom extends BaseHook {
         } catch (Exception e) {
             XposedLog.e(TAG, getPackageName(), e);
         }
+    }
+
+    private Window getWindow(Object controller) {
+        if (mWindowField != null) {
+            try {
+                return (Window) mWindowField.get(controller);
+            } catch (IllegalAccessException ignored) {
+            }
+        }
+        return (Window) getObjectField(controller, "mWindow");
+    }
+
+    private View getParentPanel(Object controller) {
+        if (mParentPanelField != null) {
+            try {
+                return (View) mParentPanelField.get(controller);
+            } catch (IllegalAccessException ignored) {
+            }
+        }
+        return (View) getObjectField(controller, "mParentPanel");
     }
 
     private void applyPanelLayout(View parentPanel) {

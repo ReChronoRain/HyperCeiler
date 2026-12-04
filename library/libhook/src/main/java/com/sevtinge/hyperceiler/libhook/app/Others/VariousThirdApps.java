@@ -63,7 +63,18 @@ public class VariousThirdApps extends BaseLoad {
         // cold start: the context/service may not be ready, or the list filtered.
         boolean selectedInputMethod = InputMethodConfig.shouldHookMiuiIme(mPackageName)
             || InputMethodConfig.shouldHookAospIme(mPackageName);
-        boolean isInputMethod = selectedInputMethod || isEnabledInputMethodPackage(mPackageName);
+        boolean needSharedImeHooks = PrefsBridge.getBoolean("various_phrase_clipboardlist")
+            || PrefsBridge.getBoolean("add_clipboard_clear");
+        boolean needClipboardHook = PrefsBridge.getBoolean("sogou_xiaomi_clipboard")
+            && (isSogouPackage(mPackageName) || isBaiduPackage(mPackageName));
+        boolean needMusicHook = PrefsBridge.getBoolean("system_ui_statusbar_music_switch")
+            && PrefsBridge.getBoolean("system_ui_statusbar_music_show_app");
+
+        // 仅在需要判断输入法身份以挂载剪贴板/输入法规则或排除音乐通知规则时才查询系统输入法列表，
+        // 避免无相关开关时对每个第三方应用冷启动都执行一次 Binder IPC。
+        boolean isInputMethod = selectedInputMethod
+            || ((needSharedImeHooks || needClipboardHook || needMusicHook)
+                && isEnabledInputMethodPackage(mPackageName));
 
         if (isInputMethod) {
             if (selectedInputMethod) {
@@ -90,7 +101,7 @@ public class VariousThirdApps extends BaseLoad {
             return;
         }
 
-        initMusicHooks();
+        initHook(MusicHooks.INSTANCE, needMusicHook);
     }
 
     private void initInputMethodHooks() {

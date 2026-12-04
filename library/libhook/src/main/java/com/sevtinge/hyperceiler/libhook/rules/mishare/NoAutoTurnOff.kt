@@ -28,6 +28,15 @@ import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 
 object NoAutoTurnOff : BaseHook() {
+    @Volatile
+    private var toastIdsResolved = false
+
+    @Volatile
+    private var autoCloseToastResId = 0
+
+    @Volatile
+    private var advertAllOpenToastResId = 0
+
     override fun useDexKit() = true
 
     override fun initDexKit(): Boolean {
@@ -83,17 +92,30 @@ object NoAutoTurnOff : BaseHook() {
         }
 
 
-        // 干掉小米互传十分钟倒计时 Toast
+        // 干掉小米互传十分钟倒计时 Toast（缓存目标资源 ID，避免每次 Context.getString 都做 JNI getResourceName）
         Context::class.java.findMethod {
             name("getString")
             parameterTypes(Int::class.javaPrimitiveType!!)
         }.createBeforeHook {
-            val resName = runCatching {
-                (it.thisObject as Context).resources.getResourceName(it.args[0] as Int)
-            }.getOrNull()
-            if (
-                resName == "com.miui.mishare.connectivity:string/toast_auto_close_in_minutes" ||
-                resName == "com.miui.mishare.connectivity:string/toast_or_desc_advert_all_open"
+            val resId = it.args[0] as Int
+            if (resId == 0) return@createBeforeHook
+            if (!toastIdsResolved) {
+                val ctx = it.thisObject as? Context ?: return@createBeforeHook
+                if (ctx.packageName == "com.miui.mishare.connectivity") {
+                    runCatching {
+                        val res = ctx.resources
+                        autoCloseToastResId = res.getIdentifier(
+                            "toast_auto_close_in_minutes", "string", "com.miui.mishare.connectivity"
+                        )
+                        advertAllOpenToastResId = res.getIdentifier(
+                            "toast_or_desc_advert_all_open", "string", "com.miui.mishare.connectivity"
+                        )
+                        toastIdsResolved = true
+                    }
+                }
+            }
+            if ((autoCloseToastResId != 0 && resId == autoCloseToastResId) ||
+                (advertAllOpenToastResId != 0 && resId == advertAllOpenToastResId)
             ) {
                 it.result = ""
             }

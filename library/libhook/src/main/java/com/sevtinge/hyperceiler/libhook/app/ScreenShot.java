@@ -37,12 +37,15 @@ public class ScreenShot extends BaseLoad {
 
     @Override
     public void onPackageLoaded() {
-        initHook(UnlockMinimumCropLimit2.INSTANCE, PrefsBridge.getBoolean("screenshot_unlock_minimum_crop_limit"));
+        // 非 DexKit 规则
         initHook(SaveToPictures.INSTANCE, PrefsBridge.getBoolean("screenshot_save_to_pictures"));
         initHook(DeviceShellCustomize.INSTANCE, !TextUtils.isEmpty(PrefsBridge.getString("screenshot_device_customize", "")));
         initHook(UnlockPrivacyMarking.INSTANCE, PrefsBridge.getBoolean("screenshot_unlock_privacy_marking"));
-        initHook(UnlockCopyPicture.INSTANCE, PrefsBridge.getBoolean("screenshot_unlock_copy_to_clipboard"));
         initHook(ScreenshotSaveMode.INSTANCE, PrefsBridge.getBoolean("screenshot_save_mode_keep_both"));
         initHook(HideStatusBarWhenShot.INSTANCE, PrefsBridge.getBoolean("system_ui_status_bar_hide_icon"));
+
+        // DexKit 规则（集中入队，统一并行解析）
+        initHook(UnlockMinimumCropLimit2.INSTANCE, PrefsBridge.getBoolean("screenshot_unlock_minimum_crop_limit"));
+        initHook(UnlockCopyPicture.INSTANCE, PrefsBridge.getBoolean("screenshot_unlock_copy_to_clipboard"));
     }
 }
