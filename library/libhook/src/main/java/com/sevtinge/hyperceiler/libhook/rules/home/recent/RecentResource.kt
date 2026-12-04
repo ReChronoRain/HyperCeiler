@@ -18,36 +18,21 @@
 */
 package com.sevtinge.hyperceiler.libhook.rules.home.recent
 
-import android.app.Application
-import android.content.Context
-import android.content.res.Resources
+import android.view.View
+import android.view.ViewGroup
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge
 import com.sevtinge.hyperceiler.libhook.appbase.mihome.HomeBaseHookNew
 import com.sevtinge.hyperceiler.libhook.appbase.mihome.Version
 import com.sevtinge.hyperceiler.libhook.utils.api.DisplayUtils.dp2px
-import com.sevtinge.hyperceiler.libhook.utils.hookapi.tool.ResourcesHookData
-import com.sevtinge.hyperceiler.libhook.utils.hookapi.tool.ResourcesHookMap
-import io.github.lingqiqi5211.ezhooktool.core.findMethod
+import io.github.lingqiqi5211.ezhooktool.core.findAllConstructors
 import io.github.lingqiqi5211.ezhooktool.core.findAllMethods
-import io.github.lingqiqi5211.ezhooktool.xposed.dsl.setIntField
-import io.github.lingqiqi5211.ezhooktool.xposed.EzXposed
-import io.github.lingqiqi5211.ezhooktool.xposed.EzXposed.appContext
-import io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam
+import io.github.lingqiqi5211.ezhooktool.core.findMethod
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createAfterHooks
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createBeforeHook
+import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createBeforeHooks
+import io.github.lingqiqi5211.ezhooktool.xposed.dsl.setIntField
 
 object RecentResource : HomeBaseHookNew() {
-    private val hookMap = ResourcesHookMap<String, ResourcesHookData>()
-    private fun hook(param: HookParam) {
-        try {
-            val resName = appContext.resources.getResourceEntryName(param.args[0] as Int)
-            val resType = appContext.resources.getResourceTypeName(param.args[0] as Int)
-            if (hookMap.isKeyExist(resName)) if (hookMap[resName]?.type == resType) {
-                param.result = hookMap[resName]?.afterValue
-            }
-        } catch (_: Throwable) {
-        }
-    }
 
     val sRoundedCorner by lazy {
         PrefsBridge.getInt("task_view_corners", 20)
@@ -62,7 +47,7 @@ object RecentResource : HomeBaseHookNew() {
                 it.thisObject.setIntField("sTaskViewCornerRadius", sRoundedCorner)
             }
 
-        publicHook()
+        hookHeaderHeightIfNeeded()
     }
 
     @Version(isPad = true, min = 450000000)
@@ -74,7 +59,7 @@ object RecentResource : HomeBaseHookNew() {
                 it.thisObject.setIntField("sTaskViewCornerRadius", sRoundedCorner)
             }
 
-        publicHook()
+        hookHeaderHeightIfNeeded()
     }
 
     override fun initBase() {
@@ -85,34 +70,49 @@ object RecentResource : HomeBaseHookNew() {
                 it.result = sRoundedCorner
             }
 
-        publicHook()
+        hookHeaderHeightIfNeeded()
     }
 
-    private fun publicHook() {
-        Application::class.java.findMethod {
-            name("attach")
-            parameterTypes(Context::class.java)
-        }.createBeforeHook { it ->
-            EzXposed.initAppContext(it.args[0] as Context)
-
-            Resources::class.java.findMethod { name("getBoolean"); parameterTypes(Int::class.javaPrimitiveType!!) }.createBeforeHook { hook(it) }
-            Resources::class.java.findMethod { name("getDimension"); parameterTypes(Int::class.javaPrimitiveType!!) }.createBeforeHook { hook(it) }
-            Resources::class.java.findMethod { name("getDimensionPixelOffset"); parameterTypes(Int::class.javaPrimitiveType!!) }.createBeforeHook { hook(it) }
-            Resources::class.java.findMethod { name("getDimensionPixelSize"); parameterTypes(Int::class.javaPrimitiveType!!) }.createBeforeHook { hook(it) }
-            Resources::class.java.findMethod { name("getInteger"); parameterTypes(Int::class.javaPrimitiveType!!) }.createBeforeHook { hook(it) }
-            Resources::class.java.findMethod { name("getText"); parameterTypes(Int::class.javaPrimitiveType!!) }.createBeforeHook { hook(it) }
-
-            val value = sRoundedCorner.toFloat()
-            val value1 = PrefsBridge.getInt("task_view_header_height", -1).toFloat()
-            if (value != -1f && value != 20f) {
-                hookMap["recents_task_view_rounded_corners_radius_min"] =
-                    ResourcesHookData("dimen", dp2px(value))
-                hookMap["recents_task_view_rounded_corners_radius_max"] =
-                    ResourcesHookData("dimen", dp2px(value))
-            }
-            if (value1 != -1f && value != 40f) hookMap["recents_task_view_header_height"] =
-                ResourcesHookData("dimen", dp2px(value1))
+    private fun hookHeaderHeightIfNeeded() {
+        val headerHeightDp = PrefsBridge.getInt("task_view_header_height", 40)
+        if (headerHeightDp <= 0 || headerHeightDp == 40) {
+            return
         }
-    }
 
+        findClassIfExists("com.miui.home.recents.views.TaskStackLayoutAlgorithm")
+            ?.findAllMethods { name("reloadRecentsTaskViewHeaderHeight") }
+            ?.createAfterHooks {
+                it.thisObject.setIntField("mRecentsTaskViewHeaderHeight", dp2px(headerHeightDp))
+            }
+
+        findClassIfExists("com.miui.home.recents.views.TaskViewHeader")?.let { headerCls ->
+            headerCls.findAllConstructors().createAfterHooks {
+                it.thisObject.setIntField("mHeaderBarHeight", dp2px(headerHeightDp))
+            }
+            headerCls.findAllMethods { name("onFinishInflate") }.createAfterHooks {
+                val view = it.thisObject as? View ?: return@createAfterHooks
+                val lp = view.layoutParams
+                if (lp != null) {
+                    val targetPx = dp2px(headerHeightDp)
+                    if (lp.height != targetPx) {
+                        lp.height = targetPx
+                        view.layoutParams = lp
+                    }
+                }
+            }
+            headerCls.findAllMethods { name("setLayoutParams"); parameterTypes(ViewGroup.LayoutParams::class.java) }
+                .createBeforeHooks {
+                    val lp = it.args[0] as? ViewGroup.LayoutParams ?: return@createBeforeHooks
+                    if (lp.height > 0) {
+                        lp.height = dp2px(headerHeightDp)
+                    }
+                }
+        }
+
+        findClassIfExists("com.miui.home.recents.views.TaskViewThumbnail")
+            ?.findAllMethods { name("getTaskViewHeaderHeight") }
+            ?.createBeforeHooks {
+                it.result = dp2px(headerHeightDp).toFloat()
+            }
+    }
 }

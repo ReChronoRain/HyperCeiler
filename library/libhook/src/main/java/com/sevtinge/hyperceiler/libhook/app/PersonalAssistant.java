@@ -21,8 +21,9 @@ package com.sevtinge.hyperceiler.libhook.app;
 import com.hchen.database.HookBase;
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
 import com.sevtinge.hyperceiler.libhook.base.BaseLoad;
-import com.sevtinge.hyperceiler.libhook.rules.personalassistant.DisableLiteVersion;
 import com.sevtinge.hyperceiler.libhook.rules.personalassistant.ClearGadgetBridge;
+import com.sevtinge.hyperceiler.libhook.rules.personalassistant.DisableLiteVersion;
+import com.sevtinge.hyperceiler.libhook.rules.personalassistant.PersonalAssistantPerfOpt;
 import com.sevtinge.hyperceiler.libhook.rules.personalassistant.UnlockWidgetCountLimit;
 import com.sevtinge.hyperceiler.libhook.rules.personalassistant.WidgetBlurOpt;
 
@@ -32,6 +33,7 @@ public class PersonalAssistant extends BaseLoad {
 
     @Override
     public void onPackageLoaded() {
+        initHook(new PersonalAssistantPerfOpt(), true);
         // Home's guarded native serializer emits the private marker only while its switch is on.
         // Do not gate this receiver on a stale startup preference snapshot.
         initHook(new ClearGadgetBridge(),

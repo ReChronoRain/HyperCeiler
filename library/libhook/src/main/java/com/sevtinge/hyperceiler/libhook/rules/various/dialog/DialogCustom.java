@@ -18,7 +18,6 @@
  */
 package com.sevtinge.hyperceiler.libhook.rules.various.dialog;
 
-import android.content.Context;
 import android.content.res.Configuration;
 import android.view.Gravity;
 import android.view.View;
@@ -33,132 +32,101 @@ import com.sevtinge.hyperceiler.libhook.utils.api.DisplayUtils;
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.blur.BlurUtils;
 
 import java.lang.reflect.Method;
-import java.util.LinkedList;
-import java.util.List;
 
 import io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam;
 import io.github.lingqiqi5211.ezhooktool.xposed.java.IMethodHook;
 
 public class DialogCustom extends BaseHook {
 
-    Context mContext;
-    View mParentPanel = null;
-
-    Class<?> mAlertControllerCls;
-    Class<?> mDialogParentPanelCls;
-
-    int mDialogGravity;
-    int mDialogHorizontalMargin;
-    int mDialogBottomMargin;
+    private int mDialogGravity;
+    private int mDialogHorizontalMargin;
+    private int mDialogBottomMargin;
 
     @Override
     public void init() {
-
-        if (getPackageName().equals("com.miui.home")) {
-            mAlertControllerCls = findClassIfExists("miui.home.lib.dialog.AlertController");
+        Class<?> alertControllerCls;
+        if ("com.miui.home".equals(getPackageName())) {
+            alertControllerCls = findClassIfExists("miui.home.lib.dialog.AlertController");
+            if (alertControllerCls == null) {
+                alertControllerCls = findClassIfExists("miuix.appcompat.app.AlertController");
+            }
         } else {
-            mAlertControllerCls = findClassIfExists("miuix.appcompat.app.AlertController");
+            alertControllerCls = findClassIfExists("miuix.appcompat.app.AlertController");
         }
-        mDialogParentPanelCls = findClassIfExists("miuix.internal.widget.DialogParentPanel");
-
-        List<Method> mAllMethodList = new LinkedList<>();
+        if (alertControllerCls == null) {
+            return;
+        }
 
         if (PrefsBridge.getBoolean("various_dialog_window_blur")) {
-            hookAllConstructors(mAlertControllerCls, new IMethodHook() {
+            final int blurRadius = PrefsBridge.getInt("various_dialog_window_blur_radius", 60);
+            hookAllConstructors(alertControllerCls, new IMethodHook() {
                 @Override
                 public void after(HookParam param) {
-                    Window mWindow = (Window) getObjectField(param.getThisObject(), "mWindow");
-                    mWindow.getAttributes().setBlurBehindRadius(PrefsBridge.getInt("various_dialog_window_blur_radius", 60)); // android.R.styleable.Window_windowBlurBehindRadius
-                    mWindow.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
+                    Window window = (Window) getObjectField(param.getThisObject(), "mWindow");
+                    if (window != null) {
+                        window.getAttributes().setBlurBehindRadius(blurRadius);
+                        window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
+                    }
                 }
             });
         }
 
         boolean oldMethodFound = false;
-        if (mAlertControllerCls != null) {
-
-            for (Method method : mAlertControllerCls.getDeclaredMethods()) {
-                if (method.getName().equals("setupDialogPanel")) {
-                    oldMethodFound = true;
-                    XposedLog.i(TAG, getPackageName(), method.getName());
-                }
-                mAllMethodList.add(method);
+        for (Method method : alertControllerCls.getDeclaredMethods()) {
+            if ("setupDialogPanel".equals(method.getName())) {
+                oldMethodFound = true;
+                XposedLog.i(TAG, getPackageName(), method.getName());
+                break;
             }
-
-            mDialogGravity = PrefsBridge.getStringAsInt("various_dialog_gravity", 0);
-            mDialogHorizontalMargin = PrefsBridge.getInt("various_dialog_margin_horizontal", 0);
-            mDialogBottomMargin = PrefsBridge.getInt("various_dialog_margin_bottom", 0);
-
         }
+
+        mDialogGravity = PrefsBridge.getStringAsInt("various_dialog_gravity", 0);
+        mDialogHorizontalMargin = PrefsBridge.getInt("various_dialog_margin_horizontal", 0);
+        mDialogBottomMargin = PrefsBridge.getInt("various_dialog_margin_bottom", 0);
+
+        IMethodHook panelHook = new IMethodHook() {
+            @Override
+            public void after(HookParam param) {
+                View parentPanel = (View) getObjectField(param.getThisObject(), "mParentPanel");
+                if (parentPanel == null) return;
+                applyPanelLayout(parentPanel);
+                new BlurUtils(parentPanel, "various_dialog_bg_blur");
+            }
+        };
 
         if (oldMethodFound) {
             XposedLog.i(TAG, getPackageName(), "oldMethod found.");
-
-            findAndHookMethod(mAlertControllerCls, "setupDialogPanel", Configuration.class, new IMethodHook() {
-                @Override
-                public void after(HookParam param) {
-                    mParentPanel = (View) getObjectField(param.getThisObject(), "mParentPanel");
-                    mContext = mParentPanel.getContext();
-                    FrameLayout.LayoutParams layoutParams = (FrameLayout.LayoutParams) mParentPanel.getLayoutParams();
-                    if (mDialogGravity != 0) {
-                        layoutParams.width = FrameLayout.LayoutParams.MATCH_PARENT;
-                        layoutParams.gravity = mDialogGravity == 1 ? Gravity.CENTER : Gravity.BOTTOM | Gravity.CENTER;
-                        layoutParams.setMarginStart(mDialogHorizontalMargin == 0 ? 0 : DisplayUtils.dp2px(mDialogHorizontalMargin));
-                        layoutParams.setMarginEnd(mDialogHorizontalMargin == 0 ? 0 : DisplayUtils.dp2px(mDialogHorizontalMargin));
-                        layoutParams.bottomMargin = mDialogGravity == 1 ? 0 : DisplayUtils.dp2px(mDialogBottomMargin);
-                    }
-                    mParentPanel.setLayoutParams(layoutParams);
-                    new BlurUtils(mParentPanel, "various_dialog_bg_blur");
-                }
-            });
-
+            findAndHookMethod(alertControllerCls, "setupDialogPanel", Configuration.class, panelHook);
         } else {
             XposedLog.i(TAG, getPackageName(), "oldMethod not found.");
-            hookAllMethods(mAlertControllerCls, "updateDialogPanel", new IMethodHook() {
-                @Override
-                public void after(HookParam param) {
-                    mParentPanel = (View) getObjectField(param.getThisObject(), "mParentPanel");
-                    mContext = mParentPanel.getContext();
-                    FrameLayout.LayoutParams layoutParams = (FrameLayout.LayoutParams) mParentPanel.getLayoutParams();
-                    if (mDialogGravity != 0) {
-                        layoutParams.width = FrameLayout.LayoutParams.MATCH_PARENT;
-                        layoutParams.gravity = mDialogGravity == 1 ? Gravity.CENTER : Gravity.BOTTOM | Gravity.CENTER;
-                        layoutParams.setMarginStart(mDialogHorizontalMargin == 0 ? 0 : DisplayUtils.dp2px(mDialogHorizontalMargin));
-                        layoutParams.setMarginEnd(mDialogHorizontalMargin == 0 ? 0 : DisplayUtils.dp2px(mDialogHorizontalMargin));
-                        layoutParams.bottomMargin = mDialogGravity == 1 ? 0 : DisplayUtils.dp2px(mDialogBottomMargin);
-                    }
-                    mParentPanel.setLayoutParams(layoutParams);
-                    new BlurUtils(mParentPanel, "various_dialog_bg_blur");
-                }
-            });
+            hookAllMethods(alertControllerCls, "updateDialogPanel", panelHook);
         }
 
         try {
-            hookAllMethods(mAlertControllerCls, "updateParentPanelMarginByWindowInsets", new IMethodHook() {
+            hookAllMethods(alertControllerCls, "updateParentPanelMarginByWindowInsets", new IMethodHook() {
                 @Override
                 public void after(HookParam param) {
-                    mParentPanel = (View) getObjectField(param.getThisObject(), "mParentPanel");
-
-                    mContext = mParentPanel.getContext();
-                    FrameLayout.LayoutParams layoutParams = (FrameLayout.LayoutParams) mParentPanel.getLayoutParams();
-                    if (mDialogGravity != 0) {
-                        layoutParams.width = FrameLayout.LayoutParams.MATCH_PARENT;
-
-                        layoutParams.gravity = mDialogGravity == 1 ? Gravity.CENTER : Gravity.BOTTOM | Gravity.CENTER;
-
-                        layoutParams.setMarginStart(mDialogHorizontalMargin == 0 ? 0 : DisplayUtils.dp2px(mDialogHorizontalMargin));
-                        layoutParams.setMarginEnd(mDialogHorizontalMargin == 0 ? 0 : DisplayUtils.dp2px( mDialogHorizontalMargin));
-                        layoutParams.bottomMargin = mDialogGravity == 1 ? 0 : DisplayUtils.dp2px(mDialogBottomMargin);
-                    }
-                    mParentPanel.setLayoutParams(layoutParams);
-
+                    View parentPanel = (View) getObjectField(param.getThisObject(), "mParentPanel");
+                    if (parentPanel == null) return;
+                    applyPanelLayout(parentPanel);
                 }
             });
         } catch (Exception e) {
             XposedLog.e(TAG, getPackageName(), e);
         }
-
-
     }
 
+    private void applyPanelLayout(View parentPanel) {
+        if (!(parentPanel.getLayoutParams() instanceof FrameLayout.LayoutParams layoutParams)) {
+            return;
+        }
+        if (mDialogGravity != 0) {
+            layoutParams.width = FrameLayout.LayoutParams.MATCH_PARENT;
+            layoutParams.gravity = mDialogGravity == 1 ? Gravity.CENTER : Gravity.BOTTOM | Gravity.CENTER;
+            layoutParams.setMarginStart(mDialogHorizontalMargin == 0 ? 0 : DisplayUtils.dp2px(mDialogHorizontalMargin));
+            layoutParams.setMarginEnd(mDialogHorizontalMargin == 0 ? 0 : DisplayUtils.dp2px(mDialogHorizontalMargin));
+            layoutParams.bottomMargin = mDialogGravity == 1 ? 0 : DisplayUtils.dp2px(mDialogBottomMargin);
+        }
+        parentPanel.setLayoutParams(layoutParams);
+    }
 }
