@@ -65,6 +65,7 @@ public final class HomeLayoutNativeEndpointOS4 {
      * on a binder call. A refresh can start the module app, so idle refreshes must be sparse.
      */
     private static final String PREFS_AUTHORITY = "com.sevtinge.hyperceiler.provider.sharedprefs";
+    private static final String PREFS_CHANGES_URI = "content://" + PREFS_AUTHORITY + "/pref";
     // ContentObserver pushes preference writes immediately; periodic fallback only runs when
     // observer registration is unavailable, avoiding waking the module app every 1.5s while idle.
     private static final long PREFS_REFRESH_MS = 60_000L;
@@ -116,6 +117,8 @@ public final class HomeLayoutNativeEndpointOS4 {
     private static final String MODULE_PACKAGE = "com.sevtinge.hyperceiler";
     private static long refreshEpoch;
     private static long notificationVersion;
+    private static volatile boolean acceptsRetryRequests;
+    private static boolean retryRequested;
     private static long refreshTicket;
     private static long combinedEpoch;
     private static long combinedRevision;
@@ -167,6 +170,7 @@ public final class HomeLayoutNativeEndpointOS4 {
     private static boolean isLayoutChange(Uri uri) {
         if (uri == null) return true; // A broad invalidation must never be dropped.
         final String path = uri.toString();
+        if (PREFS_CHANGES_URI.equals(path)) return true;
         final int slash = path.lastIndexOf('/');
         final String segment = path.substring(slash + 1);
         final String key = segment.startsWith("prefs_key_")
@@ -258,6 +262,34 @@ public final class HomeLayoutNativeEndpointOS4 {
         return true;
     }
 
+    private static ContentObserver registerObserver(ContentResolver resolver) {
+        final ContentObserver observer = new ContentObserver(null) {
+            @Override public void onChange(boolean selfChange, Uri uri) {
+                if (!isLayoutChange(uri)) return;
+                synchronized (refresherLock) {
+                    ++notificationVersion;
+                    invalidateCombinedLocked();
+                    refresherLock.notifyAll();
+                }
+            }
+        };
+        resolver.registerContentObserver(Uri.parse(PREFS_CHANGES_URI), true, observer);
+        return observer;
+    }
+
+    static boolean canRequestRetry() {
+        return acceptsRetryRequests && !paused;
+    }
+
+    static void requestRetry() {
+        if (!canRequestRetry()) return;
+        synchronized (refresherLock) {
+            if (!canRequestRetry() || retryRequested) return;
+            retryRequested = true;
+            refresherLock.notifyAll();
+        }
+    }
+
     private static void ensureRefresher() {
         restoreProviderSnapshot();
         synchronized (refresherLock) {
@@ -269,35 +301,7 @@ public final class HomeLayoutNativeEndpointOS4 {
                 long retry = INITIAL_RETRY_MS;
                 long lastQueryAtNanos = 0;
                 try {
-                    try {
-                        final android.content.Context context =
-                            com.sevtinge.hyperceiler.libhook.utils.api.ContextUtils.getContextNoError(
-                                com.sevtinge.hyperceiler.libhook.utils.api.ContextUtils.FlAG_ONLY_ANDROID);
-                        if (context != null) {
-                            resolver = context.getContentResolver();
-                        }
-                        if (resolver != null) {
-                            final ContentObserver candidate = new ContentObserver(null) {
-                                @Override public void onChange(boolean selfChange, Uri uri) {
-                                    if (!isLayoutChange(uri)) return;
-                                    synchronized (refresherLock) {
-                                        ++notificationVersion;
-                                        invalidateCombinedLocked();
-                                        refresherLock.notifyAll();
-                                    }
-                                }
-                            };
-                            resolver.registerContentObserver(Uri.parse(
-                                "content://" + PREFS_AUTHORITY + "/pref"), true, candidate);
-                            observer = candidate;
-                            observerActive = true;
-                        }
-                    } catch (RuntimeException | Error unavailable) {
-                        // A broken content service must not crash system_server's worker.
-                        // Unobserved systems continue with a bounded five-second fallback.
-                    }
                     for (;;) {
-                        final long beforeQuery;
                         synchronized (refresherLock) {
                             if (paused || refreshEpoch != epoch) return;
                             // Slider drags may emit dozens of writes per second. Coalesce them
@@ -310,20 +314,43 @@ public final class HomeLayoutNativeEndpointOS4 {
                                     continue;
                                 }
                             }
+                        }
+                        if (observer == null) {
+                            try {
+                                final android.content.Context context =
+                                    com.sevtinge.hyperceiler.libhook.utils.api.ContextUtils.getContextNoError(
+                                        com.sevtinge.hyperceiler.libhook.utils.api.ContextUtils.FlAG_ONLY_ANDROID);
+                                if (context != null) resolver = context.getContentResolver();
+                                if (resolver != null) {
+                                    observer = registerObserver(resolver);
+                                    observerActive = true;
+                                }
+                            } catch (RuntimeException | Error unavailable) {
+                                // A broken content service must not crash system_server's worker.
+                            }
+                        }
+                        final long beforeQuery;
+                        synchronized (refresherLock) {
+                            if (paused || refreshEpoch != epoch) return;
+                            retryRequested = false;
+                            acceptsRetryRequests = true;
                             beforeQuery = notificationVersion;
                         }
                         final boolean success = refreshFromProvider();
+                        final boolean firstFailure = !success && retry == INITIAL_RETRY_MS;
                         lastQueryAtNanos = System.nanoTime();
                         final long period;
                         if (success) {
                             retry = INITIAL_RETRY_MS;
-                            period = PREFS_REFRESH_MS;
+                            period = observer == null ? INITIAL_RETRY_MS : PREFS_REFRESH_MS;
                         } else {
                             retry = Math.min(retry * 2, MAX_REFRESH_BACKOFF_MS);
                             period = retry;
                         }
                         synchronized (refresherLock) {
                             if (paused || refreshEpoch != epoch) return;
+                            acceptsRetryRequests = !success || observer == null;
+                            if (!acceptsRetryRequests) retryRequested = false;
                             // A write during the query needs a new whole-file revision now.
                             if (notificationVersion != beforeQuery) continue;
                             if (success && observer != null) {
@@ -331,7 +358,17 @@ public final class HomeLayoutNativeEndpointOS4 {
                                     refresherLock.wait();
                                 }
                             } else {
-                                idleGateElapsed(idlePeriod(period, screenInteractive()), epoch);
+                                // Provider/observer recovery runs on demand via authenticated requests or pref notifications.
+                                final long retryAt = lastQueryAtNanos + (firstFailure ? 0 : period * 1_000_000L);
+                                while (!paused && refreshEpoch == epoch && notificationVersion == beforeQuery) {
+                                    if (!retryRequested) {
+                                        refresherLock.wait();
+                                    } else {
+                                        final long remaining = retryAt - System.nanoTime();
+                                        if (remaining <= 0) break;
+                                        refresherLock.wait(Math.max(1, (remaining + 999_999) / 1_000_000));
+                                    }
+                                }
                             }
                         }
                     }
@@ -344,7 +381,11 @@ public final class HomeLayoutNativeEndpointOS4 {
                         catch (RuntimeException | Error unavailable) { /* Retiring after provider death. */ }
                     }
                     synchronized (refresherLock) {
-                        if (refresher == Thread.currentThread()) refresher = null;
+                        if (Thread.currentThread().equals(refresher)) {
+                            acceptsRetryRequests = false;
+                            retryRequested = false;
+                            refresher = null;
+                        }
                     }
                 }
             }, "hc-layout-prefs");
@@ -379,8 +420,9 @@ public final class HomeLayoutNativeEndpointOS4 {
     }
 
     /** A missing provider revision is NOT an authoritative zero/default native configuration. */
-    private static Snapshot readReadyPreferences() {
+    static Snapshot readReadyPreferences() {
         ensureRefresher();
+        requestRetry();
         if (cachedValues == null) return null;
         return readPreferences();
     }
@@ -692,6 +734,7 @@ public final class HomeLayoutNativeEndpointOS4 {
         final int uid = Binder.getCallingUid();
         final int pid = Binder.getCallingPid();
         if (uid < 10000 || pid <= 0 || !verifier.isLauncher(uid, pid)) return -1;
+        requestRetry();
         return readHyosFlags();
     }
 
@@ -751,6 +794,7 @@ public final class HomeLayoutNativeEndpointOS4 {
         final int pid = Binder.getCallingPid();
         if (uid < 10000 || pid <= 0 || !verifier.isLauncher(uid, pid))
             return unavailableCombined(null);
+        requestRetry();
         return readCombinedSnapshot();
     }
 
