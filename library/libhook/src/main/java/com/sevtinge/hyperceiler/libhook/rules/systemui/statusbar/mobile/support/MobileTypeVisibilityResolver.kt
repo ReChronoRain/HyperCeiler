@@ -66,6 +66,7 @@ internal class MobileTypeVisibilityResolver(
             }
             4 -> {
                 when {
+                    mobileTypeSingleVisible != null -> mobileTypeSingleVisible
                     isWifiDefaultConnection == true -> false
                     dataConnected != null -> dataConnected
                     else -> baseVisible
@@ -87,6 +88,7 @@ internal class MobileTypeVisibilityResolver(
             2 -> wifiConnected?.not() ?: baseVisible
             4 -> {
                 when {
+                    mobileTypeVisible != null -> mobileTypeVisible
                     wifiConnected == true -> false
                     dataConnected != null -> dataConnected
                     else -> baseVisible
