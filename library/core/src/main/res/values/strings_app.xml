@@ -1941,4 +1941,7 @@
     <string name="carlink_experience_apps_mode_7">Window cast apps · appMode 7</string>
     <string name="carlink_experience_apps_empty">No apps selected</string>
     <string name="carlink_experience_apps_count">%1$d apps selected</string>
+    <string name="carlink_map_category">Maps</string>
+    <string name="carlink_prefer_phone_map">Force phone map versions</string>
+    <string name="carlink_prefer_phone_map_desc">Hide installed car map apps from CarWith. Phone versions of Amap, Baidu Maps, and Tencent Maps will be preferred. Restart CarWith after changing this setting.</string>
 </resources>

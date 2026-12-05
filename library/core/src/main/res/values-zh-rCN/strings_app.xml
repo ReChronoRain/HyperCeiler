@@ -1901,4 +1901,7 @@
     <string name="carlink_experience_apps_mode_7">窗口投屏应用 · appMode 7</string>
     <string name="carlink_experience_apps_empty">未选择应用</string>
     <string name="carlink_experience_apps_count">已选择 %1$d 个应用</string>
+    <string name="carlink_map_category">地图</string>
+    <string name="carlink_prefer_phone_map">强制使用手机版地图</string>
+    <string name="carlink_prefer_phone_map_desc">从 CarWith 地图候选中隐藏已安装的车机版地图，优先使用高德地图、百度地图和腾讯地图的手机版。切换后需重启 CarWith。</string>
 </resources>

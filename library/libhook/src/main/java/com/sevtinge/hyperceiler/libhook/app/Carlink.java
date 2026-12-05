@@ -22,6 +22,7 @@ import com.hchen.database.HookBase;
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
 import com.sevtinge.hyperceiler.libhook.base.BaseLoad;
 import com.sevtinge.hyperceiler.libhook.rules.carlink.AddExperienceApps;
+import com.sevtinge.hyperceiler.libhook.rules.carlink.PreferPhoneMap;
 
 @HookBase(targetPackage = "com.miui.carlink")
 public class Carlink extends BaseLoad {
@@ -31,6 +32,10 @@ public class Carlink extends BaseLoad {
         initHook(
             new AddExperienceApps(),
             PrefsBridge.getBoolean("prefs_key_carlink_experience_apps_enable", false)
+        );
+        initHook(
+            new PreferPhoneMap(),
+            PrefsBridge.getBoolean("prefs_key_carlink_prefer_phone_map", false)
         );
     }
 }

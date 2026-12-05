@@ -46,4 +46,12 @@
             android:summary="@string/carlink_experience_apps_empty"
             android:title="@string/carlink_experience_apps_mode_7" />
     </PreferenceCategory>
+
+    <PreferenceCategory android:title="@string/carlink_map_category">
+        <SwitchPreference
+            android:defaultValue="false"
+            android:key="prefs_key_carlink_prefer_phone_map"
+            android:summary="@string/carlink_prefer_phone_map_desc"
+            android:title="@string/carlink_prefer_phone_map" />
+    </PreferenceCategory>
 </PreferenceScreen>
