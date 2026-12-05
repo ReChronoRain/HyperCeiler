@@ -31,10 +31,22 @@ object ScreenUsedTime : BaseHook() {
         method2
         return true
     }
-    private val method1 by lazy<Method> {
-        requiredMember("ScreenUsedTime1") {
+    private val method1 by lazy<Method?> {
+        optionalMember("ScreenUsedTime1") {
             it.findMethod {
                 matcher {
+                    // 改动日志 (2026.12.06)：
+                    // 旧查询（usingEqStrings("ishtar","nuwa","fuxi") + returnType boolean +
+                    // paramCount 0）在 com.miui.securitycenter 13.6.6（HyperOS 4.0.8）上 0 命中：
+                    // 机型白名单门（原 PowerRankHelperHolder 内的 SdkHelper，按 Build.DEVICE
+                    // 命中 ishtar/nuwa/fuxi 三个机型放行）已从方法体内移除；三个机型串现在只出现在
+                    // 其他类的 <clinit> 常量列表里，且没有对应的 boolean 无参方法。
+                    // 该门在 OS4.8 改由 PowerRankHelper.<clinit> 的 SDK_INT 判断（静态字段 k）
+                    // 决定，方法级白名单检查已不存在，故降级为 optionalMember：
+                    // 本 ROM 命中 0 -> 仍为 0（optionalMember 会捕获 single() 的
+                    // NoResultException 并返回 null），不再让 initDexKit 抛异常；命中 0 时
+                    // init() 里 method1 == null，method2 全部按原逻辑返回 false
+                    //（不再强制放行白名单分支）。
                     usingEqStrings("ishtar", "nuwa", "fuxi")
                     returnType = "boolean"
                     paramCount = 0
@@ -46,6 +58,14 @@ object ScreenUsedTime : BaseHook() {
         requiredMemberList("ScreenUsedTime2") {
             it.findMethod {
                 matcher {
+                    // 改动日志 (2026.12.06)：
+                    // 类级锚点（declaredClass 同时引用 "not support screenPowerSplit" 和
+                    // "PowerRankHelperHolder"）在 OS4.8 仍唯一指向
+                    // com.miui.powercenter.legacypowerrank.f（t() 同时引用两串）；该类内
+                    // boolean 无参方法现在是 n()/o()/p() 三个（n()/p() 返回
+                    // SDK_INT>=99 计算的静态字段 k，o() 恒 true）。张开全部为 false 正好放开
+                    // r() 里由 p()/o() 控制的过滤（不在白名单/被判定隐藏的条目也会进入列表），
+                    // 即“显示详细耗电数据”的意图，所以保留 requiredMemberList 接受多命中。
                     declaredClass {
                         usingEqStrings("not support screenPowerSplit", "PowerRankHelperHolder")
                     }
