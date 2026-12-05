@@ -33,7 +33,10 @@ import android.widget.TextView
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
 import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.StatusBarRefreshClock
+import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.clock.support.ClockFormatSession
+import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.clock.support.ClockIslandAvoidanceController
 import com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreAndroidVersion
+import com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreHyperOSVersion
 import com.sevtinge.hyperceiler.libhook.utils.api.DisplayUtils.dp2px
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.LazyClass.mNewClockClass
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.beforeHookMethod
@@ -47,6 +50,7 @@ import io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createAfterHook
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createAfterHooks
 import java.lang.ref.WeakReference
+import java.lang.reflect.Field
 import java.lang.reflect.Method
 import java.util.Collections
 import java.util.Locale
@@ -152,8 +156,15 @@ object StatusBarClockNew : BaseHook() {
     @Volatile private var sClockName: String = "HH:mm"
 
     @Volatile private var lastCcExpansionProgress: Float = 0f
+    @Volatile private var avoidIsland: Boolean = false
+
+    private val avoidanceController = ClockIslandAvoidanceController(
+        isConfigured = { isMoreHyperOSVersion(3f) && avoidIsland && fixedWidth <= 30 },
+        baseFormatProvider = { sClockName }
+    )
 
     private fun reloadPrefs() {
+        avoidIsland = PrefsBridge.getBoolean("system_ui_statusbar_clock_avoid_island", false)
         sBold = PrefsBridge.getBoolean("system_ui_statusbar_clock_bold")
         bBold = PrefsBridge.getBoolean("system_ui_statusbar_clock_big_bold")
         nBold = PrefsBridge.getBoolean("system_ui_statusbar_clock_small_bold")
@@ -313,8 +324,13 @@ object StatusBarClockNew : BaseHook() {
                         }
                     }
 
-                    if (getClockStyle != 0 && miuiClockName == "clock")
-                        miuiClock.isSingleLine = false
+                    if (miuiClockName == "clock") {
+                        if (getClockStyle != 0) {
+                            miuiClock.isSingleLine = false
+                            miuiClock.maxLines = 2
+                        }
+                        avoidanceController.registerClockIfNeeded(miuiClock)
+                    }
 
                     if (isSec) {
                         val updateTimeMethod =
@@ -475,6 +491,8 @@ object StatusBarClockNew : BaseHook() {
                 }
             }
         }
+
+        avoidanceController.init()
     }
 
     private fun isSecondClock(miuiClockName: String): Boolean {
@@ -660,6 +678,16 @@ object StatusBarClockNew : BaseHook() {
         val setTimeMethod = cachedData.setTimeMethod
         val formatMethod = cachedData.formatMethod
 
+        if (name == "clock" && avoidIsland && fixedWidth <= 30) {
+            val session = ClockFormatSession(context, textV, calendarObj, setTimeMethod, formatMethod)
+            if (avoidanceController.submitClockFormat(session, formatExecutor) {
+                    clockDataCache.remove(textV)
+                }
+            ) {
+                return
+            }
+        }
+
         if (Looper.myLooper() == Looper.getMainLooper()) {
             try {
                 val now = System.currentTimeMillis()
@@ -814,7 +842,101 @@ object StatusBarClockNew : BaseHook() {
         return str?.split("\n")?.firstOrNull() ?: ""
     }
 
-    private fun findMethodInHierarchy(
+    internal fun triggerClockUpdateTime(clock: TextView) {
+        val method = updateTimeMethodCache[clock.javaClass]
+            ?: runCatching { findMethodInHierarchy(clock.javaClass, "updateTime") }.getOrNull()?.also {
+                it.isAccessible = true
+                updateTimeMethodCache.putIfAbsent(clock.javaClass, it)
+            }
+            ?: return
+        runCatching { method.invoke(clock) }
+    }
+
+    internal fun invokeCalendarSetTime(
+        calendarObj: Any,
+        setTimeMethod: Method?,
+        timeMillis: Long
+    ) {
+        if (setTimeMethod != null) {
+            setTimeMethod.isAccessible = true
+            setTimeMethod.invoke(calendarObj, timeMillis)
+        } else {
+            calendarObj.callMethod("setTimeInMillis", timeMillis)
+        }
+    }
+
+    internal fun invokeCalendarFormat(
+        calendarObj: Any,
+        formatMethod: Method?,
+        context: Context,
+        formatSb: StringBuilder
+    ): String {
+        val tb = StringBuilder(128)
+        if (formatMethod != null) {
+            formatMethod.isAccessible = true
+            formatMethod.invoke(calendarObj, context, tb, formatSb)
+        } else {
+            calendarObj.callMethod("format", context, tb, formatSb)
+        }
+        return tb.toString()
+    }
+
+    internal fun findFieldInHierarchy(cls: Class<*>, name: String): Field? {
+        var c: Class<*>? = cls
+        while (c != null) {
+            try {
+                return c.getDeclaredField(name)
+            } catch (_: NoSuchFieldException) {
+            }
+            c = c.superclass
+        }
+        return null
+    }
+
+    internal fun updateHotReloadViewState(key: String, textView: TextView, add: Boolean) {
+        val views = getHotReloadClockList(key)
+        synchronized(views) {
+            if (add) {
+                if (!views.contains(textView)) {
+                    views.add(textView)
+                }
+            } else {
+                views.remove(textView)
+                BaseHook.putHotReloadRuntimeState(key, if (views.isEmpty()) null else views)
+            }
+        }
+    }
+
+    internal fun getHotReloadClockViews(key: String): List<TextView> {
+        val existing = BaseHook.getHotReloadRuntimeState(key, List::class.java) ?: return emptyList()
+        return synchronized(existing) { existing.filterIsInstance<TextView>() }
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun getHotReloadClockList(key: String): MutableList<TextView> {
+        val existing = BaseHook.getHotReloadRuntimeState(key, List::class.java)
+        if (existing is MutableList<*>) {
+            return existing as MutableList<TextView>
+        }
+        return Collections.synchronizedList(ArrayList<TextView>()).also {
+            BaseHook.putHotReloadRuntimeState(key, it)
+        }
+    }
+
+    internal fun runOnMainThread(block: () -> Unit) {
+        val mainLooper = Looper.getMainLooper()
+        if (mainLooper == null) {
+            runCatching { block() }
+            return
+        }
+        if (mainLooper == Looper.myLooper()) {
+            block()
+            return
+        }
+        Handler(mainLooper).post { runCatching { block() } }
+    }
+
+    internal fun findMethodInHierarchy(
         cls: Class<*>,
         name: String,
         vararg params: Class<*>
@@ -887,6 +1009,7 @@ object StatusBarClockNew : BaseHook() {
                         continue
                     }
                 }
+                if (!avoidanceController.shouldTickSeconds(view)) continue
                 runCatching {
                     method.invoke(view)
                 }

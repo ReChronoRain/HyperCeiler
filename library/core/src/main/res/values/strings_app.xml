@@ -853,6 +853,8 @@
     <string name="system_ui_statusbar_clock_editor_b">Notification shade big clock format</string>
     <string name="system_ui_statusbar_clock_editor_n">Notification shade mini clock format</string>
     <string name="system_ui_statusbar_clock_style_f">Status bar clock arrangement</string>
+    <string name="system_ui_statusbar_clock_avoid_island">Auto-avoid Super Island</string>
+    <string name="system_ui_statusbar_clock_avoid_island_desc">Progressively fall back displayed content; does not take effect when fixed width is set</string>
     <string name="system_ui_status_bar_strong_toast_layout">Layout</string>
     <string name="system_ui_status_bar_strong_toast_text">Information</string>
     <string name="system_ui_status_bar_strong_toast_test">Debug</string>
