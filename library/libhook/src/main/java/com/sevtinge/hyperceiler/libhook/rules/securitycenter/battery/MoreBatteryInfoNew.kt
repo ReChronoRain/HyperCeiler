@@ -39,6 +39,7 @@ import io.github.lingqiqi5211.ezhooktool.core.callMethod
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.interceptHookMethod
 import java.io.File
 import java.lang.reflect.Method
+import java.lang.reflect.Modifier
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -52,10 +53,17 @@ object MoreBatteryInfoNew : BaseHook() {
     override fun useDexKit() = true
 
     override fun initDexKit(): Boolean {
-        manufacturingDateMethod.apply { isAccessible = true }
-        firstUsageDateMethod.apply { isAccessible = true }
-        fullCapacityMethod.apply { isAccessible = true }
-        designCapacityMethod.apply { isAccessible = true }
+        // 改动日志 (2026.12.06)：
+        // 这 4 个查询都只是“从官方实现里取一个数值”的辅助锚点，规则本身都有 sysfs /
+        // BatteryManager / Settings 兜底（见 resolveBatteryDateText、readRawCapacity）。
+        // 旧代码全部用 requiredMember + .single()：任何一个查询 0 命中或非唯一命中都会让
+        // initDexKit() 抛异常、整条规则不装（本次日志即 MoreBatteryInfoNew.kt:114
+        // NonUniqueResultException: unique result: 3）。全部降级为 optionalMember，
+        // 缺失时对应值为 null，由兜底路径接手；命中数已逐一离线复核（见各 lazy 注释）。
+        manufacturingDateMethod?.let { it.isAccessible = true }
+        firstUsageDateMethod?.let { it.isAccessible = true }
+        fullCapacityMethod?.let { it.isAccessible = true }
+        designCapacityMethod?.let { it.isAccessible = true }
 
         return true
     }
@@ -75,8 +83,15 @@ object MoreBatteryInfoNew : BaseHook() {
     private const val METHOD_SET_SHOW_RIGHT_ARROW = "setShowRightArrow"
     private const val METHOD_SET_ON_PREF_CLICK = "setOnPreferenceClickListener"
 
-    private val manufacturingDateMethod by lazy<Method> {
-        requiredMember("manufacturingDate") {
+    // 改动日志 (2026.12.06)：以下 4 个 Getter 查询在本 ROM（securitycenter 13.6.6）离线复算：
+    //   manufacturing_date   -> com.miui.powercenter 里 yh.o#e()Ljava/lang/String; 1 命中
+    //   first_usage_date     -> yh.o#m()Ljava/lang/String; 1 命中
+    //   getBatteryChargeFull -> yh.i#i()I 1 命中
+    //   charge_full_design   -> 旧查询 3 命中（设计容量 getter + ChargeProtectFragment$b#setString
+    //                           组装 Map + onCreatePreferencesPatch 引用 reference_ 键），已收窄
+    // 均改为 optionalMember：任一锚点缺失只丢该行数据的官方来源，不拖死整条规则。
+    private val manufacturingDateMethod by lazy<Method?> {
+        optionalMember("manufacturingDate") {
             it.findMethod {
                 matcher {
                     addUsingString("manufacturing_date")
@@ -85,8 +100,8 @@ object MoreBatteryInfoNew : BaseHook() {
         }
     }
 
-    private val firstUsageDateMethod by lazy<Method> {
-        requiredMember("firstUsageDate") {
+    private val firstUsageDateMethod by lazy<Method?> {
+        optionalMember("firstUsageDate") {
             it.findMethod {
                 matcher {
                     addUsingString("first_usage_date")
@@ -95,8 +110,8 @@ object MoreBatteryInfoNew : BaseHook() {
         }
     }
 
-    private val fullCapacityMethod by lazy<Method> {
-        requiredMember("chargeFull") {
+    private val fullCapacityMethod by lazy<Method?> {
+        optionalMember("chargeFull") {
             it.findMethod {
                 matcher {
                     addUsingString("getBatteryChargeFull")
@@ -105,11 +120,26 @@ object MoreBatteryInfoNew : BaseHook() {
         }
     }
 
-    private val designCapacityMethod by lazy<Method> {
-        requiredMember("chargeFullDesign") {
+    private val designCapacityMethod by lazy<Method?> {
+        optionalMember("chargeFullDesign") {
             it.findMethod {
                 matcher {
-                    addUsingString("charge_full_design")
+                    // 改动日志 (2026.12.06)：
+                    // 旧查询 addUsingString("charge_full_design") 在本 ROM 上 3 命中
+                    // （Lyh.i#j()I 设计容量 getter、ChargeProtectFragment$b#setString 组装
+                    // Map、ChargeProtectFragment#onCreatePreferencesPatch 引用
+                    // reference_battery_charge_full_design 键），.single() 抛
+                    // NonUniqueResultException，整条规则被跳过。
+                    // 新查询改用结构不变量：0 参 + static + 返回 int + 引用
+                    // /sys/class/power_supply/battery/charge_full_design。
+                    // 命中 Lyh.i#j()I（public static，方法体：yh.o#q("charge_full_design") ->
+                    // yh.c#L(sysfs 路径) -> Integer.parseInt -> Log "getFullCapacity:"），
+                    // 正是“读设计容量并返回 int”的官方实现；旧 3 -> 新 1。
+                    paramCount = 0
+                    modifiers = Modifier.STATIC
+                    returnType = "int"
+
+                    addUsingString("/sys/class/power_supply/battery/charge_full_design")
                 }
             }.single()
         }
@@ -804,7 +834,7 @@ object MoreBatteryInfoNew : BaseHook() {
     }
 
     private fun resolveBatteryDateText(
-        officialMethod: Method,
+        officialMethod: Method?,
         fallbackProperty: Int,
         context: Context,
         label: String
@@ -875,7 +905,7 @@ object MoreBatteryInfoNew : BaseHook() {
     }
 
     private fun readRawCapacity(
-        method: Method,
+        method: Method?,
         sysfsPaths: List<String>
     ): Long? {
         val rawCapacity = when (val value = callDexKitStaticValue(method)) {
@@ -1033,7 +1063,8 @@ object MoreBatteryInfoNew : BaseHook() {
         text?.let { setPreferenceText(preference, it) }
     }
 
-    private fun callDexKitStaticValue(method: Method): Any? {
+    private fun callDexKitStaticValue(method: Method?): Any? {
+        if (method == null) return null
         return try {
             method.invoke(null)
         } catch (_: Throwable) {
