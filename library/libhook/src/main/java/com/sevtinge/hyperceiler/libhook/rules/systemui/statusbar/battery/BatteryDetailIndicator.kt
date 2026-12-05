@@ -196,7 +196,9 @@ object BatteryDetailIndicator : BaseHook() {
     private val pendingClearBlurTagId = getFakeResId("battery_pending_clear_blur_tag")
     private val nonZeroBlurTagId = getFakeResId("battery_nonzero_blur_tag")
     private val controllerVisTagId = getFakeResId("battery_controller_vis_tag")
+    private val attachListenerTagId = getFakeResId("battery_attach_listener_tag")
     private val mStatusbarTextIcons = CopyOnWriteArrayList<View>()
+    @Volatile private var lastCcExpansionProgress = 0f
     private val dirtyStatusbarViews = Collections.newSetFromMap(WeakHashMap<View, Boolean>())
     private val visibilitySyncCallback = Runnable { flushDirtyStatusbarViews() }
     private val clockCache = Collections.synchronizedMap(WeakHashMap<View, WeakReference<TextView>>())
@@ -271,17 +273,101 @@ object BatteryDetailIndicator : BaseHook() {
             LeftSideHookHelper.setup(nsvCls)
         }
 
+        setupControlCenterVisibilitySync()
         restoreTrackedViewsAfterHotReload()
         startDataCollection()
         setupHotReloadCleanup()
+    }
+
+    private fun setupControlCenterVisibilitySync() {
+        loadClassOrNull(
+            "com.android.systemui.controlcenter.shade.ControlCenterHeaderExpandController\$controlCenterCallback\$1",
+            lpparam.classLoader
+        )?.let { ccCbCls ->
+            runCatching {
+                ccCbCls.declaredMethods.filter {
+                    it.name == "onExpansionChanged" && it.parameterCount == 1
+                }.createAfterHooks { param ->
+                    val progress = param.args[0] as? Float ?: return@createAfterHooks
+                    val prev = lastCcExpansionProgress
+                    lastCcExpansionProgress = progress
+                    if ((prev <= 0.001f && progress > 0.001f) || (prev < 0.999f && progress >= 0.999f)) {
+                        flushDirtyStatusbarViews()
+                    }
+                }
+            }
+        }
     }
 
     private fun trackStatusbarView(view: View) {
         if (!mStatusbarTextIcons.contains(view)) {
             mStatusbarTextIcons.add(view)
         }
+        ensureAttachSyncListener(view)
         ensureScreenTracking(view.context)
+        val latest = lastTextIconInfo
+        if (latest != null) {
+            applyTextIconInfoToView(view, latest)
+            if (!StatusBarRefreshClock.isParentAlphaVisible(view)) {
+                dirtyStatusbarViews.add(view)
+            } else {
+                dirtyStatusbarViews.remove(view)
+            }
+        } else {
+            dirtyStatusbarViews.add(view)
+            if (StatusBarRefreshClock.isScreenInteractive(view.context)) {
+                workerHandler?.let { handler ->
+                    if (!handler.hasMessages(MSG_WORKER_IMMEDIATE)) {
+                        handler.sendEmptyMessage(MSG_WORKER_IMMEDIATE)
+                    }
+                }
+            }
+        }
         persistTrackedViews()
+    }
+
+    private fun ensureAttachSyncListener(view: View) {
+        if (view.getTag(attachListenerTagId) != null) return
+        val listener = object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {
+                val latest = lastTextIconInfo ?: return
+                val initialized = v.getTag(controllerVisTagId) != null &&
+                    (!latest.iconShow || !getNumberTextView(v)?.text.isNullOrEmpty())
+                if (!initialized || dirtyStatusbarViews.contains(v)) {
+                    applyTextIconInfoToView(v, latest)
+                    if (StatusBarRefreshClock.isParentAlphaVisible(v)) {
+                        dirtyStatusbarViews.remove(v)
+                    } else {
+                        dirtyStatusbarViews.add(v)
+                    }
+                }
+            }
+
+            override fun onViewDetachedFromWindow(v: View) {}
+        }
+        view.setTag(attachListenerTagId, listener)
+        view.addOnAttachStateChangeListener(listener)
+        registerHotReloadCleanup {
+            view.removeOnAttachStateChangeListener(listener)
+            if (view.getTag(attachListenerTagId) === listener) {
+                view.setTag(attachListenerTagId, null)
+            }
+        }
+    }
+
+    private fun untrackViewsInGroup(group: ViewGroup?) {
+        if (group == null) return
+        var removed = false
+        for (tv in mStatusbarTextIcons) {
+            if (tv.parent === group) {
+                mStatusbarTextIcons.remove(tv)
+                dirtyStatusbarViews.remove(tv)
+                removed = true
+            }
+        }
+        if (removed) {
+            persistTrackedViews()
+        }
     }
 
     private fun persistTrackedViews() {
@@ -688,8 +774,14 @@ object BatteryDetailIndicator : BaseHook() {
     private fun updateStatusbarViews(tii: TextIconInfo) {
         lastTextIconInfo = tii
         for (tv in mStatusbarTextIcons) {
-            if (!StatusBarRefreshClock.isParentAlphaVisible(tv)) {
+            val visibleNow = StatusBarRefreshClock.isParentAlphaVisible(tv)
+            val initialized = tv.getTag(controllerVisTagId) != null &&
+                (!tii.iconShow || !getNumberTextView(tv)?.text.isNullOrEmpty())
+            if (!visibleNow) {
                 dirtyStatusbarViews.add(tv)
+                if (!initialized) {
+                    applyTextIconInfoToView(tv, tii)
+                }
                 continue
             }
             dirtyStatusbarViews.remove(tv)
@@ -1022,6 +1114,32 @@ object BatteryDetailIndicator : BaseHook() {
                 }
             }.onFailure {
                 XposedLog.e(HOOK_TAG, lpparam.packageName, "Failed to hook StatusBarIconControllerImpl.setIcon: ${it.message}")
+            }
+
+            runCatching {
+                sbicImplCls.declaredMethods.filter { it.name == "addIconGroup" && it.parameterCount == 1 }.createBeforeHooks { param ->
+                    val controller = param.thisObject
+                    val iconList = controller.getObjectFieldOrNull("mStatusBarIconList")
+                    val existingHolder = runCatching {
+                        iconList?.callMethod("getIconHolder", 0, SLOT_NAME)
+                    }.getOrNull() ?: runCatching {
+                        iconList?.callMethod("getIconHolder", SLOT_NAME, 0)
+                    }.getOrNull()
+                    if (existingHolder == null) {
+                        registerIconToController(controller)
+                    }
+                }
+            }.onFailure {
+                XposedLog.e(HOOK_TAG, lpparam.packageName, "Failed to hook StatusBarIconControllerImpl.addIconGroup: ${it.message}")
+            }
+
+            runCatching {
+                sbicImplCls.declaredMethods.filter { it.name == "removeIconGroup" && it.parameterCount == 1 }.createBeforeHooks { param ->
+                    val group = param.args[0]?.getObjectFieldOrNullAs<ViewGroup>(FIELD_M_GROUP)
+                    untrackViewsInGroup(group)
+                }
+            }.onFailure {
+                XposedLog.e(HOOK_TAG, lpparam.packageName, "Failed to hook StatusBarIconControllerImpl.removeIconGroup: ${it.message}")
             }
         }
 
@@ -1539,7 +1657,19 @@ object BatteryDetailIndicator : BaseHook() {
             runCatching { iconView.setObjectField(FIELD_CONTAINER, container) }
             runCatching { iconView.setObjectField(FIELD_NETWORK_SPEED_NUMBER_TEXT, number) }
             runCatching { iconView.setObjectField(FIELD_NETWORK_SPEED_UNIT_TEXT, unit) }
-            runCatching { iconView.setObjectField(FIELD_VISIBLE_BY_CONTROLLER, true) }
+            val visApplied = runCatching {
+                val setVis = nsvSetVisByControllerMethod
+                if (setVis != null) {
+                    setVis.invoke(iconView, true)
+                } else {
+                    iconView.callMethod(METHOD_SET_VISIBILITY_BY_CONTROLLER, true)
+                }
+                true
+            }.getOrDefault(false)
+            if (!visApplied) {
+                runCatching { iconView.setObjectField(FIELD_VISIBLE_BY_CONTROLLER, true) }
+                iconView.visibility = View.VISIBLE
+            }
             runCatching {
                 iconView.javaClass.declaredMethods.filter { it.name.startsWith("updateResources") }.forEach {
                     it.isAccessible = true

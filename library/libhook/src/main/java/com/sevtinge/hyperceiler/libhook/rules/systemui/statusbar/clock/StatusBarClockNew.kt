@@ -19,6 +19,7 @@
 package com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.clock
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
@@ -108,127 +109,88 @@ object StatusBarClockNew : BaseHook() {
     private val clockDataCache: MutableMap<TextView, CachedClockData> =
         Collections.synchronizedMap(WeakHashMap())
 
-    private data class StyleSnapshot(
-        val bold: Boolean,
-        val textSize: Float,
-        val textAlignment: Int,
-        val lineSpacingMult: Float,
-        val paddingLeft: Int,
-        val paddingTop: Int,
-        val paddingRight: Int,
-        val width: Int
-    )
+    private val allClockViews: MutableSet<TextView> =
+        Collections.synchronizedSet(Collections.newSetFromMap(WeakHashMap()))
 
-    private val styleSnapshotMap: MutableMap<TextView, StyleSnapshot> =
-        Collections.synchronizedMap(WeakHashMap())
-
-    private val sBold by lazy {
-        PrefsBridge.getBoolean("system_ui_statusbar_clock_bold")
-    }
-    private val bBold by lazy {
-        PrefsBridge.getBoolean("system_ui_statusbar_clock_big_bold")
-    }
-    private val nBold by lazy {
-        PrefsBridge.getBoolean("system_ui_statusbar_clock_small_bold")
-    }
-    private val pBold by lazy {
-        PrefsBridge.getBoolean("system_ui_statusbar_clock_pad_bold")
-    }
-    private val isSync by lazy {
-        PrefsBridge.getBoolean("system_ui_disable_clock_synch")
-    }
-    private val isHidePClock by lazy {
-        PrefsBridge.getBoolean("system_ui_statusbar_clock_pad_hide")
-    }
-    private val clockSizeS by lazy {
-        PrefsBridge.getInt("system_ui_statusbar_clock_size_1", 12)
-    }
-    private val clockSizeB by lazy {
-        PrefsBridge.getInt("system_ui_statusbar_clock_size_2", 50)
-    }
-    private val clockSizeN by lazy {
-        PrefsBridge.getInt("system_ui_statusbar_clock_size_3", 12)
-    }
-    private val clockSizeP by lazy {
-        PrefsBridge.getInt("system_ui_statusbar_clock_size_4", 12)
-    }
-    private val clockTextSpacing by lazy {
-        PrefsBridge.getInt("system_ui_statusbar_clock_double_spacing_margin_1", 16)
-    }
-    private val sClockLeftMargin by lazy {
-        PrefsBridge.getInt("system_ui_statusbar_clock_left_margin_1", 0)
-    }
-    private val sClockRightMargin by lazy {
-        PrefsBridge.getInt("system_ui_statusbar_clock_right_margin_1", 0)
-    }
-    private val sClockVerticalOffset by lazy {
-        PrefsBridge.getInt("system_ui_statusbar_clock_vertical_offset_1", 12)
-    }
-    private val fixedWidth by lazy {
-        PrefsBridge.getInt("system_ui_statusbar_clock_fixedcontent_width_1", 30)
-    }
-    private val bClockLeftMargin by lazy {
-        PrefsBridge.getInt("system_ui_statusbar_clock_left_margin_2", 0)
-    }
-    private val bClockRightMargin by lazy {
-        PrefsBridge.getInt("system_ui_statusbar_clock_right_margin_2", 0)
-    }
-    private val bClockVerticalOffset by lazy {
-        PrefsBridge.getInt("system_ui_statusbar_clock_vertical_offset_2", 12)
-    }
-    private val nClockLeftMargin by lazy {
-        PrefsBridge.getInt("system_ui_statusbar_clock_left_margin_3", 0)
-    }
-    private val nClockRightMargin by lazy {
-        PrefsBridge.getInt("system_ui_statusbar_clock_right_margin_3", 0)
-    }
-    private val nClockVerticalOffset by lazy {
-        PrefsBridge.getInt("system_ui_statusbar_clock_vertical_offset_3", 12)
-    }
-    private val pClockLeftMargin by lazy {
-        PrefsBridge.getInt("system_ui_statusbar_clock_left_margin_4", 0)
-    }
-    private val pClockRightMargin by lazy {
-        PrefsBridge.getInt("system_ui_statusbar_clock_right_margin_4", 0)
-    }
-    private val pClockVerticalOffset by lazy {
-        PrefsBridge.getInt("system_ui_statusbar_clock_vertical_offset_4", 12)
-    }
-    private val clockAlign by lazy {
-        PrefsBridge.getStringAsInt("system_ui_statusbar_clock_double_1", 0)
-    }
+    @Volatile private var sBold: Boolean = false
+    @Volatile private var bBold: Boolean = false
+    @Volatile private var nBold: Boolean = false
+    @Volatile private var pBold: Boolean = false
+    @Volatile private var isSync: Boolean = false
+    @Volatile private var isHidePClock: Boolean = false
+    @Volatile private var clockSizeS: Int = 12
+    @Volatile private var clockSizeB: Int = 50
+    @Volatile private var clockSizeN: Int = 12
+    @Volatile private var clockSizeP: Int = 12
+    @Volatile private var clockTextSpacing: Int = 16
+    @Volatile private var sClockLeftMargin: Int = 0
+    @Volatile private var sClockRightMargin: Int = 0
+    @Volatile private var sClockVerticalOffset: Int = 12
+    @Volatile private var fixedWidth: Int = 30
+    @Volatile private var bClockLeftMargin: Int = 0
+    @Volatile private var bClockRightMargin: Int = 0
+    @Volatile private var bClockVerticalOffset: Int = 12
+    @Volatile private var nClockLeftMargin: Int = 0
+    @Volatile private var nClockRightMargin: Int = 0
+    @Volatile private var nClockVerticalOffset: Int = 12
+    @Volatile private var pClockLeftMargin: Int = 0
+    @Volatile private var pClockRightMargin: Int = 0
+    @Volatile private var pClockVerticalOffset: Int = 12
+    @Volatile private var clockAlign: Int = 0
 
     // 时钟格式
-    private val getFormatS by lazy {
-        PrefsBridge.getString("system_ui_statusbar_clock_editor_s", "HH:mm")
-    }
-    private val getFormatB by lazy {
-        PrefsBridge.getString("system_ui_statusbar_clock_editor_b", "HH:mm")
-    }
-    private val getFormatN by lazy {
-        PrefsBridge.getString("system_ui_statusbar_clock_editor_n", "")
-    }
-    private val getFormatP by lazy {
-        PrefsBridge.getString("system_ui_statusbar_clock_editor_p", "")
-    }
-    private val getClockStyle by lazy {
-        PrefsBridge.getStringAsInt("system_ui_statusbar_clock_style", 0)
-    }
+    @Volatile private var getFormatS: String = "HH:mm"
+    @Volatile private var getFormatB: String = "HH:mm"
+    @Volatile private var getFormatN: String = ""
+    @Volatile private var getFormatP: String = ""
+    @Volatile private var getClockStyle: Int = 0
 
-    private val safeFormatS by lazy {
-        safeSplitFirst(getFormatS)
-    }
-    private val safeFormatB by lazy {
-        safeSplitFirst(getFormatB)
-    }
-    private val safeFormatN by lazy {
-        safeSplitFirst(getFormatN)
-    }
-    private val safeFormatP by lazy {
-        safeSplitFirst(getFormatP)
-    }
-    private val sClockName by lazy {
-        if (getFormatN.isNullOrEmpty()) {
+    @Volatile private var safeFormatS: String = "HH:mm"
+    @Volatile private var safeFormatB: String = "HH:mm"
+    @Volatile private var safeFormatN: String = ""
+    @Volatile private var safeFormatP: String = ""
+    @Volatile private var sClockName: String = "HH:mm"
+
+    @Volatile private var lastCcExpansionProgress: Float = 0f
+
+    private fun reloadPrefs() {
+        sBold = PrefsBridge.getBoolean("system_ui_statusbar_clock_bold")
+        bBold = PrefsBridge.getBoolean("system_ui_statusbar_clock_big_bold")
+        nBold = PrefsBridge.getBoolean("system_ui_statusbar_clock_small_bold")
+        pBold = PrefsBridge.getBoolean("system_ui_statusbar_clock_pad_bold")
+        isSync = PrefsBridge.getBoolean("system_ui_disable_clock_synch")
+        isHidePClock = PrefsBridge.getBoolean("system_ui_statusbar_clock_pad_hide")
+        clockSizeS = PrefsBridge.getInt("system_ui_statusbar_clock_size_1", 12)
+        clockSizeB = PrefsBridge.getInt("system_ui_statusbar_clock_size_2", 50)
+        clockSizeN = PrefsBridge.getInt("system_ui_statusbar_clock_size_3", 12)
+        clockSizeP = PrefsBridge.getInt("system_ui_statusbar_clock_size_4", 12)
+        clockTextSpacing = PrefsBridge.getInt("system_ui_statusbar_clock_double_spacing_margin_1", 16)
+        sClockLeftMargin = PrefsBridge.getInt("system_ui_statusbar_clock_left_margin_1", 0)
+        sClockRightMargin = PrefsBridge.getInt("system_ui_statusbar_clock_right_margin_1", 0)
+        sClockVerticalOffset = PrefsBridge.getInt("system_ui_statusbar_clock_vertical_offset_1", 12)
+        fixedWidth = PrefsBridge.getInt("system_ui_statusbar_clock_fixedcontent_width_1", 30)
+        bClockLeftMargin = PrefsBridge.getInt("system_ui_statusbar_clock_left_margin_2", 0)
+        bClockRightMargin = PrefsBridge.getInt("system_ui_statusbar_clock_right_margin_2", 0)
+        bClockVerticalOffset = PrefsBridge.getInt("system_ui_statusbar_clock_vertical_offset_2", 12)
+        nClockLeftMargin = PrefsBridge.getInt("system_ui_statusbar_clock_left_margin_3", 0)
+        nClockRightMargin = PrefsBridge.getInt("system_ui_statusbar_clock_right_margin_3", 0)
+        nClockVerticalOffset = PrefsBridge.getInt("system_ui_statusbar_clock_vertical_offset_3", 12)
+        pClockLeftMargin = PrefsBridge.getInt("system_ui_statusbar_clock_left_margin_4", 0)
+        pClockRightMargin = PrefsBridge.getInt("system_ui_statusbar_clock_right_margin_4", 0)
+        pClockVerticalOffset = PrefsBridge.getInt("system_ui_statusbar_clock_vertical_offset_4", 12)
+        clockAlign = PrefsBridge.getStringAsInt("system_ui_statusbar_clock_double_1", 0)
+
+        getFormatS = PrefsBridge.getString("system_ui_statusbar_clock_editor_s", "HH:mm") ?: "HH:mm"
+        getFormatB = PrefsBridge.getString("system_ui_statusbar_clock_editor_b", "HH:mm") ?: "HH:mm"
+        getFormatN = PrefsBridge.getString("system_ui_statusbar_clock_editor_n", "") ?: ""
+        getFormatP = PrefsBridge.getString("system_ui_statusbar_clock_editor_p", "") ?: ""
+        getClockStyle = PrefsBridge.getStringAsInt("system_ui_statusbar_clock_style", 0)
+
+        safeFormatS = safeSplitFirst(getFormatS)
+        safeFormatB = safeSplitFirst(getFormatB)
+        safeFormatN = safeSplitFirst(getFormatN)
+        safeFormatP = safeSplitFirst(getFormatP)
+        sClockName = if (getFormatN.isEmpty()) {
             when (getClockStyle) {
                 0 -> safeFormatS
                 1 -> "$safeFormatS\nM/d E"
@@ -243,9 +205,54 @@ object StatusBarClockNew : BaseHook() {
         }
     }
 
+    private val prefChangeListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        val raw = key?.removePrefix("prefs_key_") ?: return@OnSharedPreferenceChangeListener
+        if (!raw.startsWith("system_ui_statusbar_clock_") && raw != "system_ui_disable_clock_synch") {
+            return@OnSharedPreferenceChangeListener
+        }
+        reloadPrefs()
+        val mainLooper = Looper.getMainLooper() ?: return@OnSharedPreferenceChangeListener
+        val applyAll = Runnable {
+            lastMainFormatSec = Long.MIN_VALUE
+            mainFormatCache.clear()
+            minuteTemplateCache.clear()
+            val snapshot = synchronized(allClockViews) { allClockViews.toList() }
+            for (clock in snapshot) {
+                reapplyStyleForClock(clock)
+                secondsFrameCallback.syncClockNow(clock)
+            }
+        }
+        if (Looper.myLooper() == mainLooper) {
+            applyAll.run()
+        } else {
+            Handler(mainLooper).post(applyAll)
+        }
+    }
+
+    private fun trackClockView(textView: TextView) {
+        allClockViews.add(textView)
+        secondsFrameCallback.trackPersistentClockView(textView)
+    }
+
+    private fun reapplyStyleForClock(textView: TextView) {
+        val name = getClockEntryName(textView) ?: return
+        val isHide =
+            (isHidePClock && name == "pad_clock") || name == "normal_control_center_date_view"
+        if (isHide) return
+        setMiuiClockStyle(name, textView)
+    }
+
     override fun init() {
+        reloadPrefs()
+        runCatching {
+            PrefsBridge.getSharedPreferences()?.registerOnSharedPreferenceChangeListener(prefChangeListener)
+        }
         registerHotReloadCleanup {
+            runCatching {
+                PrefsBridge.getSharedPreferences()?.unregisterOnSharedPreferenceChangeListener(prefChangeListener)
+            }
             secondsFrameCallback.dispose()
+            allClockViews.clear()
             lastMainFormatSec = Long.MIN_VALUE
             mainFormatCache.clear()
             minuteTemplateCache.clear()
@@ -263,21 +270,18 @@ object StatusBarClockNew : BaseHook() {
             ?.let { views -> synchronized(views) { views.filterIsInstance<TextView>() } }
             ?: emptyList()
         for (clock in restoredClocks) {
-            if (fixedWidth <= 30) {
-                val resName = runCatching { clock.resources.getResourceEntryName(clock.id) }.getOrNull()
-                if (resName == "clock") {
-                    clock.post {
-                        val lp = clock.layoutParams
-                        if (lp != null && lp.width != ViewGroup.LayoutParams.WRAP_CONTENT) {
-                            lp.width = ViewGroup.LayoutParams.WRAP_CONTENT
-                            clock.layoutParams = lp
-                        }
-                    }
-                }
+            allClockViews.add(clock)
+            clock.post {
+                reapplyStyleForClock(clock)
+                secondsFrameCallback.syncClockNow(clock)
             }
-            runCatching { findMethodInHierarchy(clock.javaClass, "updateTime") }
-                .getOrNull()
-                ?.let { secondsFrameCallback.registerClock(clock, it) }
+            val miuiClockName = getClockEntryName(clock)
+            val isSec = miuiClockName != null && isSecondClock(miuiClockName)
+            if (isSec) {
+                runCatching { findMethodInHierarchy(clock.javaClass, "updateTime") }
+                    .getOrNull()
+                    ?.let { secondsFrameCallback.registerClock(clock, it) }
+            }
         }
 
         Constructors.find(statusBarClass)
@@ -287,19 +291,11 @@ object StatusBarClockNew : BaseHook() {
             }.first().createAfterHook { param ->
                 runCatching {
                     val miuiClock = param.thisObject as TextView
-                    val miuiClockName = miuiClock.resources.getResourceEntryName(miuiClock.id)
+                    trackClockView(miuiClock)
+                    val miuiClockName = getClockEntryName(miuiClock)
                         ?: return@createAfterHook
 
-                    val isSec = setOf(
-                        ssRegex.containsMatchIn(getFormatS) && isSync && miuiClockName == "clock",
-                        ssRegex.containsMatchIn(getFormatS) && !isSync && miuiClockName in setOf(
-                            "clock",
-                            "big_time"
-                        ),
-                        ssRegex.containsMatchIn(getFormatB) && isSync && miuiClockName == "big_time",
-                        ssRegex.containsMatchIn(getFormatN) && miuiClockName == "date_time",
-                        ssRegex.containsMatchIn(getFormatP) && miuiClockName == "pad_clock"
-                    ).any { it }
+                    val isSec = isSecondClock(miuiClockName)
 
                     // miuiClockName 内部标签分类如下
                     // clock 竖屏状态栏时钟
@@ -349,6 +345,44 @@ object StatusBarClockNew : BaseHook() {
             }
         }
 
+        // 防止系统在主题/深浅色/字体缩放/DPI 变更时通过 FontSizeUtils.updateFontSize 将双排时钟重置为单排默认字号
+        loadClassOrNull("com.android.systemui.FontSizeUtils", lpparam.classLoader)?.let { fsuCls ->
+            runCatching {
+                fsuCls.declaredMethods.filter {
+                    it.name == "updateFontSize" && it.parameterCount >= 1 &&
+                        TextView::class.java.isAssignableFrom(it.parameterTypes[0])
+                }.createAfterHooks { param ->
+                    val tv = param.args[0] as? TextView ?: return@createAfterHooks
+                    if (statusBarClass.isInstance(tv)) {
+                        trackClockView(tv)
+                        reapplyStyleForClock(tv)
+                    }
+                }
+            }
+        }
+
+        // 防止 MiuiStatusBarClockController.onMiuiThemeChanged 重置字号和粗细
+        loadClassOrNull(
+            "com.android.systemui.statusbar.policy.MiuiStatusBarClockController",
+            lpparam.classLoader
+        )?.let { ctrlCls ->
+            runCatching {
+                ctrlCls.declaredMethods.filter {
+                    it.name.startsWith("onMiuiThemeChanged")
+                }.createAfterHooks { param ->
+                    val listeners = param.thisObject.getObjectFieldOrNull("mClockListeners") as? Iterable<*>
+                        ?: return@createAfterHooks
+                    for (item in listeners) {
+                        val tv = item as? TextView ?: continue
+                        if (statusBarClass.isInstance(tv)) {
+                            trackClockView(tv)
+                            reapplyStyleForClock(tv)
+                        }
+                    }
+                }
+            }
+        }
+
         // 当通知中心头部变为 VISIBLE 时立即同步一次隐藏期间跳过刷新的大时钟/日期时钟，避免首帧旧秒数
         loadClassOrNull(
             "com.android.systemui.controlcenter.shade.NotificationHeaderExpandController\$start\$1\$1",
@@ -380,6 +414,9 @@ object StatusBarClockNew : BaseHook() {
                     it.name == "onExpansionChanged" && it.parameterCount == 1
                 }.createAfterHooks { param ->
                     val progress = param.args[0] as? Float ?: return@createAfterHooks
+                    val prevProgress = lastCcExpansionProgress
+                    lastCcExpansionProgress = progress
+                    val startedExpanding = prevProgress <= 0.001f && progress > 0.001f
                     val fullyExpanded = progress >= 0.999f
                     val ccHeaderView = if (fullyExpanded) {
                         runCatching {
@@ -394,7 +431,7 @@ object StatusBarClockNew : BaseHook() {
                             secondsFrameCallback.refreshShownNow(skipCoveredStatusBar = false, includeHiddenStatusBarClock = true)
                         }
                         StatusBarRefreshClock.notifyStatusBarVisibilityChanged()
-                    } else if (progress <= 0.001f) {
+                    } else if (startedExpanding || progress <= 0.001f) {
                         StatusBarRefreshClock.notifyStatusBarVisibilityChanged()
                     }
                 }
@@ -440,8 +477,17 @@ object StatusBarClockNew : BaseHook() {
         }
     }
 
+    private fun isSecondClock(miuiClockName: String): Boolean {
+        return (ssRegex.containsMatchIn(getFormatS) && isSync && miuiClockName == "clock") ||
+            (ssRegex.containsMatchIn(getFormatS) && !isSync && (miuiClockName == "clock" || miuiClockName == "big_time")) ||
+            (ssRegex.containsMatchIn(getFormatB) && isSync && miuiClockName == "big_time") ||
+            (ssRegex.containsMatchIn(getFormatN) && miuiClockName == "date_time") ||
+            (ssRegex.containsMatchIn(getFormatP) && miuiClockName == "pad_clock")
+    }
+
     private fun applyMiuiClockStyleAndFormat(hook: HookParam) {
         val textV = hook.thisObject as TextView
+        trackClockView(textV)
         val context = textV.context
         val miuiClockName = getClockEntryName(textV) ?: return
         val isHide =
@@ -476,6 +522,16 @@ object StatusBarClockNew : BaseHook() {
             else -> -1f
         }
 
+        if (name == "clock") {
+            val wantMultiLine = getClockStyle != 0
+            if (wantMultiLine && text.isSingleLine) {
+                text.isSingleLine = false
+                text.maxLines = 2
+            } else if (!wantMultiLine && !text.isSingleLine) {
+                text.isSingleLine = true
+            }
+        }
+
         val expectedAlign = if (getClockStyle != 0 && name == "clock") {
             when (clockAlign) {
                 1 -> View.TEXT_ALIGNMENT_CENTER
@@ -505,42 +561,58 @@ object StatusBarClockNew : BaseHook() {
             "pad_clock" -> if (pClockVerticalOffset != 12) dp2px((pClockVerticalOffset - 12) * 0.5f) else 0
             else -> if (nClockVerticalOffset != 12) dp2px((nClockVerticalOffset - 12) * 0.5f) else 0
         }
-        if (name == "clock" && fixedWidth <= 30) {
-            val lp = text.layoutParams
-            if (lp != null && lp.width != ViewGroup.LayoutParams.WRAP_CONTENT) {
-                lp.width = ViewGroup.LayoutParams.WRAP_CONTENT
-                text.layoutParams = lp
+
+        if (shouldUseBold) {
+            if (text.typeface?.isBold != true) {
+                text.typeface = Typeface.DEFAULT_BOLD
+            }
+        } else if (text.typeface === Typeface.DEFAULT_BOLD) {
+            text.typeface = Typeface.DEFAULT
+        }
+
+        if (expectedTextSize > 0f) {
+            val expectedPx = TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP,
+                expectedTextSize,
+                text.resources.displayMetrics
+            )
+            if (Math.abs(text.textSize - expectedPx) > 0.5f) {
+                text.setTextSize(TypedValue.COMPLEX_UNIT_DIP, expectedTextSize)
             }
         }
 
-        val expectedWidth = if (name == "clock" && fixedWidth > 30) {
-            (text.resources.displayMetrics.density * fixedWidth).toInt()
-        } else ViewGroup.LayoutParams.WRAP_CONTENT
-
-        val old = styleSnapshotMap[text]
-        val newSnapshot = StyleSnapshot(
-            bold = shouldUseBold,
-            textSize = if (expectedTextSize > 0) expectedTextSize else text.textSize,
-            textAlignment = expectedAlign ?: text.textAlignment,
-            lineSpacingMult = expectedLineSpacingMult ?: 0.8f,
-            paddingLeft = left,
-            paddingTop = top,
-            paddingRight = right,
-            width = expectedWidth
-        )
-
-        if (old == newSnapshot) return
-
-        if (newSnapshot.bold) text.typeface = Typeface.DEFAULT_BOLD
-        if (expectedTextSize > 0) text.setTextSize(TypedValue.COMPLEX_UNIT_DIP, expectedTextSize)
-        if (expectedAlign != null) text.textAlignment = expectedAlign
-        if (expectedLineSpacingMult != null) text.setLineSpacing(0f, expectedLineSpacingMult)
-        text.setPaddingRelative(left, top, right, 0)
-        if (name == "clock" && fixedWidth > 30 && expectedWidth != text.width && expectedWidth > 0) {
-            text.width = expectedWidth
+        if (expectedAlign != null && text.textAlignment != expectedAlign) {
+            text.textAlignment = expectedAlign
         }
 
-        styleSnapshotMap[text] = newSnapshot
+        if (expectedLineSpacingMult != null && Math.abs(text.lineSpacingMultiplier - expectedLineSpacingMult) > 0.005f) {
+            text.setLineSpacing(0f, expectedLineSpacingMult)
+        }
+
+        if (text.paddingStart != left || text.paddingTop != top || text.paddingEnd != right || text.paddingBottom != 0) {
+            text.setPaddingRelative(left, top, right, 0)
+        }
+
+        if (name == "clock") {
+            if (fixedWidth > 30) {
+                val expectedWidth = (text.resources.displayMetrics.density * fixedWidth).toInt()
+                if (expectedWidth > 0 && text.width != expectedWidth) {
+                    val lp = text.layoutParams
+                    if (lp != null && lp.width != expectedWidth) {
+                        lp.width = expectedWidth
+                        text.layoutParams = lp
+                    } else if (lp == null) {
+                        text.width = expectedWidth
+                    }
+                }
+            } else {
+                val lp = text.layoutParams
+                if (lp != null && lp.width != ViewGroup.LayoutParams.WRAP_CONTENT) {
+                    lp.width = ViewGroup.LayoutParams.WRAP_CONTENT
+                    text.layoutParams = lp
+                }
+            }
+        }
     }
 
     private fun setMiuiClockFormat(context: Context?, name: String, textV: TextView?) {
@@ -872,6 +944,10 @@ object StatusBarClockNew : BaseHook() {
             BaseHook.registerHotReloadCleanup {
                 textView.removeOnAttachStateChangeListener(listener)
             }
+        }
+
+        fun trackPersistentClockView(textView: TextView) {
+            addClockViewState(textView)
         }
 
         private fun addClockViewState(textView: TextView) {

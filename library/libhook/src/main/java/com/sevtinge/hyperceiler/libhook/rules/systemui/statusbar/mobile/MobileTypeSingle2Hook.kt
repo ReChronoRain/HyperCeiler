@@ -30,6 +30,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.telephony.SubscriptionManager
+import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -84,12 +85,17 @@ import io.github.lingqiqi5211.ezhooktool.xposed.dsl.getObjectField
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.getObjectFieldAs
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.setAdditionalInstanceField
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.setObjectField
+import java.util.Collections
+import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
 import java.util.function.Consumer
 
 object MobileTypeSingle2Hook : BaseHook() {
     private const val LAST_BOUND_VIEW_MODEL_KEY = "mobile_type_single2_last_bound_vm"
+    private const val CUSTOM_VIS_FLOW_GEN_KEY = "mobile_type_single2_custom_vis_gen"
+    private const val ATTACH_LISTENER_KEY = "mobile_type_single2_attach_listener"
     private const val MODE4_FLOW_KEY = "MobileTypeSingle2Hook.mode4Visible"
+    private val hookGenerationToken = Any()
     private val useOs4Mode4Flow get() = Build.VERSION.SDK_INT == 37 &&
         mobileNetworkType == 4 && !showMobileType && !isEnableDouble
     private const val DATA_SIM_CONTEXT_KEY = "MobileTypeSingle2Hook.dataSimContext"
@@ -191,6 +197,25 @@ object MobileTypeSingle2Hook : BaseHook() {
                         runCatching { prepareMode4BeforeBind(chain.args.getOrNull(2)) }
                             .onFailure { XposedLog.w(TAG, lpparam.packageName, "Mode 4 pre-bind failed: ${it.message}") }
                     }
+                    runCatching {
+                        val vmImpl = chain.args.getOrNull(2)
+                        val cellVm = unwrapCellProviderViewModel(vmImpl)
+                        val iconInteractor = vmImpl?.getObjectField("iconInteractor")
+                        if (cellVm != null && iconInteractor != null) {
+                            if (cellVm.getAdditionalInstanceFieldAs<Any?>("interactor") == null) {
+                                cellVm.setAdditionalInstanceField("interactor", iconInteractor)
+                            }
+                            if (cellVm.getObjectField("wifiAvailable") == null) {
+                                runCatching {
+                                    cellVm.setObjectField("wifiAvailable", iconInteractor.getObjectField("wifiAvailable"))
+                                }
+                            }
+                            val os4SubId = runCatching { iconInteractor.getObjectFieldAs<Int>("subId") }.getOrNull()
+                            if (os4SubId != null) {
+                                ensureCustomVisibilityFlow(cellVm, iconInteractor, null, os4SubId)
+                            }
+                        }
+                    }
                     val result = chain.proceed() // Native bind must run exactly once.
                     runCatching { applyOs4ViewModelAfterBind(chain.args.getOrNull(2)) }
                         .onFailure { XposedLog.w(TAG, lpparam.packageName, "OS4 post-bind failed: ${it.message}") }
@@ -203,6 +228,9 @@ object MobileTypeSingle2Hook : BaseHook() {
                 val miuiInteractor = param.args[2]
 
                 viewModel.setAdditionalInstanceField("interactor", interactor)
+                if (miuiInteractor != null) {
+                    viewModel.setAdditionalInstanceField("miuiInteractor", miuiInteractor)
+                }
                 viewModel.setObjectField(
                     "wifiAvailable",
                     miuiInteractor?.getObjectField("wifiAvailable")
@@ -223,9 +251,24 @@ object MobileTypeSingle2Hook : BaseHook() {
         modernStatusBarMobileView.findAllMethods { name("constructAndBind") }
             .forEach { method ->
                 method.createInterceptHook { chain ->
+                    val preViewModel = runCatching { resolveConstructAndBindViewModel(chain.args.toList()) }.getOrNull()
+                    if (preViewModel != null) {
+                        runCatching {
+                            val preInteractor = runCatching {
+                                preViewModel.getAdditionalInstanceFieldAs<Any>("interactor")
+                            }.getOrNull()
+                            val preMiuiInteractor = runCatching {
+                                preViewModel.getAdditionalInstanceFieldAs<Any>("miuiInteractor")
+                            }.getOrNull()
+                            val preSubId = resolveSubId(preViewModel, preInteractor, preMiuiInteractor)
+                            if (preSubId != null && preSubId != -1) {
+                                ensureCustomVisibilityFlow(preViewModel, preInteractor, preMiuiInteractor, preSubId)
+                            }
+                        }
+                    }
                     val result = chain.proceed()
                     val rootView = result as? ViewGroup ?: return@createInterceptHook result
-                    val viewModel = resolveConstructAndBindViewModel(chain.args.toList())
+                    val viewModel = preViewModel ?: resolveConstructAndBindViewModel(chain.args.toList())
                         ?: return@createInterceptHook result
                     bindConstructedMobileViewIfNeeded(rootView, viewModel)
                     result
@@ -366,6 +409,10 @@ object MobileTypeSingle2Hook : BaseHook() {
     @SuppressLint("MissingPermission")
     private fun applyViewModelState(viewModel: Any, interactor: Any?, subId: Int) {
         val slotIndex = SubscriptionManager.getSlotIndex(subId)
+        val miuiInteractor = runCatching {
+            viewModel.getAdditionalInstanceFieldAs<Any>("miuiInteractor")
+        }.getOrNull()
+        ensureCustomVisibilityFlow(viewModel, interactor, miuiInteractor, subId)
         if (isEnableDouble) {
             viewModel.getObjectField("showName")?.let { originalFlow ->
                 showNameFlowProxy.setupForSlot(
@@ -508,6 +555,11 @@ object MobileTypeSingle2Hook : BaseHook() {
         if (slotIndex == -1) return
         cacheBoundView(subId, rootView)
 
+        val miuiInteractor = runCatching {
+            viewModel.getAdditionalInstanceFieldAs<Any>("miuiInteractor")
+        }.getOrNull()
+        ensureCustomVisibilityFlow(viewModel, interactor, miuiInteractor, subId)
+
         val mobileGroup = rootView.findViewByIdName("mobile_group") as LinearLayout
         val containerLeft = mobileGroup.findViewByIdName("mobile_signal_container") as ViewGroup
 
@@ -515,7 +567,7 @@ object MobileTypeSingle2Hook : BaseHook() {
         if (showMobileType) {
             containerLeft.findViewByIdName("mobile_type")?.let { containerLeft.removeView(it) }
             val textView = mobileGroup.findViewByIdName("mobile_type_single") as TextView
-            if (!getLocation) {
+            if (!getLocation && mobileGroup.getChildAt(mobileGroup.childCount - 1) !== textView) {
                 mobileGroup.removeView(textView)
                 mobileGroup.addView(textView)
             }
@@ -529,107 +581,176 @@ object MobileTypeSingle2Hook : BaseHook() {
             )
         }
 
-        if (showMobileType) {
-            // ===== 大 5G 可见性 =====
-            // 双排模式下 slot 1+ 整个视图已被 MobilePublicHookV 隐藏，跳过避免无效 Flow 订阅
-            if (isEnableDouble && slotIndex != 0) {
-                return
-            }
-            if ((mobileNetworkType == 0 || mobileNetworkType == 2) && isEnableDouble) {
-                syncWifiDefaultConnectionSnapshot(interactor)
-            }
+        if (isEnableDouble && slotIndex != 0) {
+            return
+        }
+        if (showMobileType && (mobileNetworkType == 0 || mobileNetworkType == 2) && isEnableDouble) {
+            syncWifiDefaultConnectionSnapshot(interactor ?: miuiInteractor)
+        }
 
+        applyBoundViewState(rootView)
+    }
+
+    private fun resolveSubId(viewModel: Any, interactor: Any?, miuiInteractor: Any?): Int? {
+        return runCatching { miuiInteractor?.getObjectFieldAs<Int>("subId") }.getOrNull()
+            ?: runCatching { interactor?.getObjectFieldAs<Int>("subId") }.getOrNull()
+            ?: runCatching { viewModel.getObjectFieldAs<Int>("subId") }.getOrNull()
+    }
+
+    private fun resolveDefaultConnections(interactor: Any?, miuiInteractor: Any?): Any? {
+        return runCatching {
+            interactor?.getObjectFieldAs<Any>("connectRepo")
+                ?.getObjectFieldAs<Any>("defaultConnections")
+        }.getOrNull() ?: runCatching {
+            miuiInteractor?.getObjectFieldAs<Any>("connectRepo")
+                ?.getObjectFieldAs<Any>("defaultConnections")
+        }.getOrNull()
+    }
+
+    /**
+     * 在 MiuiMobileIconBinder.bind() 订阅前一次性替换 ViewModel 的可见性 StateFlow，
+     * 避免首视图绑定到原生始终发射 false 的 Flow，也避免每次 constructAndBind 重复覆写
+     * 导致旧视图失联、泄漏协程或网络类型图标偶发消失。
+     */
+    @SuppressLint("MissingPermission")
+    private fun ensureCustomVisibilityFlow(
+        viewModel: Any,
+        interactor: Any?,
+        miuiInteractor: Any?,
+        subId: Int
+    ) {
+        val prevToken = runCatching {
+            viewModel.getAdditionalInstanceFieldAs<Any>(CUSTOM_VIS_FLOW_GEN_KEY)
+        }.getOrNull()
+        if (prevToken === hookGenerationToken) return
+
+        val slotIndex = SubscriptionManager.getSlotIndex(subId)
+        if (slotIndex < 0) return
+
+        viewModel.setAdditionalInstanceField(CUSTOM_VIS_FLOW_GEN_KEY, hookGenerationToken)
+
+        if (showMobileType) {
             when (mobileNetworkType) {
                 0, 2 -> {
-                    viewModel.setObjectField("mobileTypeSingleVisible", newReadonlyStateFlow(false))
+                    val visibleFlow = newReadonlyStateFlow(false)
+                    viewModel.setObjectField("mobileTypeSingleVisible", visibleFlow)
 
-                    val defaultConnections = runCatching {
-                        interactor?.getObjectFieldAs<Any>("connectRepo")
-                            ?.getObjectFieldAs<Any>("defaultConnections")
-                    }.getOrNull()
-
+                    val defaultConnections = resolveDefaultConnections(interactor, miuiInteractor)
                     if (defaultConnections != null) {
                         bindMobileTypeSingleVisibilityWithDefaultConnections(
-                            viewModel = viewModel,
+                            visibleFlow = visibleFlow,
                             defaultConnections = defaultConnections,
                             subId = subId
                         )
                     } else {
-                        bindMobileTypeSingleVisibilityWithWifiFlow(
-                            viewModel = viewModel,
-                            wifiFlow = viewModel.getObjectFieldAs("wifiAvailable"),
-                            subId = subId
-                        )
+                        val wifiFlow = viewModel.getObjectField("wifiAvailable")
+                        if (wifiFlow != null) {
+                            bindMobileTypeSingleVisibilityWithWifiFlow(
+                                visibleFlow = visibleFlow,
+                                wifiFlow = wifiFlow,
+                                subId = subId
+                            )
+                        } else {
+                            val initialVisible = !(safeIsWifiConnected() ?: false)
+                            setStateFlowValue(visibleFlow, initialVisible)
+                            renderStateStore.updateMobileTypeSingleVisible(subId, initialVisible)
+                        }
                     }
                 }
-                1 -> viewModel.setObjectField("mobileTypeSingleVisible", newReadonlyStateFlow(true))
-                3 -> viewModel.setObjectField("mobileTypeSingleVisible", newReadonlyStateFlow(false))
+                1 -> {
+                    viewModel.setObjectField("mobileTypeSingleVisible", newReadonlyStateFlow(true))
+                    renderStateStore.updateMobileTypeSingleVisible(subId, true)
+                }
+                3 -> {
+                    viewModel.setObjectField("mobileTypeSingleVisible", newReadonlyStateFlow(false))
+                    renderStateStore.updateMobileTypeSingleVisible(subId, false)
+                }
                 else -> Unit
             }
-            applyBoundViewState(rootView)
             return
         }
 
         // ===== 小 5G 可见性 =====
-        // 双排的 slot 1+ 整个视图已被 MobilePublicHookV 隐藏
-        if (isEnableDouble && slotIndex != 0) {
-            return
-        }
-
         when (mobileNetworkType) {
             2 -> {
-                val wifiFlow = viewModel.getObjectFieldAs<Any>("wifiAvailable")
-                val initWifiOn = runCatching { getStateFlowValue(wifiFlow) as Boolean }
-                    .getOrElse { safeIsWifiConnected() ?: false }
+                val wifiFlow = viewModel.getObjectField("wifiAvailable")
+                val initWifiOn = runCatching { wifiFlow?.let { getStateFlowValue(it) as? Boolean } }.getOrNull()
+                    ?: safeIsWifiConnected()
+                    ?: false
                 val flow = newReadonlyStateFlow(!initWifiOn)
                 viewModel.setObjectField("mobileTypeVisible", flow)
-                MiuiStub.javaAdapter.alwaysCollectFlow(
-                    wifiFlow,
-                    Consumer<Boolean> { wifiOn -> setStateFlowValue(flow, !wifiOn) }
-                )
+                renderStateStore.updateMobileTypeVisible(subId, !initWifiOn)
+                if (wifiFlow != null) {
+                    MiuiStub.javaAdapter.alwaysCollectFlow(
+                        wifiFlow,
+                        Consumer<Boolean> { wifiOn ->
+                            val visible = !wifiOn
+                            setStateFlowValue(flow, visible)
+                            renderStateStore.updateMobileTypeVisible(subId, visible)
+                            scheduleRefreshBoundViews()
+                        }
+                    )
+                }
             }
-            1 -> viewModel.setObjectField("mobileTypeVisible", newReadonlyStateFlow(true))
-            3 -> viewModel.setObjectField("mobileTypeVisible", newReadonlyStateFlow(false))
+            1 -> {
+                viewModel.setObjectField("mobileTypeVisible", newReadonlyStateFlow(true))
+                renderStateStore.updateMobileTypeVisible(subId, true)
+            }
+            3 -> {
+                viewModel.setObjectField("mobileTypeVisible", newReadonlyStateFlow(false))
+                renderStateStore.updateMobileTypeVisible(subId, false)
+            }
             4 -> if (!useOs4Mode4Flow) {
-                val wifiFlow = viewModel.getObjectFieldAs<Any>("wifiAvailable")
-                val dataConnectedFlow = interactor?.getObjectFieldAs<Any>("isDataConnected")
+                val wifiFlow = viewModel.getObjectField("wifiAvailable")
+                val dataConnectedFlow = runCatching {
+                    interactor?.getObjectField("isDataConnected")
+                }.getOrNull() ?: runCatching {
+                    interactor?.callMethodOrNull("isDataConnected")
+                }.getOrNull()
 
-                // 先读当前值
-                val initWifiOn = runCatching { getStateFlowValue(wifiFlow) as Boolean }.getOrDefault(false)
-                val initDataConnected = runCatching { getStateFlowValue(dataConnectedFlow) as Boolean }.getOrDefault(false)
+                val initWifiOn = runCatching { wifiFlow?.let { getStateFlowValue(it) as? Boolean } }.getOrNull()
+                    ?: false
+                val initDataConnected = runCatching { dataConnectedFlow?.let { getStateFlowValue(it) as? Boolean } }.getOrNull()
+                    ?: false
 
                 val flow = newReadonlyStateFlow(!initWifiOn && initDataConnected)
                 viewModel.setObjectField("mobileTypeVisible", flow)
+                renderStateStore.updateMobileTypeVisible(subId, !initWifiOn && initDataConnected)
 
                 var wifiOn = initWifiOn
                 var dataConnected = initDataConnected
 
-                MiuiStub.javaAdapter.alwaysCollectFlow(
-                    wifiFlow,
-                    Consumer<Boolean> { on ->
-                        wifiOn = on
-                        setStateFlowValue(flow, !wifiOn && dataConnected)
-                    }
-                )
+                if (wifiFlow != null) {
+                    MiuiStub.javaAdapter.alwaysCollectFlow(
+                        wifiFlow,
+                        Consumer<Boolean> { on ->
+                            wifiOn = on
+                            val visible = !wifiOn && dataConnected
+                            setStateFlowValue(flow, visible)
+                            renderStateStore.updateMobileTypeVisible(subId, visible)
+                            scheduleRefreshBoundViews()
+                        }
+                    )
+                }
 
                 dataConnectedFlow?.let {
                     MiuiStub.javaAdapter.alwaysCollectFlow(
                         it,
                         Consumer<Boolean> { connected ->
                             dataConnected = connected
-                            setStateFlowValue(flow, !wifiOn && dataConnected)
+                            val visible = !wifiOn && dataConnected
+                            setStateFlowValue(flow, visible)
+                            renderStateStore.updateMobileTypeVisible(subId, visible)
+                            scheduleRefreshBoundViews()
                         }
                     )
                 }
             }
             else -> Unit
         }
-
-        applyBoundViewState(rootView)
     }
 
-    private fun bindMobileTypeSingleVisibilityWithWifiFlow(viewModel: Any, wifiFlow: Any, subId: Int) {
-        val visibleFlow = viewModel.getObjectField("mobileTypeSingleVisible")
+    private fun bindMobileTypeSingleVisibilityWithWifiFlow(visibleFlow: Any, wifiFlow: Any, subId: Int) {
         val wifiFromFlow = runCatching { getStateFlowValue(wifiFlow) as Boolean }.getOrNull()
         val wifiConnectedNow = safeIsWifiConnected() ?: wifiFromFlow ?: false
         val initialVisible = !wifiConnectedNow
@@ -641,29 +762,32 @@ object MobileTypeSingle2Hook : BaseHook() {
                 val visible = !wifiOn
                 setStateFlowValue(visibleFlow, visible)
                 renderStateStore.updateMobileTypeSingleVisible(subId, visible)
+                scheduleRefreshBoundViews()
             }
         )
     }
 
-    private fun bindMobileTypeSingleVisibilityWithDefaultConnections(viewModel: Any, defaultConnections: Any, subId: Int) {
-        val visibleFlow = viewModel.getObjectField("mobileTypeSingleVisible")
-        val initialIsWifiDefault = runCatching {
+    private fun bindMobileTypeSingleVisibilityWithDefaultConnections(visibleFlow: Any, defaultConnections: Any, subId: Int) {
+        val rawInitial = runCatching {
             getStateFlowValue(defaultConnections)
                 ?.getObjectField("wifi")
                 ?.getBooleanField("isDefault")
-        }.getOrNull() ?: (safeIsWifiConnected() ?: false)
+        }.getOrNull()
+        val initialIsWifiDefault = normalizeWifiDefaultConnection(rawInitial, safeIsWifiConnected()) ?: false
         val initialVisible = !initialIsWifiDefault
         setStateFlowValue(visibleFlow, initialVisible)
         renderStateStore.updateMobileTypeSingleVisible(subId, initialVisible)
         MiuiStub.javaAdapter.alwaysCollectFlow(
             defaultConnections,
             Consumer<Any> { conn ->
-                val isWifiDefault = runCatching {
+                val rawIsWifiDefault = runCatching {
                     conn.getObjectField("wifi")?.getBooleanField("isDefault")
-                }.getOrNull() ?: (safeIsWifiConnected() ?: false)
+                }.getOrNull()
+                val isWifiDefault = normalizeWifiDefaultConnection(rawIsWifiDefault, safeIsWifiConnected()) ?: false
                 val visible = !isWifiDefault
                 setStateFlowValue(visibleFlow, visible)
                 renderStateStore.updateMobileTypeSingleVisible(subId, visible)
+                scheduleRefreshBoundViews()
             }
         )
     }
@@ -829,15 +953,30 @@ object MobileTypeSingle2Hook : BaseHook() {
     }
 
     private fun cacheBoundView(subId: Int, rootView: ViewGroup) {
-        val views = boundViews.computeIfAbsent(subId) { linkedSetOf() }
-        val iter = views.iterator()
-        while (iter.hasNext()) {
-            val view = iter.next()
-            if (!view.isAttachedToWindow || view === rootView) {
-                iter.remove()
-            }
+        val views = boundViews.computeIfAbsent(subId) {
+            Collections.synchronizedSet(Collections.newSetFromMap(WeakHashMap()))
         }
         views.add(rootView)
+        val existingListener = runCatching {
+            rootView.getAdditionalInstanceFieldAs<View.OnAttachStateChangeListener>(ATTACH_LISTENER_KEY)
+        }.getOrNull()
+        if (existingListener == null) {
+            val listener = object : View.OnAttachStateChangeListener {
+                @SuppressLint("MissingPermission")
+                override fun onViewAttachedToWindow(v: View) {
+                    val vg = v as? ViewGroup ?: return
+                    applyBoundViewState(vg)
+                }
+
+                override fun onViewDetachedFromWindow(v: View) {}
+            }
+            rootView.setAdditionalInstanceField(ATTACH_LISTENER_KEY, listener)
+            rootView.addOnAttachStateChangeListener(listener)
+            BaseHook.registerHotReloadCleanup {
+                rootView.removeOnAttachStateChangeListener(listener)
+                BaseHook.removeAdditionalInstanceField(rootView, ATTACH_LISTENER_KEY)
+            }
+        }
     }
 
     private fun scheduleRefreshBoundViews() {
@@ -850,11 +989,9 @@ object MobileTypeSingle2Hook : BaseHook() {
         if (boundViews.isEmpty()) return
         val wifiConnectedNow = safeIsWifiConnected()
         boundViews.values.forEach { viewSet ->
-            val iter = viewSet.iterator()
-            while (iter.hasNext()) {
-                val rootView = iter.next()
+            val snapshot = synchronized(viewSet) { viewSet.toList() }
+            for (rootView in snapshot) {
                 if (!rootView.isAttachedToWindow) {
-                    iter.remove()
                     continue
                 }
                 applyBoundViewState(rootView, wifiConnectedNow)

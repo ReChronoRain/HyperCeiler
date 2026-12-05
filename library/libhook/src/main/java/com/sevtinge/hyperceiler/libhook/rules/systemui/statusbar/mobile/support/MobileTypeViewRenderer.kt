@@ -22,6 +22,7 @@ package com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.mobile.support
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.core.view.isVisible
+import java.lang.reflect.Method
 
 internal class MobileTypeViewRenderer(
     private val showMobileType: Boolean,
@@ -30,6 +31,21 @@ internal class MobileTypeViewRenderer(
     private val visibilityResolver: MobileTypeVisibilityResolver,
     private val updateMobileTypeDrawable: (imageView: ImageView, showName: String) -> Unit,
 ) {
+    @Volatile private var displayableCheckedClass: Class<*>? = null
+    @Volatile private var setIconVisibleMethod: Method? = null
+    @Volatile private var getIslandStateMethod: Method? = null
+
+    private fun resolveDisplayableMethods(cls: Class<*>) {
+        if (displayableCheckedClass === cls) return
+        setIconVisibleMethod = runCatching {
+            cls.getMethod("setIconVisible", Boolean::class.javaPrimitiveType)
+        }.getOrNull()
+        getIslandStateMethod = runCatching {
+            cls.getMethod("getIslandState")
+        }.getOrNull()
+        displayableCheckedClass = cls
+    }
+
     fun applyLargeMobileType(textView: TextView?, showName: String, largeTypeVisible: Boolean) {
         if (textView == null) return
 
@@ -39,7 +55,18 @@ internal class MobileTypeViewRenderer(
             textView.text = showName
         }
         if (showMobileType) {
-            textView.isVisible = largeTypeVisible && displayName.isNotEmpty()
+            val shouldShow = largeTypeVisible && displayName.isNotEmpty()
+            resolveDisplayableMethods(textView.javaClass)
+            runCatching { setIconVisibleMethod?.invoke(textView, shouldShow) }
+            val hiddenByIsland = runCatching {
+                (getIslandStateMethod?.invoke(textView) as? Int) == 10
+            }.getOrDefault(false)
+            if (!hiddenByIsland) {
+                textView.isVisible = shouldShow
+                if (shouldShow && textView.alpha < 0.99f) {
+                    textView.alpha = 1f
+                }
+            }
         }
     }
 
