@@ -26,6 +26,7 @@ import com.sevtinge.hyperceiler.libhook.rules.powerkeeper.DisableGetDisplayCtrlC
 import com.sevtinge.hyperceiler.libhook.rules.powerkeeper.DontKillApps;
 import com.sevtinge.hyperceiler.libhook.rules.powerkeeper.GmsDozeFix;
 import com.sevtinge.hyperceiler.libhook.rules.powerkeeper.LockMaxFps;
+import com.sevtinge.hyperceiler.libhook.rules.powerkeeper.LockThermalMaxFps;
 import com.sevtinge.hyperceiler.libhook.rules.powerkeeper.PreventBatteryWitelist;
 
 @HookBase(targetPackage = "com.miui.powerkeeper")
@@ -38,6 +39,7 @@ public class PowerKeeper extends BaseLoad {
         initHook(new GmsDozeFix(), PrefsBridge.getBoolean("powerkeeper_gms_doze_fix"));
         initHook(new DisableGetDisplayCtrlCode(), PrefsBridge.getBoolean("powerkeeper_disable_get_display_ctrl_code"));
         initHook(LockMaxFps.INSTANCE, PrefsBridge.getBoolean("powerkeeper_lock_max_fps"));
+        initHook(LockThermalMaxFps.INSTANCE, PrefsBridge.getBoolean("powerkeeper_lock_thermal_max_fps"));
         initHook(DontKillApps.INSTANCE, PrefsBridge.getBoolean("powerkeeper_do_not_kill_apps"));
 
         // DexKit 规则（集中入队，统一并行解析）
