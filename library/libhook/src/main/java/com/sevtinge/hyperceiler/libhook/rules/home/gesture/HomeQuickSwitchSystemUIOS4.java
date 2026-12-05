@@ -55,6 +55,7 @@ public final class HomeQuickSwitchSystemUIOS4 extends BaseHook {
         try {
             Context system=ContextUtils.getContextNoError(ContextUtils.FlAG_ONLY_ANDROID);
             if(system==null)throw new IllegalStateException("package context not ready");
+            if(!ensureDexKitLibraryLoaded(system))throw new IllegalStateException("libdexkit.so unavailable in SystemUI process");
             android.content.pm.ApplicationInfo app=system.getPackageManager().getApplicationInfo(
                 "com.android.systemui",android.content.pm.PackageManager.GET_SHARED_LIBRARY_FILES);
             java.util.Set<String> sources=new java.util.LinkedHashSet<>();sources.add(app.sourceDir);
@@ -73,6 +74,48 @@ public final class HomeQuickSwitchSystemUIOS4 extends BaseHook {
             if(finish==null)throw new NoSuchMethodException("original back cleanup contract");
             return true;
         }catch(Exception ex){log("source-set resolution declined",ex);return false;}
+    }
+    /**
+     * 改动日志 (2026.12.06)：
+     * SystemUI 进程里这条规则是唯一的 DexKit 使用者，而它直接用 DexKitBridge.create() 扫多份 dex，
+     * 绕过了 DexKitCacheManager 的按需加载，于是 libdexkit.so 从未被 System.loadLibrary 加载过。
+     * 设备日志（25102RKBEC / OS4.0.8.0，模块 r4858）表现为
+     * `UnsatisfiedLinkError: No implementation found for long DexKitBridge.nativeInitDexKit ... is the library loaded`，
+     * initDexKit 整条失败、速切手势不生效；其他进程里因为先有别的 DexKit 规则跑过，才掩盖了这个问题。
+     * 这里按 `System.loadLibrary` → 模块 nativeLibraryDir 绝对路径 的顺序兜底
+     * （与 NativeHomeHooksOS4#loadLibrary 同一套兜底思路）。
+     */
+    private static volatile boolean dexKitLibraryLoaded;
+    private static boolean ensureDexKitLibraryLoaded(Context system) {
+        if(dexKitLibraryLoaded)return true;
+        synchronized(HomeQuickSwitchSystemUIOS4.class) {
+            if(dexKitLibraryLoaded)return true;
+            Throwable failure=null;
+            try {
+                System.loadLibrary("dexkit");
+            }catch(Throwable first) {
+                failure=first;
+                try {
+                    String directory=system.getPackageManager()
+                        .getApplicationInfo("com.sevtinge.hyperceiler",0).nativeLibraryDir;
+                    if(directory!=null&&!directory.isEmpty()) {
+                        System.load(directory+"/libdexkit.so");
+                        failure=null;
+                    }
+                }catch(Throwable second) {
+                    second.addSuppressed(first);
+                    failure=second;
+                }
+            }
+            if(failure==null) {
+                dexKitLibraryLoaded=true;
+            }else if(failure instanceof Exception) {
+                log("dexkit native library unavailable",(Exception)failure);
+            }else {
+                log("dexkit native library unavailable: "+failure,null);
+            }
+            return dexKitLibraryLoaded;
+        }
     }
     private static Field onlyField(Class<?> owner,Class<?> type) throws Exception {
         Field found=null;
