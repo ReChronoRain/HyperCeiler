@@ -43,6 +43,16 @@ import java.util.List;
  * <p>
  * 旧世代（3.0.x 及更早）仍是 {@code "/system/bin/"} 加一堆 boolean 检测方法的形态，
  * 该锚点保留为新锚点落空后的回退，两条路径互斥。
+ * <p>
+ * 改动日志 (2026.12.06)：本 ROM（guardprovider 1.8.5-20231123.1，OS4.0.8）两条锚点都真失配，
+ * 离线反汇编复算：{@code "root manager found: "} 0 命中、{@code "/system/bin/"} 0 命中；
+ * 该版本是病毒扫描引擎宿主（自有类只有 GuardApplication / GuardProvider / SecurityService /
+ * MiEngine 等 23 个），自身没有 root / 环境检查实现。包内唯一的 root 检测来自内置的 Firebase
+ * Crashlytics（{@code p1/h.z()Z}，特征串 {@code "/system/app/Superuser.apk"} + {@code "/system/xbin/su"}），
+ * 但 {@code p1/*} 只被 Crashlytics 内部类引用、{@code com.miui.guardprovider} 对它的引用为 0，
+ * 不属于本功能目标，不新增锚点。改为设计性干净跳过：initDexKit() 固定返回 true，
+ * init() 判空后打 W 说明 ROM 已移除并返回，不再出现 {@code Skip hook because initDexKit returned false}。
+ * 复算细节见 .tmp/dexlab/pi-DisableRootedCheck.md。
  */
 public class DisableRootedCheck extends BaseHook {
 
@@ -59,11 +69,14 @@ public class DisableRootedCheck extends BaseHook {
 
     @Override
     protected boolean initDexKit() {
-        mRootManagerCheckMethod = optionalMember("RootManagerCheck", bridge -> bridge.findMethod(FindMethod.create()
+        // 用 optionalMemberList 而不是 optionalMember：0 命中只落一个空列表并静默缓存，
+        // 不会每次进程启动都走一次「Optional DexKit member failed」的异常栈。
+        List<Method> rootManagerChecks = optionalMemberList("RootManagerCheck", bridge -> bridge.findMethod(FindMethod.create()
             .matcher(MethodMatcher.create()
                 .usingStrings("root manager found: ")
                 .returnType(boolean.class)
-            )).singleOrNull());
+            )));
+        mRootManagerCheckMethod = rootManagerChecks.size() == 1 ? rootManagerChecks.get(0) : null;
 
         if (mRootManagerCheckMethod == null) {
             // 旧世代回退：su 路径与 Build.TAGS 检测是独立的 boolean 方法。
@@ -73,16 +86,16 @@ public class DisableRootedCheck extends BaseHook {
                     .returnType(boolean.class)
                 )));
         }
-
-        if (mRootManagerCheckMethod == null && mLegacyCheckMethods.isEmpty()) {
-            XposedLog.w(TAG, getPackageName(), "root check anchors are missing, skip");
-            return false;
-        }
         return true;
     }
 
     @Override
     public void init() {
+        if (mRootManagerCheckMethod == null && mLegacyCheckMethods.isEmpty()) {
+            XposedLog.w(TAG, getPackageName(), "root check anchors are absent in this ROM; skip");
+            return;
+        }
+
         if (mRootManagerCheckMethod != null) {
             XposedLog.d(TAG, getPackageName(), "Hooking root manager check: " + mRootManagerCheckMethod);
             hookMethod(mRootManagerCheckMethod, returnConstant(false));
