@@ -26,8 +26,15 @@ inline bool new_install_asset(uint64_t text) {
 }
 // These paths are enabled only after validating the original allocator instructions.
 // Execute on the Dart mutator thread, never from settings/Binder/background workers.
-inline uint64_t clone_color(uint64_t color, uint64_t thread, int32_t argb, const home_dynamic::ColorLayout &layout) {
-    if (!layout.usable() || argb == -1 || !(color & 1U) || !thread) return color;
+// Legacy -1 means "use launcher color"; an explicit white is the unsigned ARGB value.
+constexpr int64_t kDefaultColor = -1;
+constexpr int64_t title_color_value(int32_t argb, bool force_white) {
+    if (argb == -1 && !force_white) return kDefaultColor;
+    return static_cast<uint32_t>(argb);
+}
+
+inline uint64_t clone_color(uint64_t color, uint64_t thread, int64_t argb, const home_dynamic::ColorLayout &layout) {
+    if (!layout.usable() || argb == kDefaultColor || !(color & 1U) || !thread) return color;
     uint64_t header = 0, top = 0, end = 0;
     std::memcpy(&header, reinterpret_cast<const void *>(color - 1), 8);
     if (((header >> 12) & 0xfffffU) != (layout.tag >> 12)) return color;

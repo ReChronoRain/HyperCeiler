@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 #pragma once
 #include "home_recent_dismiss.h"
+#include <algorithm>
 namespace home_layout::features::close_haptic {
 using namespace home_dynamic;
 struct Plan {uint32_t commit=0,stock=0,after_stock=0;};
@@ -73,6 +74,24 @@ inline constexpr uint32_t arm[]={
     0xaa0203e1u,0xaa1003e2u,0x94169f29u,0xaa1603e0u,0xaa1d03efu,0xa8c179fdu,0xd65f03c0u,0x9143ab69u,
     0xf9409129u,0x942789d6u,
 };
+// The original hero-interrupt call now takes pooled arguments in x4. Its
+// fallthrough and incoming branch still execute the call; only branches to
+// code strictly past that call need to advance over the two new instructions.
+inline constexpr size_t kHeroInterrupt=243;
+inline constexpr size_t kHeroArgs=2;
+inline constexpr auto vertical_hero_args=[] {
+    std::array<uint32_t,std::size(vertical)+kHeroArgs> shape{};
+    for(size_t i=0;i<std::size(vertical);++i){
+        auto w=vertical[i];
+        if(i<kHeroInterrupt&&(w&0xff000010u)==0x54000000u
+            &&int64_t(i)+(int32_t(w<<8)>>13)>int64_t(kHeroInterrupt))
+            w+=kHeroArgs<<5;
+        shape[i+(i>=kHeroInterrupt?kHeroArgs:0)]=w;
+    }
+    shape[kHeroInterrupt]=0x91400364u;   // add x4, pp, #pool page
+    shape[kHeroInterrupt+1]=0xf9400084u; // ldr x4, [x4, #pool slot]
+    return shape;
+}();
 inline constexpr uint32_t impact[]={
     0xa9bf79fdu,0xaa0f03fdu,0xd100c1efu,0xf81f83b6u,0xf9402f60u,0x97fd3290u,0xf9402f70u,0xf9565f7eu,
     0xa90141feu,0xf9701f70u,0x91414f7eu,0xf94693deu,0xa90041feu,0xf94b5f64u,0x94073d12u,0xaa0003e1u,
@@ -80,27 +99,38 @@ inline constexpr uint32_t impact[]={
 };
 }
 inline std::optional<Plan> resolve(const auto& code){
-    const Function *vertical=nullptr,*arm=nullptr,*impact=nullptr;
+    const Function *vertical=nullptr,*arm=nullptr;
+    std::vector<const Function*> impacts;
     for(const auto& f:code.functions()){
-        if(dismiss::matches(f,shapes::vertical)){if(vertical)return {};vertical=&f;}
+        if(dismiss::matches(f,shapes::vertical)||dismiss::matches(f,shapes::vertical_hero_args)){
+            if(vertical)return {};vertical=&f;
+        }
         if(dismiss::matches(f,shapes::arm)){if(arm)return {};arm=&f;}
-        if(dismiss::matches(f,shapes::impact)){if(impact)return {};impact=&f;}
+        // The impact wrapper differs across builds only in its shared-stub tail branch,
+        // whose displacement follows the image layout once the long B is masked like a
+        // BL. Structural shape matches alone are therefore ambiguous; the wrapper this
+        // owner actually invokes is picked by the call linkage below, and the produced
+        // plan records only vertical-internal offsets.
+        if(dismiss::matches(f,shapes::impact))impacts.push_back(&f);
     }
-    if(!vertical||!arm||!impact)return {};
+    if(!vertical||!arm||impacts.empty())return {};
     const auto& b=vertical->words;const auto& a=arm->words;
     // Same animation field, and the two already guarded success/cancel arms
     // must use the same original Value.to implementation.
+    const size_t cancel_value=b.size()==shapes::vertical_hero_args.size()?296+shapes::kHeroArgs:296;
     if(imm9(a[18])!=imm9(b[169])||!dismiss::call(*vertical,193)
-        ||dismiss::call(*vertical,193)!=dismiss::call(*vertical,296))return {};
+        ||dismiss::call(*vertical,193)!=dismiss::call(*vertical,cancel_value))return {};
     Plan out;
     for(size_t i=1;i+4<b.size();++i){
         const auto to=dismiss::call(*vertical,i);
+        const bool impact_call=std::any_of(impacts.begin(),impacts.end(),
+            [&](const Function*f){return f->va==to;});
         if(to==arm->va){
             if(!ldx(b[i-1],29,1)||imm9(b[i-1])!=imm9(b[3])||!ldx(b[i+1],29,0)
                 ||!ldw(b[i+2],0,1)||b[i+3]!=0x8b1c8021u||b[i+4]!=0x6b16003fu)return {};
             if(out.commit)return {};out.commit=vertical->va+uint32_t((i+1)*4);
         }
-        if(to==impact->va){
+        if(impact_call){
             if(i<7||!ldx(b[i+1],29,0)||imm9(b[i+1])!=imm9(b[3]))return {};
             const size_t start=i-7;
             if((b[start]&0xffc003ffu)!=0x91400371u)return {};

@@ -36,6 +36,17 @@ removed (recoverable from Git history).
 
 ## Resolution and safety boundary
 
+The extended callback path derives its two scale notifier fields and alpha
+notifier from the current executable. It requires the callback's projection
+commit callee to match setTo's final consumer and verifies all three source to
+receiver transfers. Boxed setter arguments are identified by the last compressed
+definition of the actual x1 argument, so an earlier source-object read cannot
+silently substitute for the receiver. The original two-call callback remains
+accepted. `run_motion_callback.py` covers both shapes and corrupt projection
+instructions; `DockNativeResolverTest` also checks the complete device image,
+relocation, missing projection commit and ambiguous mappings. Offline resolution
+does not prove live animation behavior; that requires the CI APK on-device.
+
 1. Parse only this process's explicit, file-backed, non-writable executable
    `/libapp.so` mappings from `/proc/self/maps`, including a retained `(deleted)`
    generation. Code is copied with a fault-reporting own-process read and the

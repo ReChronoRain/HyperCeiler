@@ -14,6 +14,81 @@ struct Memory {
     template<class T>void put(uintptr_t at,T value){unsigned char b[sizeof(T)];std::memcpy(b,&value,sizeof(T));for(size_t i=0;i<sizeof(T);++i)bytes[at+i]=b[i];}
     template<class T>bool get(uintptr_t at,T& v)const{unsigned char b[sizeof(T)];for(size_t i=0;i<sizeof(T);++i){auto it=bytes.find(at+i);if(it==bytes.end())return false;b[i]=it->second;}std::memcpy(&v,b,sizeof(T));return true;}
 };
+static unsigned test_3308(const Code& code, const Plan& plan) {
+    using namespace home_dynamic;
+    assert(plan.entry==0x17df0d8u&&plan.spring==0xa0f6a0u&&plan.wrapped_spring==0x17defd8u);
+    assert(plan.spring_returns==std::vector<uint32_t>{0x17e1ca8u});
+    assert((plan.wrapped_spring_returns==std::vector<uint32_t>{0x17df2c0,0x17dfd60,0x17e023c,0x17e0818,0x17e1180}));
+    assert((plan.forward_returns==std::vector<uint32_t>{0x17deea4,0x17e35a0}));
+
+    // The wrapper constructor must store d1 before forwarding the same
+    // start/target/velocity, not retarget the nested stock spring a second time.
+    Body constructor,allocator;
+    assert(code.body(plan.wrapped_spring,constructor));
+    uint32_t allocator_va=0;
+    assert(target(constructor[11],plan.wrapped_spring+44,allocator_va)&&code.prefix(allocator_va,3,allocator));
+    const Functions pieces{{plan.wrapped_spring,constructor},{allocator_va,allocator}};
+    auto valid=[&](Functions p) {
+        const auto bytes=image(std::move(p));const auto candidate=Code::parse(bytes);assert(candidate);
+        return wrapped_spring_constructor(*candidate,plan.wrapped_spring,plan.spring);
+    };
+    assert(valid(pieces));
+    for(const size_t word:{10,13,14,17,18,19,22,25}) {
+        auto broken=pieces;broken[0].words[word]=0xd503201f;assert(!valid(std::move(broken)));
+    }
+
+    constexpr uintptr_t base=0x10000000,heap=0x1234,root=(heap<<32)+0x1001,drag=(heap<<32)+0x2001;
+    constexpr uintptr_t context=(heap<<32)+0x7001,null=(heap<<32)+0x81;
+    constexpr uintptr_t outer=0x70008000,forward=outer-0x40,landing=outer-0x80,owner=outer-0xe0,child=outer-0x160;
+    unsigned count=0;
+    for(const bool wrapped:{false,true})for(const bool forwarder:{false,true})
+    for(const bool right:{false,true})for(double velocity:{0.,1400.}) {
+        Memory memory;auto read=[&](uintptr_t at,auto& x){return memory.get(at,x);};
+        const double edge=right?1680:0,target=right?0:1680;
+        const std::array<int32_t,4> fields{plan.minimum,plan.maximum,plan.pixels,plan.viewport};
+        const std::array<double,4> values{0,1680,edge,420};
+        for(size_t i=0;i<fields.size();++i) {
+            const auto box=(heap<<32)+0x3001+i*32;
+            memory.put(root+fields[i],uint32_t(box));memory.put(box+7,values[i]);
+        }
+        memory.put(root+plan.drag_field,uint32_t(drag));memory.put(drag+plan.drag_owner,uint32_t(root));
+        constexpr uintptr_t pool=0x30000000,fp=(heap<<32)+0x6001,rp=(heap<<32)+0x6101;
+        memory.put(root+plan.direction,uint32_t(right?rp:fp));
+        memory.put(pool+plan.forward_pool,uint64_t(fp));memory.put(pool+plan.reverse_pool,uint64_t(rp));
+        memory.put(outer+plan.caller_metrics,uint64_t(root));
+        memory.put(forward,uint64_t(outer));memory.put(forward+8,uint64_t(base+plan.caller));
+        memory.put(landing,uint64_t(forwarder?forward:outer));
+        memory.put(landing+8,uint64_t(base+(forwarder?plan.forward_returns[1]:plan.caller)));
+        memory.put(owner,uint64_t(landing));memory.put(owner+8,uint64_t(base+plan.forward_returns[0]));
+        memory.put(owner+plan.metrics_frame,uint64_t(context));memory.put(context+plan.metrics_field,uint32_t(root));
+        memory.put(child,uint64_t(owner));memory.put(child+8,uint64_t(base+(wrapped?0x17df694u:0x17df6bcu)));
+
+        Registers release;
+        release.x[2]=root;release.x[15]=owner+16;release.x[22]=null;release.x[27]=pool;
+        release.x[28]=heap;release.x[29]=landing;release.x[30]=base+plan.forward_returns[0];
+        release.d(0,right?velocity:-velocity);
+        Pending state;
+        auto bad=release;bad.x[30]+=4;
+        assert(!enter(bad,state,plan,base,read)&&!state.frame);
+        assert(enter(release,state,plan,base,read)&&state.frame==owner);
+        assert((right?release.d(0)<0:release.d(0)>0));
+
+        auto spring=release;spring.x[29]=child;
+        // The nested constructor inside the wrapper is never independently
+        // armed, even while the original factory is still on the frame chain.
+        spring.x[30]=base+0x17df034;
+        assert(!finish(spring,state,plan,base,read)&&state.frame==owner);
+        spring.x[30]=base+(wrapped?0x17e0818u:0x17e1ca8u);
+        assert(!finish(spring,state,plan,base,read,!wrapped)&&state.frame==owner);
+        assert(finish(spring,state,plan,base,read,wrapped));
+        assert(spring.d(1)==target&&spring.d(0)==(right?21.:1659.));
+        assert(spring.d(2)==(right?-1.:1.)*std::min(velocity,84.));
+        assert(!state.frame&&!finish(spring,state,plan,base,read,wrapped));
+        ++count;
+    }
+    std::cout<<"Infinite scroll 3308 PASS "<<count<<" stock/wrapped releases, both edges, single/double forwarding, wrong bank and nested stock rejected; 8 constructor corruptions rejected\n";
+    return count;
+}
 int main(int argc,char** argv){
     const auto f=infinite_fixture();auto p=identify(f);assert(p&&p->spring_returns.size()==6&&p->forward_returns==std::vector<uint32_t>{0x15bd654});
     std::map<uint32_t,uint32_t> moved;const auto rebase=relocated(f,moved);auto rp=identify(rebase);
@@ -193,6 +268,22 @@ int main(int argc,char** argv){
     for(auto wire:std::vector<std::vector<int32_t>>{{},{home_layout::kInfiniteScrollMagic,0},{home_layout::kInfiniteScrollMagic,1},{home_layout::kInfiniteScrollMagic},{home_layout::kInfiniteScrollMagic,2},{17,1}}){
         size_t at=0;bool enabled=true,present=false;auto ok=home_layout::read_infinite_scroll([&](int32_t& v){if(at==wire.size())return false;v=wire[at++];return true;},enabled,true,&present);
         bool valid=wire.empty()||(wire.size()==2&&wire[0]==home_layout::kInfiniteScrollMagic&&(wire[1]==0||wire[1]==1));assert(ok==valid);if(ok)assert(enabled==(!wire.empty()&&wire[1]==1));++checks;}
-    if(argc>1){std::ifstream in(argv[1],std::ios::binary);std::vector<char> raw{std::istreambuf_iterator<char>(in),{}};auto full=Code::parse({reinterpret_cast<std::byte*>(raw.data()),raw.size()});assert(full);auto a=resolve(*full);assert(a&&a->entry==p->entry&&a->spring==p->spring&&a->metrics_frame==p->metrics_frame&&a->metrics_field==p->metrics_field&&a->context_allocator==p->context_allocator);std::cout<<"Full launcher image discovery PASS without symbols or sections\n";}
+    if(argc>1) {
+        std::ifstream in(argv[1],std::ios::binary);
+        assert(in);
+        std::vector<char> raw{std::istreambuf_iterator<char>(in),{}};
+        auto full=Code::parse({reinterpret_cast<std::byte*>(raw.data()),raw.size()});
+        assert(full);
+        auto discovered=resolve(*full);
+        assert(discovered);
+        if(argc>2&&std::string(argv[2])=="3308") {
+            test_3308(*full,*discovered);
+        } else {
+            assert(discovered->entry==p->entry&&discovered->spring==p->spring&&discovered->metrics_frame==p->metrics_frame
+                &&discovered->metrics_field==p->metrics_field&&discovered->context_allocator==p->context_allocator
+                &&!discovered->wrapped_spring);
+        }
+        std::cout<<"Full launcher image discovery PASS without symbols or sections\n";
+    }
     std::cout<<"Infinite scroll PASS "<<checks<<" runtime cases, stripped fixture, independent relocation, field moves, missing/ambiguous graphs, manual edge releases, coherent release snapshots and bounded original spring settling\n";
 }

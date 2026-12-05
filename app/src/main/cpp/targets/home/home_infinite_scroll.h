@@ -5,15 +5,16 @@
 #include <cmath>
 #include <optional>
 #include <set>
+#include <map>
 namespace home_layout::infinite_scroll {
 using namespace home_dynamic;
 using features::Code;
 struct Plan {
-    uint32_t entry=0,spring=0,caller=0,begin=0,drag=0,offset=0,context_allocator=0;
+    uint32_t entry=0,spring=0,caller=0,begin=0,drag=0,offset=0,context_allocator=0,wrapped_spring=0;
     int32_t metrics_frame=0,metrics_field=0,argument_metrics_frame=0,caller_metrics=0,pixels=0,minimum=0,maximum=0,viewport=0;
     int32_t drag_field=0,drag_owner=0,direction=0;
     uint32_t forward_pool=0,reverse_pool=0;
-    std::vector<uint32_t> spring_returns,forward_returns,factory_returns;
+    std::vector<uint32_t> spring_returns,wrapped_spring_returns,forward_returns,factory_returns;
 };
 // AOT embeds native-leaf bridge frames inside arithmetic owners. Their fixed
 // AND-Dart-SP/MOV-native-SP ABI is not a new managed owner. Join contiguous
@@ -37,6 +38,58 @@ inline bool pool_pair(const Body& b,size_t i,unsigned reg,uint32_t& out) {
         ||!ux(b[i+1],reg,reg))return false;
     out=((b[i]>>10)&4095u)*4096+uoff(b[i+1]);return out&&out<0x1000000;
 }
+// Some launchers delegate the workspace factory to a managed landing adapter.
+inline std::optional<uint32_t> landing_forwarder(const Code& code, uint32_t factory) {
+    uint32_t ret=0;
+    for(const auto& f:code.functions()) {
+        const auto& b=f.words;
+        if(b.size()!=18||!frame_size(b)||b[3]!=0xaa0103e0u||b[4]!=0xaa0203e3u
+            ||b[5]!=0x4ea01c01u||!stx(b[6],29,1)||!stx(b[7],29,2)||!std_(b[8],29,0)
+            ||!ldx(b[10],29,1)||b[11]!=0xaa0003e2u||!ldx(b[12],29,3)||!ldd(b[13],29,0)
+            ||!runtime_contract::epilogue(b,15))continue;
+        if(!frame_slot(b,imm9(b[6]))||!frame_slot(b,imm9(b[7]))||!frame_slot(b,imm9(b[8]))
+            ||imm9(b[6])==imm9(b[7])||imm9(b[6])==imm9(b[8])||imm9(b[7])==imm9(b[8])
+            ||imm9(b[6])!=imm9(b[10])||imm9(b[7])!=imm9(b[12])||imm9(b[8])!=imm9(b[13]))continue;
+        uint32_t inner=0,landing=0;
+        if(!target(b[9],f.va+9*4,inner)||inner!=factory
+            ||!target(b[14],f.va+14*4,landing)||landing==factory)continue;
+        Body helper;
+        if(!code.body(landing,helper)||!frame_size(helper))continue;
+        if(ret)return {};
+        ret=f.va+10*4;
+    }
+    return ret;
+}
+// The wrapped simulation stores the destination in its own object and also
+// passes start/end/velocity to the same stock spring. Change the values BEFORE
+// either consumer, never patch the stock constructor from inside this wrapper.
+inline bool wrapped_spring_constructor(const Code& code,uint32_t va,uint32_t spring) {
+    Body b;if(!code.body(va,b)||b.size()<28||!frame_size(b)||b[3]!=0xaa0303e0u
+        ||!stx(b[4],29,1)||!stx(b[5],29,2)||!stx(b[6],29,3))return false;
+    for(size_t j=4;j<=9;++j)if(!frame_slot(b,imm9(b[j])))return false;
+    for(unsigned j=0;j<3;++j)if(!std_(b[7+j],29,j))return false;
+    if(!std_(b[10],1,1)||!field(imm9(b[10])))return false;
+    uint32_t allocate=0,construct=0,header=0,pool=0;
+    Body allocator;
+    if(!target(b[11],va+11*4,allocate)||allocate==spring||!code.prefix(allocate,3,allocator)
+        ||!tag(allocator,header)||(allocator[2]&0xfc000000u)!=0x14000000u
+        ||!stx(b[12],29,0)||!frame_slot(b,imm9(b[12])))return false;
+    std::set<int32_t> locals;
+    for(size_t j=4;j<=9;++j)locals.insert(imm9(b[j]));
+    if(!locals.insert(imm9(b[12])).second||locals.size()!=7)return false;
+    return ldx(b[13],29,16)&&imm9(b[13])==imm9(b[6])&&b[14]==0xf90001f0u
+        &&b[15]==0xaa0003e1u
+        &&ldx(b[16],29,2)&&imm9(b[16])==imm9(b[5])
+        &&ldd(b[17],29,0)&&imm9(b[17])==imm9(b[7])
+        &&ldd(b[18],29,1)&&imm9(b[18])==imm9(b[8])
+        &&ldd(b[19],29,2)&&imm9(b[19])==imm9(b[9])
+        &&pool_pair(b,20,4,pool)&&target(b[22],va+22*4,construct)&&construct==spring
+        &&ldx(b[23],29,0)&&imm9(b[23])==imm9(b[12])
+        &&ldx(b[24],29,1)&&imm9(b[24])==imm9(b[4])
+        &&mem(b[25],0xb8000000u,1,0)&&field(imm9(b[25]))
+        &&imm9(b[25])>imm9(b[10]);
+}
+
 // All opcodes/register roles here describe the ARM64 Dart ABI. No symbol,
 // section name, saved RVA, CID, heap tag, field or pool displacement is identity.
 inline std::optional<Plan> resolve(const Code& code) {
@@ -100,16 +153,71 @@ inline std::optional<Plan> resolve(const Code& code) {
             &&b[i+2]==0x6b16005fu&&ldd(b[i+4],2,1)&&imm9(b[i+4])==7
             &&b[i+5]==0x1e602020u&&field(imm9(b[i]))){p.viewport=imm9(b[i]);++viewport;}
         if(viewport!=1)continue;
+        const auto adapter=landing_forwarder(code,p.entry);
+        if(!adapter)continue; // Ambiguous delegation is not the legacy case.
+        const auto landing=*adapter;
         std::set<uint32_t> family{p.entry,parent.va};
-        for(auto to:direct){Body h;if(owner_body(code,to,h))for(size_t i=0;i<h.size();++i){uint32_t ctor=0;
-            if(target(h[i],to+uint32_t(i*4),ctor)&&ctor==p.spring)family.insert(to);}}
-        for(auto owner:family){Body h;if(!owner_body(code,owner,h))continue;
-            for(size_t i=0;i<h.size();++i){uint32_t ctor=0;
-                if(!target(h[i],owner+uint32_t(i*4),ctor))continue;
-                const auto ret=owner+uint32_t((i+1)*4);
-                if(ctor==p.spring)p.spring_returns.push_back(ret);
-                if(owner==p.entry&&(ctor==p.spring||family.contains(ctor)))p.factory_returns.push_back(ret);}}
-        if(p.spring_returns.size()<4||p.factory_returns.empty())continue;
+        if(!landing) {
+            for(auto to:direct){Body h;if(owner_body(code,to,h))for(size_t i=0;i<h.size();++i){uint32_t ctor=0;
+                if(target(h[i],to+uint32_t(i*4),ctor)&&ctor==p.spring)family.insert(to);}}
+            for(auto owner:family){Body h;if(!owner_body(code,owner,h))continue;
+                for(size_t i=0;i<h.size();++i){uint32_t ctor=0;
+                    if(!target(h[i],owner+uint32_t(i*4),ctor))continue;
+                    const auto ret=owner+uint32_t((i+1)*4);
+                    if(ctor==p.spring)p.spring_returns.push_back(ret);
+                    if(owner==p.entry&&(ctor==p.spring||family.contains(ctor)))p.factory_returns.push_back(ret);}}
+            if(p.spring_returns.size()<4||p.factory_returns.empty())continue;
+        } else {
+            // Restrict the extra constructor to this factory and its immediate
+            // physics helpers, with a second hop only for snap from fling.
+            std::map<uint32_t,std::vector<std::pair<uint32_t,uint32_t>>> calls;
+            auto collect=[&](uint32_t va)->bool {
+                if(calls.contains(va))return true;
+                Body body;
+                if(!owner_body(code,va,body))return false;
+                auto& out=calls[va];
+                for(size_t i=0;i<body.size();++i) {
+                    uint32_t callee=0;
+                    if(target(body[i],va+uint32_t(i*4),callee))
+                        out.emplace_back(va+uint32_t((i+1)*4),callee);
+                }
+                return true;
+            };
+            if(!collect(p.entry)||!collect(parent.va))continue;
+            for(const auto& edge:calls[p.entry])if(edge.second!=p.spring)collect(edge.second);
+            std::map<uint32_t,unsigned> wrappers;
+            for(const auto& [owner,list]:calls) {
+                if(owner==p.entry||owner==parent.va)continue;
+                std::set<uint32_t> seen;
+                for(const auto& edge:list) {
+                    const auto to=edge.second;
+                    if(seen.insert(to).second&&wrapped_spring_constructor(code,to,p.spring))++wrappers[to];
+                }
+            }
+            if(wrappers.size()!=1||wrappers.begin()->second<2)continue;
+            p.wrapped_spring=wrappers.begin()->first;
+            for(const auto& [owner,list]:calls) {
+                // Its inner spring call is not an independent landing point:
+                // by then the wrapper has already stored the old target.
+                if(owner==p.wrapped_spring)continue;
+                for(const auto& edge:list)
+                    if(edge.second==p.spring||edge.second==p.wrapped_spring)family.insert(owner);
+            }
+            const auto direct_family=family;
+            for(const auto& edge:calls[p.entry]) {
+                const auto to=edge.second;
+                if(to==p.wrapped_spring||!calls.contains(to))continue;
+                for(const auto& child:calls[to])
+                    if(child.second!=p.entry&&direct_family.contains(child.second))family.insert(to);
+            }
+            for(auto owner:family)for(const auto& [ret,to]:calls[owner]) {
+                if(to==p.spring)p.spring_returns.push_back(ret);
+                if(to==p.wrapped_spring)p.wrapped_spring_returns.push_back(ret);
+                if(owner==p.entry&&(to==p.spring||to==p.wrapped_spring||family.contains(to)))p.factory_returns.push_back(ret);
+            }
+            if(p.spring_returns.empty()||p.wrapped_spring_returns.size()<2||p.factory_returns.empty())continue;
+            p.forward_returns.push_back(landing);
+        }
         // The factory moves its metrics argument into an allocated Context,
         // then REUSES the argument's original stack slot for configuration.
         // Correlate the original Context producer with its physics consumers.
@@ -291,9 +399,10 @@ template<class Registers,class Read> bool enter(Registers& r,Pending& pending,co
         r.d(0,-outward*std::max(std::abs(v),1000.0));return true;
     }return false;
 }
-template<class Registers,class Read> bool finish(Registers& r,Pending& pending,const Plan& p,uintptr_t base,Read read) {
+template<class Registers,class Read> bool finish(Registers& r,Pending& pending,const Plan& p,uintptr_t base,Read read,bool wrapped=false) {
     if(!pending.frame)return false;
-    bool caller=false;for(auto pc:p.spring_returns)caller|=r.x[30]==base+pc;if(!caller)return false;
+    const auto& returns=wrapped?p.wrapped_spring_returns:p.spring_returns;
+    bool caller=false;for(auto pc:returns)caller|=r.x[30]==base+pc;if(!caller)return false;
     uintptr_t frame=r.x[29],pc=r.x[30];
     for(unsigned i=0;frame&&frame<pending.frame&&i<8;++i){uintptr_t next=0;
         if((frame&7)||!read(frame,next)||next<=frame||next>pending.frame||next-frame>0x10000

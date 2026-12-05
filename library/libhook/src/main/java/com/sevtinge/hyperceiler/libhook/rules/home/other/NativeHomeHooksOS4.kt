@@ -69,7 +69,7 @@ object NativeHomeHooksOS4 {
     private external fun nativeSetBackGesture(height: Int, width: Int)
     private external fun nativeSetDesktopTitleSize(sp: Int): Int
     private external fun nativeSetDrawerTitleSize(sp: Int): Int
-    private external fun nativeSetTitleColor(argb: Int): Int
+    private external fun nativeSetTitleColor(argb: Int, forceWhite: Boolean): Int
 
     /** OS4 title-size injection consumes the physical provider revision, not a stale LSPosed copy. */
     fun setDesktopTitleSize(sp: Int) {
@@ -82,8 +82,8 @@ object NativeHomeHooksOS4 {
             .onFailure { stage("drawer-title-size push failed detail=${describe(it)}") }
     }
 
-    fun setTitleColor(argb: Int) {
-        runCatching { nativeSetTitleColor(argb) }
+    fun setTitleColor(argb: Int, forceWhite: Boolean) {
+        runCatching { nativeSetTitleColor(argb, forceWhite) }
             .onFailure { stage("title-color push failed detail=${describe(it)}") }
     }
 
@@ -220,6 +220,11 @@ object NativeHomeHooksOS4 {
                     prefBoolean("home_dock_bg_custom_enable") && prefStringInt("home_dock_add_blur") == 1
                 )
                 stage("configure done status=${hex(initialStatus)}${describeStatus(initialStatus)}")
+                // The actual HYOS renderer may have no ART VM. Never select an unverified
+                // Java transport merely because the module entry ran in another process.
+                if (android.os.SystemProperties.get("debug.hyperceiler.home_config_backend", "wms") == "java") {
+                    HomeLayoutLocalRuntime.start()
+                }
                 // The Dock preference is what decides whether the launcher pays for the native
                 // motion pipeline at all; push it before anything else can start following.
                 val dockStatus = syncDockEnabled()

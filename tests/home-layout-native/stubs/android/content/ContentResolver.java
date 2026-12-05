@@ -54,6 +54,8 @@ public class ContentResolver {
             return new android.database.Cursor() {
                 public android.os.Bundle getExtras() {
                     android.os.Bundle b = new android.os.Bundle();
+                    String haptic = com.sevtinge.hyperceiler.libhook.provider.HomeLayoutPrefsSnapshot.HAPTIC_PROFILE_V1;
+                    if (snapshot.get(haptic) instanceof Integer profile) b.putInt(haptic, profile);
                     if(recentsExtras) {
                         b.putInt("hc_recents_bar_version",1);
                         Object v=snapshot.get("prefs_key_home_recent_hide_status_bar_in_task_view");

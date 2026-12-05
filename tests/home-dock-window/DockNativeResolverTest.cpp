@@ -107,6 +107,17 @@ int main(int argc, char **argv) {
         }
         const auto original = resolve(ranges);
         assert(original);
+        const auto inventory=functions(ranges);
+        const auto owner=std::find_if(inventory.begin(),inventory.end(),[&](const Match& f){return f.address==original->scale;});
+        assert(owner!=inventory.end());const auto callback=owner->words;
+        const auto extended=scale_callbacks({{original->scale,callback}});
+        if(extended.size()==1&&extended[0].commit){
+            unsigned calls=0;
+            for(size_t i=0;i<callback.size();++i)if(is_bl(callback[i])&&++calls==4){
+                auto* word=const_cast<uint32_t*>(&callback[i]);const auto saved=*word;
+                *word=0xd503201f;assert(!resolve(ranges));*word=saved;break;
+            }
+        }
         std::cout << argv[arg] << " scale=" << std::hex << original->scale
             << " animate=" << original->animate << " set=" << original->set
             << std::dec << " CID=" << original->layout.params_class_id;

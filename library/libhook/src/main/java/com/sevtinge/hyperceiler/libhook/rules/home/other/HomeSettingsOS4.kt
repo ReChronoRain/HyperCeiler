@@ -30,6 +30,7 @@ import android.provider.Settings
 import com.sevtinge.hyperceiler.common.log.XposedLog
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
+import com.sevtinge.hyperceiler.libhook.rules.home.gesture.HomeShakeOS4
 import io.github.lingqiqi5211.ezhooktool.core.findMethod
 import io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createBeforeHook
@@ -55,6 +56,7 @@ object HomeSettingsOS4 : BaseHook() {
     private val titleColorUri = Uri.parse(
         "content://com.sevtinge.hyperceiler.provider.sharedprefs/integer/prefs_key_home_title_title_color/-1"
     )
+    private val titleColorOverrideUri = "content://com.sevtinge.hyperceiler.provider.sharedprefs/boolean/prefs_key_home_title_title_color_enable/"
     private val drawerTitleSizeUri = Uri.parse(
         "content://com.sevtinge.hyperceiler.provider.sharedprefs/integer/prefs_key_home_drawer_title_font_size/12"
     )
@@ -70,6 +72,7 @@ object HomeSettingsOS4 : BaseHook() {
         }.createBeforeHook { param ->
             val activity = param.thisObject as Activity
             if (activity.componentName.className != LAUNCHER_ACTIVITY) return@createBeforeHook
+            HomeShakeOS4.install(activity)
             val resolver = activity.applicationContext.contentResolver
             publishTitleSettings(resolver)
             registerTitleObserver(resolver)
@@ -88,7 +91,9 @@ object HomeSettingsOS4 : BaseHook() {
                     && segment != "prefs_key_home_drawer_title_font_size"
                     && segment != "home_drawer_title_font_size"
                     && segment != "prefs_key_home_title_title_color"
-                    && segment != "home_title_title_color") return
+                    && segment != "home_title_title_color"
+                    && segment != "prefs_key_home_title_title_color_enable"
+                    && segment != "home_title_title_color_enable") return
                 handler.removeCallbacks(update)
                 handler.postDelayed(update, 150)
             }
@@ -120,7 +125,14 @@ object HomeSettingsOS4 : BaseHook() {
         val color = readTitleInt(resolver, titleColorUri, "home_title_title_color", -1)
         NativeHomeHooksOS4.setDesktopTitleSize(sp)
         NativeHomeHooksOS4.setDrawerTitleSize(drawerSp)
-        NativeHomeHooksOS4.setTitleColor(color)
+        val legacyOverride = color != -1
+        val overrideColor = runCatching {
+            resolver.query(Uri.parse(titleColorOverrideUri + if (legacyOverride) "1" else "0"), null, null, null, null)
+                ?.use { if (it.moveToFirst()) it.getInt(0) == 1 else null }
+        }.getOrNull() ?: runCatching {
+            PrefsBridge.getBoolean("home_title_title_color_enable", legacyOverride)
+        }.getOrDefault(legacyOverride)
+        NativeHomeHooksOS4.setTitleColor(if (overrideColor) color else -1, overrideColor && color == -1)
     }
 
     private fun hookHomeMode() {

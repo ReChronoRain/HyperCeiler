@@ -4,7 +4,7 @@
 namespace home_layout {
 constexpr int32_t kEndpointDiagnosticsMagic=0x48434431;
 constexpr int32_t kEndpointDiagnosticsSchema=1;
-constexpr int32_t kEndpointRevision=20261028;
+constexpr int32_t kEndpointRevision=20261128;
 constexpr int32_t kIndependentScalesCapability=1;
 constexpr int32_t kDockTitleCapability=2;
 constexpr int32_t kRecentLayoutCapability=4;
@@ -12,7 +12,8 @@ constexpr int32_t kDrawerSearchCapability=8;
 constexpr int32_t kLayoutPoliciesCapability=16;
 constexpr int32_t kDockHorizontalCapability=32;
 constexpr int32_t kInfiniteScrollCapability=64;
-constexpr int32_t kShortcutMenuCapability=128;
+constexpr int32_t kMediumFolderCapability=128;
+constexpr int32_t kShortcutMenuCapability=512;
 constexpr int32_t kShortcutMenuMagic=0x4843534d;
 constexpr int32_t kShortcutActionsCapability=256;
 constexpr int32_t kShortcutActionsMagic=0x48435341;
