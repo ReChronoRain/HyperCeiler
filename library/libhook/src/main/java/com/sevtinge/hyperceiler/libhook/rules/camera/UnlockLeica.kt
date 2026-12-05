@@ -58,6 +58,12 @@ object UnlockLeica : BaseHook() {
     val is67Camera by lazy {
         getPackageVersionCode(lpparam) >= 670000000
     }
+    // 改动日志 (2026.12.06)：6.5.000100.0（versionCode 650001000）的 tint 取色器改调
+    // Context.getColor(I)I，整个 APK 内 Application.getColor(I)I 调用点为 0，导致 uM1 旧指纹 0 命中；
+    // 6.4 及以下和 6.7 仍是 Application 版（上游 6.7 分支可证），因此只对 6.5 单独放行，避免动到已适配的段。
+    val is65Camera by lazy {
+        getPackageVersionCode(lpparam) in 650000000 until 660000000
+    }
 
     private val unlockMethod1 by lazy<Method> {
         requiredMember("uM1") {
@@ -73,8 +79,10 @@ object UnlockLeica : BaseHook() {
                         }
                     }
 
-                    if (is63Camera && !is64Camera && !is67Camera) {
-                        // 相机 6.3.005670.0
+                    // 改动日志 (2026.12.06)：6.5 与 6.3.005670.0 一样用 Context.getColor(I)I，
+                    // 新指纹在本 ROM 上恰 1 命中 Lcom/android/camera/data/data/v;->y()I。
+                    if ((is63Camera && !is64Camera && !is67Camera) || is65Camera) {
+                        // 相机 6.3.005670.0 / 6.5.000100.0
                         addInvoke("Landroid/content/Context;->getColor(I)I")
                     } else {
                         addInvoke("Landroid/app/Application;->getColor(I)I")
