@@ -52,10 +52,21 @@ object ShowBatteryTemperatureNew : BaseHook() {
             it.findMethod {
                 searchPackages("com.miui.powercenter.nightcharge")
                 matcher {
+                    // 改动日志 (2026.12.06)：
+                    // 旧查询（nightcharge 包 + 1 参 + static + addInvoke(Math.abs(I)I)）在
+                    // com.miui.securitycenter 13.6.6（HyperOS 4.0.8）上 0 命中：
+                    // 充电保护界面重写后，温度文本改由 ChargeProtectFragment#M0(Context) 直接
+                    // 生成，不再用 Math.abs 去掉负号。
+                    // M0 是 private static，方法体：registerReceiver(BATTERY_CHANGED) ->
+                    // getIntExtra("temperature") / 10 -> append("℃")，与旧锚点“1 个 Context 参数、
+                    // 返回温度文本”的语义完全一致（Hook 后结果被替换为同样的“温度+℃”）。
+                    // 全 dump 中同时满足 nightcharge 包 + static + 1 参 + 返回 java.lang.String +
+                    // 引用字符串 "℃" 的方法只有 M0 一个：旧 0 -> 新 1。
                     paramCount = 1
                     modifiers = Modifier.STATIC
+                    returnType = "java.lang.String"
 
-                    addInvoke("Ljava/lang/Math;->abs(I)I")
+                    addUsingString("℃")
                 }
             }.single()
         }
