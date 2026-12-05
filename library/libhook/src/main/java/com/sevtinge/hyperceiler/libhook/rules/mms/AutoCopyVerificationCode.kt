@@ -52,50 +52,49 @@ object AutoCopyVerificationCode : BaseHook() {
         // 只 hook getActivity 会一直拿不到 extra_text。
         // 「已读 / 删除 / 稍后处理」同样携带 extra_text，strict 只认验证码标记，
         // 避免把普通短信内容塞进剪贴板。
-        debugProtect("hook PendingIntent.getBroadcast/4") {
-            PendingIntent::class.java.findMethod {
-                name("getBroadcast")
-                parameterTypes(Context::class.java, Int::class.java, Intent::class.java, Int::class.java)
-            }.createAfterHook { handlePendingIntent(it.args, true) }
+        hookPendingIntentFactoryIfPresent(
+            "getBroadcast", strict = true,
+            Context::class.java, Int::class.java, Intent::class.java, Int::class.java
+        )
+        hookPendingIntentFactoryIfPresent(
+            "getBroadcast", strict = true,
+            Context::class.java, Int::class.java, Intent::class.java,
+            Int::class.java, Bundle::class.java
+        )
+        hookPendingIntentFactoryIfPresent(
+            "getService", strict = true,
+            Context::class.java, Int::class.java, Intent::class.java, Int::class.java
+        )
+        hookPendingIntentFactoryIfPresent(
+            "getService", strict = true,
+            Context::class.java, Int::class.java, Intent::class.java,
+            Int::class.java, Bundle::class.java
+        )
+        hookPendingIntentFactoryIfPresent(
+            "getActivity", strict = false,
+            Context::class.java, Int::class.java, Intent::class.java, Int::class.java
+        )
+        hookPendingIntentFactoryIfPresent(
+            "getActivity", strict = false,
+            Context::class.java, Int::class.java, Intent::class.java,
+            Int::class.java, Bundle::class.java
+        )
+    }
+
+    private fun hookPendingIntentFactoryIfPresent(
+        factory: String,
+        strict: Boolean,
+        vararg types: Class<*>,
+    ) {
+        val present = PendingIntent::class.java.methods.any {
+            it.name == factory && it.parameterTypes.contentEquals(types)
         }
-        debugProtect("hook PendingIntent.getBroadcast/5") {
+        if (!present) return
+        debugProtect("hook PendingIntent.$factory/${types.size}") {
             PendingIntent::class.java.findMethod {
-                name("getBroadcast")
-                parameterTypes(
-                    Context::class.java, Int::class.java, Intent::class.java,
-                    Int::class.java, Bundle::class.java
-                )
-            }.createAfterHook { handlePendingIntent(it.args, true) }
-        }
-        debugProtect("hook PendingIntent.getService/4") {
-            PendingIntent::class.java.findMethod {
-                name("getService")
-                parameterTypes(Context::class.java, Int::class.java, Intent::class.java, Int::class.java)
-            }.createAfterHook { handlePendingIntent(it.args, true) }
-        }
-        debugProtect("hook PendingIntent.getService/5") {
-            PendingIntent::class.java.findMethod {
-                name("getService")
-                parameterTypes(
-                    Context::class.java, Int::class.java, Intent::class.java,
-                    Int::class.java, Bundle::class.java
-                )
-            }.createAfterHook { handlePendingIntent(it.args, true) }
-        }
-        debugProtect("hook PendingIntent.getActivity/4") {
-            PendingIntent::class.java.findMethod {
-                name("getActivity")
-                parameterTypes(Context::class.java, Int::class.java, Intent::class.java, Int::class.java)
-            }.createAfterHook { handlePendingIntent(it.args, false) }
-        }
-        debugProtect("hook PendingIntent.getActivity/5") {
-            PendingIntent::class.java.findMethod {
-                name("getActivity")
-                parameterTypes(
-                    Context::class.java, Int::class.java, Intent::class.java,
-                    Int::class.java, Bundle::class.java
-                )
-            }.createAfterHook { handlePendingIntent(it.args, false) }
+                name(factory)
+                parameterTypes(*types)
+            }.createAfterHook { handlePendingIntent(it.args, strict) }
         }
     }
 
