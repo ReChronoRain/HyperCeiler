@@ -100,6 +100,12 @@ public class OobeUtils {
         prefs.edit()
             .putBoolean(KEY_ALLOW_HOOK, allowHook)
             .apply();
+        try {
+            context.getContentResolver().notifyChange(
+                android.net.Uri.parse("content://com.sevtinge.hyperceiler.provider.sharedprefs/pref/boolean/" + KEY_ALLOW_HOOK),
+                null);
+        } catch (Throwable ignored) {
+        }
     }
 
     public static boolean isRTL() {

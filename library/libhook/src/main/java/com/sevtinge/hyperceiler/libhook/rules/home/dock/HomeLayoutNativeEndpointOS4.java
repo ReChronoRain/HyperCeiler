@@ -65,9 +65,9 @@ public final class HomeLayoutNativeEndpointOS4 {
      * on a binder call. A refresh can start the module app, so idle refreshes must be sparse.
      */
     private static final String PREFS_AUTHORITY = "com.sevtinge.hyperceiler.provider.sharedprefs";
-    // HCS1 authorization expires after five BOOTTIME seconds, even without a settings write.
-    // Renew on the existing worker; notifications still coalesce slider updates promptly.
-    private static final long PREFS_REFRESH_MS = 1500;
+    // ContentObserver pushes preference writes immediately; periodic fallback only runs when
+    // observer registration is unavailable, avoiding waking the module app every 1.5s while idle.
+    private static final long PREFS_REFRESH_MS = 60_000L;
     private static final long INITIAL_RETRY_MS = 1500;
     private static final long CHANGE_MIN_INTERVAL_NS = 150_000_000L;
     /**
@@ -108,7 +108,12 @@ public final class HomeLayoutNativeEndpointOS4 {
     /** This endpoint runs in system_server, so the panel state is read from a local service. */
     private static volatile android.os.PowerManager powerManager;
     private static Thread refresher;
+    private static volatile boolean observerActive;
     private static volatile boolean paused;
+    private static volatile long lastPkgCheckAtNanos;
+    private static volatile boolean lastPkgEnabled = true;
+    private static final long PKG_CHECK_INTERVAL_NANOS = 2_000_000_000L;
+    private static final String MODULE_PACKAGE = "com.sevtinge.hyperceiler";
     private static long refreshEpoch;
     private static long notificationVersion;
     private static long refreshTicket;
@@ -285,6 +290,7 @@ public final class HomeLayoutNativeEndpointOS4 {
                             resolver.registerContentObserver(Uri.parse(
                                 "content://" + PREFS_AUTHORITY + "/pref"), true, candidate);
                             observer = candidate;
+                            observerActive = true;
                         }
                     } catch (RuntimeException | Error unavailable) {
                         // A broken content service must not crash system_server's worker.
@@ -320,12 +326,19 @@ public final class HomeLayoutNativeEndpointOS4 {
                             if (paused || refreshEpoch != epoch) return;
                             // A write during the query needs a new whole-file revision now.
                             if (notificationVersion != beforeQuery) continue;
-                            idleGateElapsed(idlePeriod(period, screenInteractive()), epoch);
+                            if (success && observer != null) {
+                                while (!paused && refreshEpoch == epoch && notificationVersion == beforeQuery) {
+                                    refresherLock.wait();
+                                }
+                            } else {
+                                idleGateElapsed(idlePeriod(period, screenInteractive()), epoch);
+                            }
                         }
                     }
                 } catch (InterruptedException cancelled) {
                     Thread.currentThread().interrupt();
                 } finally {
+                    observerActive = false;
                     if (resolver != null && observer != null) {
                         try { resolver.unregisterContentObserver(observer); }
                         catch (RuntimeException | Error unavailable) { /* Retiring after provider death. */ }
@@ -687,9 +700,14 @@ public final class HomeLayoutNativeEndpointOS4 {
         final java.util.Map<String, Object> values;
         final String frameworkReason;
         final FrameworkHookGate.Fingerprint checkedFramework;
+        final boolean observed = observerActive;
+        if (observed && !isModulePackageEnabled()) {
+            synchronized (refresherLock) { invalidateCombinedLocked(); }
+            return -1;
+        }
         synchronized (refresherLock) {
             if (!hyosSnapshotLive || paused
-                || System.nanoTime() - hyosSnapshotAtNanos > HYOS_MAX_SNAPSHOT_AGE_NANOS) return -1;
+                || (!observed && System.nanoTime() - hyosSnapshotAtNanos > HYOS_MAX_SNAPSHOT_AGE_NANOS)) return -1;
             values = cachedValues;
             frameworkReason = cachedFrameworkReason;
             checkedFramework = cachedFrameworkFingerprint;
@@ -752,15 +770,16 @@ public final class HomeLayoutNativeEndpointOS4 {
     private static CombinedSnapshot tryReadCombinedSnapshot() {
         final PublishedSnapshot value = combinedPublished;
         final long now = SystemClock.elapsedRealtimeNanos();
-        if (!isCombinedLeaseLive(value, now)) return unavailableCombined(value);
+        final long deadline = effectiveCombinedDeadline(value, now);
+        if (deadline <= 0) return unavailableCombined(value);
         final int flags = deriveHyosFlags(value.values(), value.reason(), value.framework());
         final long finished = SystemClock.elapsedRealtimeNanos();
         if (combinedPublished != value || paused) return null;
-        if (finished < now || finished >= value.deadline()) return unavailableCombined(value);
+        if (finished < now || finished >= deadline) return unavailableCombined(value);
         if (flags == 0) return new CombinedSnapshot(1, 0, value.epoch(), value.revision(), 0, null);
         if (!validCombinedLayout(value.layout())) return unavailableCombined(value);
         return new CombinedSnapshot(1, flags, value.epoch(), value.revision(),
-            value.deadline(), value.layout());
+            deadline, value.layout());
     }
 
     /** Same immutable physical-file publication and authorization as combined layout. */
@@ -768,14 +787,66 @@ public final class HomeLayoutNativeEndpointOS4 {
     public static RecentsBarPreference recentsBarPreference() {
         final PublishedSnapshot value = combinedPublished;
         final long now = SystemClock.elapsedRealtimeNanos();
-        if (!isCombinedLeaseLive(value, now)
+        final long deadline = effectiveCombinedDeadline(value, now);
+        if (deadline <= 0
             || !value.values().containsKey(HomeLayoutPrefsSnapshot.RECENTS_BAR_KEY))
             return new RecentsBarPreference(false, false, 0);
         final int flags = deriveHyosFlags(value.values(), value.reason(), value.framework());
-        if (combinedPublished != value || !isCombinedLeaseLive(value, SystemClock.elapsedRealtimeNanos()))
+        final long finished = SystemClock.elapsedRealtimeNanos();
+        if (combinedPublished != value || paused || finished < now || finished >= deadline)
             return new RecentsBarPreference(false, false, 0);
         return new RecentsBarPreference(true, (flags & HYOS_ALLOWED) != 0
-            && readBoolean(value.values(), HomeLayoutPrefsSnapshot.RECENTS_BAR_KEY, false), value.deadline());
+            && readBoolean(value.values(), HomeLayoutPrefsSnapshot.RECENTS_BAR_KEY, false), deadline);
+    }
+
+    private static long effectiveCombinedDeadline(PublishedSnapshot value, long now) {
+        if (isCombinedLeaseLive(value, now)) return value.deadline();
+        if (observerActive && !paused && value != null && value.values() != null
+            && now > 0 && now <= Long.MAX_VALUE - HYOS_MAX_SNAPSHOT_AGE_NANOS) {
+            if (!isModulePackageEnabled()) {
+                synchronized (refresherLock) {
+                    if (combinedPublished == value) invalidateCombinedLocked();
+                }
+                return 0;
+            }
+            return now + HYOS_MAX_SNAPSHOT_AGE_NANOS;
+        }
+        return 0;
+    }
+
+    private static boolean isModulePackageEnabled() {
+        final long now = System.nanoTime();
+        if (lastPkgCheckAtNanos != 0 && now - lastPkgCheckAtNanos < PKG_CHECK_INTERVAL_NANOS) {
+            return lastPkgEnabled;
+        }
+        boolean enabled = true;
+        try {
+            final android.content.Context context =
+                com.sevtinge.hyperceiler.libhook.utils.api.ContextUtils.getContextNoError(
+                    com.sevtinge.hyperceiler.libhook.utils.api.ContextUtils.FlAG_ONLY_ANDROID);
+            if (context != null) {
+                final Object pm = context.getPackageManager();
+                if (pm != null) {
+                    final java.lang.reflect.Method getAppInfo = pm.getClass().getMethod(
+                        "getApplicationInfo", String.class, int.class);
+                    final Object info = getAppInfo.invoke(pm, MODULE_PACKAGE, 0);
+                    if (info != null) {
+                        enabled = info.getClass().getField("enabled").getBoolean(info);
+                    }
+                }
+            }
+        } catch (NoSuchMethodException | NoSuchFieldException | IllegalAccessException stubUnavailable) {
+            enabled = true;
+        } catch (java.lang.reflect.InvocationTargetException target) {
+            final Throwable cause = target.getCause();
+            enabled = cause == null
+                || !"android.content.pm.PackageManager$NameNotFoundException".equals(cause.getClass().getName());
+        } catch (RuntimeException | Error ignored) {
+            enabled = true;
+        }
+        lastPkgEnabled = enabled;
+        lastPkgCheckAtNanos = now;
+        return enabled;
     }
 
     private static boolean isCombinedLeaseLive(PublishedSnapshot value, long now) {

@@ -275,13 +275,15 @@ object MobileTypeSingle2Hook : BaseHook() {
                 }
             }
 
-        if (!showMobileType && mobileNetworkType == 4) {
+        if (mobileNetworkType == 4) {
             Constructors.find(mobileUiAdapter).first().createAfterHook {
                 setOnDataChangedListener(it.thisObject)
             }
         }
 
-        if (showMobileType && isEnableDouble && (mobileNetworkType == 0 || mobileNetworkType == 2)) {
+        if (showMobileType && (isEnableDouble || mobileNetworkType == 4) &&
+            (mobileNetworkType == 0 || mobileNetworkType == 2 || mobileNetworkType == 4)
+        ) {
             Constructors.find(mobileUiAdapter).first().createAfterHook {
                 setOnDefaultConnectionsListener(it.thisObject)
             }
@@ -491,8 +493,18 @@ object MobileTypeSingle2Hook : BaseHook() {
     }
 
     private fun showMobileTypeSingle() {
-        mOperatorConfig.constructors[0].createAfterHook {
-            it.thisObject.setObjectField("showMobileDataTypeSingle", true)
+        runCatching {
+            val ctors = mOperatorConfig.declaredConstructors.ifEmpty { mOperatorConfig.constructors }
+            ctors.forEach { ctor ->
+                ctor.isAccessible = true
+                ctor.createAfterHook {
+                    runCatching {
+                        it.thisObject.setObjectField("showMobileDataTypeSingle", true)
+                    }
+                }
+            }
+        }.onFailure {
+            XposedLog.w(TAG, lpparam.packageName, "showMobileTypeSingle hook skipped: ${it.message}")
         }
     }
 
@@ -584,7 +596,7 @@ object MobileTypeSingle2Hook : BaseHook() {
         if (isEnableDouble && slotIndex != 0) {
             return
         }
-        if (showMobileType && (mobileNetworkType == 0 || mobileNetworkType == 2) && isEnableDouble) {
+        if (showMobileType && ((isEnableDouble && (mobileNetworkType == 0 || mobileNetworkType == 2)) || mobileNetworkType == 4)) {
             syncWifiDefaultConnectionSnapshot(interactor ?: miuiInteractor)
         }
 
@@ -605,6 +617,19 @@ object MobileTypeSingle2Hook : BaseHook() {
             miuiInteractor?.getObjectFieldAs<Any>("connectRepo")
                 ?.getObjectFieldAs<Any>("defaultConnections")
         }.getOrNull()
+    }
+
+    private fun resolveDataConnectedFlow(viewModel: Any, interactor: Any?, miuiInteractor: Any?): Any? {
+        return runCatching { interactor?.getObjectField("isDataConnected") }.getOrNull()
+            ?: runCatching { interactor?.callMethodOrNull("isDataConnected") }.getOrNull()
+            ?: runCatching {
+                viewModel.getObjectField("originIconInteractor")?.callMethodOrNull("isDataConnected")
+            }.getOrNull()
+            ?: runCatching {
+                viewModel.getObjectField("originIconInteractor")?.getObjectField("isDataConnected")
+            }.getOrNull()
+            ?: runCatching { miuiInteractor?.getObjectField("isDataConnected") }.getOrNull()
+            ?: runCatching { miuiInteractor?.callMethodOrNull("isDataConnected") }.getOrNull()
     }
 
     /**
@@ -664,6 +689,81 @@ object MobileTypeSingle2Hook : BaseHook() {
                 3 -> {
                     viewModel.setObjectField("mobileTypeSingleVisible", newReadonlyStateFlow(false))
                     renderStateStore.updateMobileTypeSingleVisible(subId, false)
+                }
+                4 -> {
+                    val visibleFlow = newReadonlyStateFlow(false)
+                    viewModel.setObjectField("mobileTypeSingleVisible", visibleFlow)
+
+                    val defaultConnections = resolveDefaultConnections(interactor, miuiInteractor)
+                    val wifiFlow = viewModel.getObjectField("wifiAvailable")
+                    val dataConnectedFlow = resolveDataConnectedFlow(viewModel, interactor, miuiInteractor)
+
+                    val initWifiOn = when {
+                        defaultConnections != null -> {
+                            val raw = runCatching {
+                                getStateFlowValue(defaultConnections)
+                                    ?.getObjectField("wifi")
+                                    ?.getBooleanField("isDefault")
+                            }.getOrNull()
+                            normalizeWifiDefaultConnection(raw, safeIsWifiConnected()) ?: false
+                        }
+                        wifiFlow != null -> {
+                            val wifiFromFlow = runCatching { coerceBooleanState(getStateFlowValue(wifiFlow)) }.getOrNull()
+                            safeIsWifiConnected() ?: wifiFromFlow ?: false
+                        }
+                        else -> safeIsWifiConnected() ?: false
+                    }
+                    val initDataConnected = runCatching {
+                        dataConnectedFlow?.let { coerceBooleanState(getStateFlowValue(it)) }
+                    }.getOrNull() ?: renderStateStore.snapshot(subId).dataConnected ?: false
+
+                    var wifiOn = initWifiOn
+                    var dataConnected = initDataConnected
+
+                    fun publishMode4Visibility() {
+                        val visible = !wifiOn && dataConnected
+                        setStateFlowValue(visibleFlow, visible)
+                        renderStateStore.updateMobileTypeSingleVisible(subId, visible)
+                        renderStateStore.updateDataConnected(subId, dataConnected)
+                    }
+
+                    publishMode4Visibility()
+
+                    if (defaultConnections != null) {
+                        MiuiStub.javaAdapter.alwaysCollectFlow(
+                            defaultConnections,
+                            Consumer<Any> { conn ->
+                                val raw = runCatching {
+                                    conn.getObjectField("wifi")?.getBooleanField("isDefault")
+                                }.getOrNull()
+                                wifiOn = normalizeWifiDefaultConnection(raw, safeIsWifiConnected()) ?: false
+                                isWifiDefaultConnection = wifiOn
+                                publishMode4Visibility()
+                                scheduleRefreshBoundViews()
+                            }
+                        )
+                    } else if (wifiFlow != null) {
+                        MiuiStub.javaAdapter.alwaysCollectFlow(
+                            wifiFlow,
+                            Consumer<Any?> { on ->
+                                wifiOn = coerceBooleanState(on) ?: false
+                                isWifiDefaultConnection = normalizeWifiDefaultConnection(wifiOn, safeIsWifiConnected())
+                                publishMode4Visibility()
+                                scheduleRefreshBoundViews()
+                            }
+                        )
+                    }
+
+                    dataConnectedFlow?.let { flow ->
+                        MiuiStub.javaAdapter.alwaysCollectFlow(
+                            flow,
+                            Consumer<Any?> { connected ->
+                                dataConnected = coerceBooleanState(connected) ?: false
+                                publishMode4Visibility()
+                                scheduleRefreshBoundViews()
+                            }
+                        )
+                    }
                 }
                 else -> Unit
             }
@@ -910,7 +1010,7 @@ object MobileTypeSingle2Hook : BaseHook() {
             coerceBooleanState(value)?.let { renderStateStore.updateInOutVisible(subId, it) }
         }
         collectRenderState(
-            runCatching { interactor?.getObjectField("isDataConnected") }.getOrNull()
+            resolveDataConnectedFlow(viewModel, interactor, null)
         ) { value ->
             coerceBooleanState(value)?.let { renderStateStore.updateDataConnected(subId, it) }
         }
@@ -1025,7 +1125,8 @@ object MobileTypeSingle2Hook : BaseHook() {
             mobileTypeSingleVisible = renderState.mobileTypeSingleVisible,
             isWifiDefaultConnection = effectiveWifiDefaultConnection,
             fallbackVisible = mobileTypeSingleView?.isVisible ?: false,
-            forceDualMode = isEnableDouble && (mobileNetworkType == 0 || mobileNetworkType == 2)
+            forceDualMode = isEnableDouble && (mobileNetworkType == 0 || mobileNetworkType == 2),
+            dataConnected = renderState.dataConnected
         )
         viewRenderer.applyLargeMobileType(
             textView = mobileTypeSingleView,

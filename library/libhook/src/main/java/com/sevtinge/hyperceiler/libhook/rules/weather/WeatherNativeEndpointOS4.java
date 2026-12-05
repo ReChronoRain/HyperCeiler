@@ -37,8 +37,15 @@ public final class WeatherNativeEndpointOS4 {
     private static volatile android.os.PowerManager powerManager;
     private final Object lock = new Object();
     private final CallerVerifier verifier;
+    private static final String MODULE_PACKAGE = "com.sevtinge.hyperceiler";
+    private static final String PREFS_URI = "content://com.sevtinge.hyperceiler.provider.sharedprefs/pref";
+    private static final long PKG_CHECK_INTERVAL_NS = 2_000_000_000L;
     private volatile boolean retired;
     private volatile Published published;
+    private volatile boolean observerActive;
+    private volatile boolean dirty;
+    private volatile long lastPkgCheckAtNs;
+    private volatile boolean lastPkgEnabled = true;
     private long epoch;
     private long revision;
     private long ticket;
@@ -80,10 +87,14 @@ public final class WeatherNativeEndpointOS4 {
         synchronized (WORKER_LOCK) {
             if (owner != this || retired || refreshPid != 0 || now <= 0) return;
             Published value = published;
-            boolean cold = value == null || value.pid() != pid;
-            long delay = interactive || cold ? retryDelayNs : MAX_REFRESH_DELAY_NS;
-            // A new PID can bypass periodic throttling, but not provider failure backoff.
-            if (cold && delay == ACTIVE_REFRESH_NS) delay = QUICK_RETRY_NS;
+            boolean cold = value == null || value.values() == null || value.pid() != pid;
+            // When ContentObserver is active and no weather/auth preference changed, reuse the
+            // authoritative in-memory snapshot instead of waking the module app every 1.5s.
+            if (!cold && observerActive && !dirty) return;
+            boolean changed = dirty;
+            long delay = interactive || cold || changed ? retryDelayNs : MAX_REFRESH_DELAY_NS;
+            // A new PID or observed preference change can bypass periodic throttling, not failure backoff.
+            if ((cold || changed) && delay == ACTIVE_REFRESH_NS) delay = QUICK_RETRY_NS;
             if (lastRefreshNs > 0 && now - lastRefreshNs < delay) return;
             startWorkerLocked();
             refreshPid = pid;
@@ -110,6 +121,9 @@ public final class WeatherNativeEndpointOS4 {
 
     @SuppressWarnings("PMD.CompareObjectsWithEquals")
     private static void workerLoop() {
+        Object registeredResolver = null;
+        Object registeredObserver = null;
+        WeatherNativeEndpointOS4 observedEndpoint = null;
         try {
             for (;;) {
                 final WeatherNativeEndpointOS4 current;
@@ -123,6 +137,17 @@ public final class WeatherNativeEndpointOS4 {
                     pid = current.refreshPid;
                     Thread.interrupted();
                 }
+                if (observedEndpoint != current) {
+                    unregisterPrefObserver(registeredResolver, registeredObserver, observedEndpoint);
+                    registeredResolver = null;
+                    registeredObserver = null;
+                    observedEndpoint = current;
+                    Object[] reg = registerPrefObserver(current);
+                    if (reg != null) {
+                        registeredResolver = reg[0];
+                        registeredObserver = reg[1];
+                    }
+                }
                 final long started = SystemClock.elapsedRealtimeNanos();
                 boolean refreshed = false;
                 try {
@@ -131,6 +156,7 @@ public final class WeatherNativeEndpointOS4 {
                     synchronized (WORKER_LOCK) {
                         current.lastRefreshNs = refreshed ? started : SystemClock.elapsedRealtimeNanos();
                         if (refreshed) {
+                            current.dirty = false;
                             current.retryDelayNs = ACTIVE_REFRESH_NS;
                         } else if (current.retryDelayNs == ACTIVE_REFRESH_NS) {
                             current.retryDelayNs = QUICK_RETRY_NS;
@@ -143,6 +169,7 @@ public final class WeatherNativeEndpointOS4 {
                 }
             }
         } finally {
+            unregisterPrefObserver(registeredResolver, registeredObserver, observedEndpoint);
             synchronized (WORKER_LOCK) {
                 if (worker == Thread.currentThread()) {
                     worker = null;
@@ -150,6 +177,52 @@ public final class WeatherNativeEndpointOS4 {
                     if (owner != null && !owner.retired && owner.refreshPid != 0) startWorkerLocked();
                 }
             }
+        }
+    }
+
+    private static boolean isWeatherRelevantChange(Uri uri) {
+        if (uri == null) return true;
+        String path = uri.toString();
+        int slash = path.lastIndexOf('/');
+        String segment = slash >= 0 ? path.substring(slash + 1) : path;
+        String key = segment.startsWith("prefs_key_") ? segment.substring("prefs_key_".length()) : segment;
+        if ("pref".equals(key)) return true;
+        for (String[] spec : SPECS) {
+            if (spec[1].equals(key)) return true;
+        }
+        return false;
+    }
+
+    private static Object[] registerPrefObserver(WeatherNativeEndpointOS4 endpoint) {
+        try {
+            Context context = ContextUtils.getContextNoError(ContextUtils.FlAG_ONLY_ANDROID);
+            if (context == null) return null;
+            Class<?> helper = Class.forName(
+                "com.sevtinge.hyperceiler.libhook.rules.weather.WeatherPrefObserverOS4");
+            java.util.function.Predicate<Uri> filter = WeatherNativeEndpointOS4::isWeatherRelevantChange;
+            Runnable onDirty = () -> endpoint.dirty = true;
+            Object result = helper.getDeclaredMethod(
+                "register", Context.class, String.class, java.util.function.Predicate.class, Runnable.class)
+                .invoke(null, context, PREFS_URI, filter, onDirty);
+            if (result instanceof Object[] pair) {
+                endpoint.observerActive = true;
+                return pair;
+            }
+        } catch (Throwable unavailable) {
+            endpoint.observerActive = false;
+        }
+        return null;
+    }
+
+    private static void unregisterPrefObserver(Object resolver, Object observer, WeatherNativeEndpointOS4 endpoint) {
+        if (endpoint != null) endpoint.observerActive = false;
+        if (resolver == null || observer == null) return;
+        try {
+            Class<?> helper = Class.forName(
+                "com.sevtinge.hyperceiler.libhook.rules.weather.WeatherPrefObserverOS4");
+            helper.getDeclaredMethod("unregister", Object.class, Object.class)
+                .invoke(null, resolver, observer);
+        } catch (Throwable ignored) {
         }
     }
 
@@ -286,15 +359,65 @@ public final class WeatherNativeEndpointOS4 {
     private Snapshot tryReadSnapshot(int pid) {
         Published value = published;
         long now = SystemClock.elapsedRealtimeNanos();
-        if (!isLeaseLive(value, now) || value.pid() != pid) return unavailable(value);
+        long deadline = effectiveDeadline(value, pid, now);
+        if (deadline <= 0) return unavailable(value);
         Values v = value.values();
         boolean allowed = isAllowed(v);
         long finished = SystemClock.elapsedRealtimeNanos();
         if (retired || published != value) return null;
-        if (finished < now || finished >= value.deadline()) return unavailable(value);
+        if (finished < now || finished >= deadline) return unavailable(value);
         if (!allowed) return new Snapshot(1, 0, value.epoch(), value.revision(), 0, 3, 0, 0);
-        return new Snapshot(1, 1, value.epoch(), value.revision(), value.deadline(),
+        return new Snapshot(1, 1, value.epoch(), value.revision(), deadline,
             v.level(), v.card(), v.blur());
+    }
+
+    private long effectiveDeadline(Published value, int pid, long now) {
+        if (value == null || value.pid() != pid) return 0;
+        if (isLeaseLive(value, now)) return value.deadline();
+        if (observerActive && !dirty && !retired && value.values() != null
+            && now > 0 && now <= Long.MAX_VALUE - LEASE_NS) {
+            if (!isModulePackageEnabled()) {
+                synchronized (lock) {
+                    if (published == value) invalidateLocked();
+                }
+                return 0;
+            }
+            return now + LEASE_NS;
+        }
+        return 0;
+    }
+
+    private boolean isModulePackageEnabled() {
+        long now = System.nanoTime();
+        if (lastPkgCheckAtNs != 0 && now - lastPkgCheckAtNs < PKG_CHECK_INTERVAL_NS) {
+            return lastPkgEnabled;
+        }
+        boolean enabled = true;
+        try {
+            Context context = ContextUtils.getContextNoError(ContextUtils.FlAG_ONLY_ANDROID);
+            if (context != null) {
+                Object pm = context.getPackageManager();
+                if (pm != null) {
+                    java.lang.reflect.Method getAppInfo = pm.getClass().getMethod(
+                        "getApplicationInfo", String.class, int.class);
+                    Object info = getAppInfo.invoke(pm, MODULE_PACKAGE, 0);
+                    if (info != null) {
+                        enabled = info.getClass().getField("enabled").getBoolean(info);
+                    }
+                }
+            }
+        } catch (NoSuchMethodException | NoSuchFieldException | IllegalAccessException stubUnavailable) {
+            enabled = true;
+        } catch (java.lang.reflect.InvocationTargetException target) {
+            Throwable cause = target.getCause();
+            enabled = cause == null
+                || !"android.content.pm.PackageManager$NameNotFoundException".equals(cause.getClass().getName());
+        } catch (RuntimeException | Error ignored) {
+            enabled = true;
+        }
+        lastPkgEnabled = enabled;
+        lastPkgCheckAtNs = now;
+        return enabled;
     }
 
     private boolean isLeaseLive(Published value, long now) {

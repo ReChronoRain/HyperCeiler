@@ -219,20 +219,40 @@ public final class HomeQuickSwitchSystemUIOS4 extends BaseHook {
             return s;
         }
     }
+    private final Runnable refreshTask=this::refresh;
+    private static boolean isRelevantUri(Uri uri) {
+        if(uri==null)return true;
+        String s=uri.toString();
+        return s.endsWith("/pref")||s.contains("home_navigation_quick_back")
+            ||s.contains("allow_hook")||s.contains("framework_api_allow_hook");
+    }
     private synchronized void install(Context app) {
         if(closed||worker!=null||!"com.android.systemui".equals(app.getPackageName()))return;
         context=app;HandlerThread thread=new HandlerThread("HC-QuickSwitch");thread.start();worker=new Handler(thread.getLooper());
-        ContentObserver observer=new ContentObserver(worker){@Override public void onChange(boolean self){refresh();}};
-        app.getContentResolver().registerContentObserver(ROOT,true,observer);worker.post(this::refresh);
-        registerHotReloadCleanup(()->{app.getContentResolver().unregisterContentObserver(observer);thread.quitSafely();});
+        ContentObserver observer=new ContentObserver(worker){
+            @Override public void onChange(boolean self){onChange(self,null);}
+            @Override public void onChange(boolean self,Uri uri){
+                if(closed||!isRelevantUri(uri))return;
+                worker.removeCallbacks(refreshTask);
+                worker.postDelayed(refreshTask,150);
+            }
+        };
+        app.getContentResolver().registerContentObserver(ROOT,true,observer);worker.post(refreshTask);
+        registerHotReloadCleanup(()->{worker.removeCallbacks(refreshTask);app.getContentResolver().unregisterContentObserver(observer);thread.quitSafely();});
     }
     private void refresh() {
         boolean value=false;
         try(Cursor c=context.getContentResolver().query(Uri.withAppendedPath(ROOT,"home_gestures"),null,null,null,null)) {
             if(c!=null&&c.moveToFirst()&&c.getInt(0)==1){int i=c.getColumnIndex("home_navigation_quick_back");value=i>=0&&!c.isNull(i)&&c.getInt(i)==1;}
         }catch(Exception ex){log("snapshot declined",ex);}
-        synchronized(guard){revision++;enabled=value;for(HomeQuickSwitchState s:receivers.values())s.retired=true;trackers.clear();receivers.clear();}
-        log("config quick="+value+" revision="+revision,null);
+        boolean changed;
+        long rev;
+        synchronized(guard){
+            changed=revision==0||enabled!=value;
+            if(changed){revision++;enabled=value;for(HomeQuickSwitchState s:receivers.values())s.retired=true;trackers.clear();receivers.clear();}
+            rev=revision;
+        }
+        if(changed)log("config quick="+value+" revision="+rev,null);
     }
     private void complete(HomeQuickSwitchState s) {
         if(closed||worker==null||!s.complete(SystemClock.uptimeMillis(),revision,enabled))return;

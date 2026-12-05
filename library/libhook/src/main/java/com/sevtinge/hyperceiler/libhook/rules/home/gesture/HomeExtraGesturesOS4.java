@@ -73,9 +73,22 @@ public final class HomeExtraGesturesOS4 extends BaseHook {
         if(closed||worker!=null||!"com.android.systemui".equals(app.getPackageName()))return;
         context=app;
         HandlerThread thread=new HandlerThread("HC-ExtraGesture");thread.start();worker=new Handler(thread.getLooper());
-        ContentObserver observer=new ContentObserver(worker){@Override public void onChange(boolean self){refresh();}};
+        Runnable refreshTask=this::refresh;
+        ContentObserver observer=new ContentObserver(worker){
+            @Override public void onChange(boolean self){onChange(self,null);}
+            @Override public void onChange(boolean self,Uri uri){
+                if(closed)return;
+                if(uri!=null){
+                    String s=uri.toString();
+                    if(!s.endsWith("/pref")&&!s.contains("home_gesture")&&!s.contains("home_navigation")
+                        &&!s.contains("allow_hook")&&!s.contains("framework_api_allow_hook"))return;
+                }
+                worker.removeCallbacks(refreshTask);
+                worker.postDelayed(refreshTask,150);
+            }
+        };
         app.getContentResolver().registerContentObserver(ROOT,true,observer);
-        registerHotReloadCleanup(()->{app.getContentResolver().unregisterContentObserver(observer);thread.quitSafely();});
+        registerHotReloadCleanup(()->{worker.removeCallbacks(refreshTask);app.getContentResolver().unregisterContentObserver(observer);thread.quitSafely();});
         main.post(()->{
             if(closed)return;
             try {
