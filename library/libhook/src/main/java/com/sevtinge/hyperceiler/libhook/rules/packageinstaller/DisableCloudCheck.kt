@@ -18,11 +18,8 @@
 */
 package com.sevtinge.hyperceiler.libhook.rules.packageinstaller
 
-import android.content.Context
+import com.sevtinge.hyperceiler.common.log.XposedLog
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
-import io.github.lingqiqi5211.ezhooktool.xposed.java.IMethodHook
-import com.sevtinge.hyperceiler.libhook.utils.hookapi.dexkit.DexKit
-import io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createHook
 import java.lang.reflect.Method
 
@@ -31,59 +28,50 @@ object DisableCloudCheck : BaseHook() {
     override fun useDexKit() = true
 
     override fun initDexKit(): Boolean {
-        method1
-        method2
+        // 改动日志 (2026.12.06)：
+        // 旧锚点逐条离线复算（packageinstaller 5.5.9.0.0-20261119 dump）：
+        //   1) NoNetworkInstallBtn（usingStrings("install_btn") + usingNumbers(16)）1 命中，
+        //      但命中的是安装准备页的 UI 刷新方法 w5.d0.y2(Lt5/s;)V，不是无网络安装按钮；
+        //   2) NormalInstallBtn 的特征串 "getString(if (shouldUseU…e R.string.start_install)"
+        //      是反编译源码被折叠后的显示文本（含省略号），全包 0 命中，.single() 抛
+        //      NoResultException，整个 initDexKit() 失败，连云控取数拦截也一起被跳过
+        //      （日志：No result found for query）；自 6fc71905d 引入起这段就从未生效；
+        //   3) DisableCloudCheck_Fetch 旧 paramTypes 用空串占位第 2 参、并要求第 6 参是
+        //      kotlin.coroutines.Continuation；本 ROM 的 R8 把续体重命名成 La8/f;，0 命中。
+        // 本版取数实现拆成 e.c（5 参包装，new 空 HashMap 后转发）+ e.d（6 参真正取数），
+        // 新锚点改为结构不变量：6 参 + 返回 Object + 方法体构造 CloudResult$Success(CloudParams)，
+        // 在本 ROM dump 上恰好 1 命中（e.d）。二次确认弹窗那段 UI 补充同时删除。
+        // 复算细节见 .tmp/dexlab/pi-DisableCloudCheck.md。
+        fetchMethods
         return true
     }
 
-    private val method1 by lazy<Method> {
-        requiredMember("NoNetworkInstallBtn") {
+    /**
+     * 云控取数（suspend）方法。
+     * 本 ROM 签名：com.miui.packageInstaller.e.d(Context, CallingPackage, int, ApkInfo, HashMap, Continuation)Object
+     * 成功路径构造 CloudResult$Success(CloudParams)；e.c 只是它的 5 参包装，一并覆盖。
+     */
+    private val fetchMethods by lazy<List<Method>> {
+        // key 加 5.5.9 版本后缀：旧 matcher 在 lists 缓存组里给 "DisableCloudCheck#DisableCloudCheck_Fetch"
+        // 写过空列表，沿用同名 key 会直接命中旧负缓存、绕过新查询。
+        optionalMemberList("DisableCloudCheck_Fetch_5.5.9") {
             it.findMethod {
                 matcher {
-                    usingStrings("install_btn")
-                    usingNumbers(16)
+                    paramCount = 6
+                    returnType = Any::class.java.name
+                    addInvoke("Lcom/miui/packageInstaller/model/CloudResult\$Success;-><init>(Lcom/miui/packageInstaller/model/CloudParams;)V")
                 }
-            }.single()
-        }
-    }
-
-    private val method2 by lazy<Method> {
-        requiredMember("NormalInstallBtn") {
-            it.findMethod {
-                matcher {
-                    usingStrings("getString(if (shouldUseU…e R.string.start_install)")
-                }
-            }.single()
+            }
         }
     }
 
     override fun init() {
-        // 签名对应：public final java.lang.Object c(Context, g, int, ApkInfo, HashMap, Continuation)
-        val methods = DexKit.findMemberList<Method>("DisableCloudCheck_Fetch") {
-            it.findMethod {
-                matcher {
-                    paramCount = 6
-                    paramTypes(
-                        Context::class.java.name,
-                        "",
-                        Int::class.javaPrimitiveType?.name ?: "int",
-                        "com.miui.packageInstaller.model.ApkInfo",
-                        HashMap::class.java.name,
-                        "kotlin.coroutines.Continuation"
-                    )
-                    returnType = Any::class.java.name
-                }
-            }
+        if (fetchMethods.isEmpty()) {
+            XposedLog.w(TAG, getPackageName(), "cloud check fetch is absent in this ROM; skip")
+            return
         }
 
-        hookMethod(method1, object : IMethodHook {
-            override fun before(param: HookParam) {
-                callMethod(param.thisObject, method2.name, param.args[0])
-                param.result = null
-            }
-        })
-
-        methods.forEach { method ->
+        fetchMethods.forEach { method ->
             try {
                 method.createHook {
                     replace { param ->
