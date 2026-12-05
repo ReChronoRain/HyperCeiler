@@ -29,6 +29,8 @@ with tempfile.TemporaryDirectory(prefix="hc-idle-snapshot-") as out:
     if helper.exists(): sources.append(helper)
     gesture = root / "library/libhook/src/main/java/com/sevtinge/hyperceiler/libhook/provider/HomeGesturePrefsSnapshot.java"
     if gesture.exists(): sources.append(gesture)
+    haptics = root / "library/libhook/src/main/java/com/sevtinge/hyperceiler/libhook/provider/HomeRecentsHapticPrefs.java"
+    if haptics.exists(): sources.append(haptics)
     gate = root / "library/libhook/src/main/java/com/sevtinge/hyperceiler/libhook/base/FrameworkHookGate.java"
     if gate.exists(): sources.append(gate)
     result = subprocess.run([str(test_paths.java_tool('javac')), "-encoding", "UTF-8", "-d", out] + [str(s) for s in sources], capture_output=True, text=True)

@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 HERE=Path(__file__).resolve().parent
 ROOT=HERE.parents[1]
-for version in ('8583','8584','close-8584'):
+for version in ('8583','8584','close-8584','close-3308'):
     data=json.loads((HERE/f'{version}.json').read_text())
     with tempfile.TemporaryDirectory(prefix='hc-haptic-') as work:
         out=Path(work)

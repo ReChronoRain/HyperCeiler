@@ -395,6 +395,8 @@ struct ScaleCallback {
     Match body;
     uintptr_t setter;
     std::array<int, 2> receiver_fields;
+    uintptr_t commit = 0;
+    int alpha_receiver = -1;
 };
 inline std::vector<ScaleCallback> scale_callbacks(const std::vector<Match> &all_functions) {
     std::vector<ScaleCallback> result;
@@ -410,9 +412,20 @@ inline std::vector<ScaleCallback> scale_callbacks(const std::vector<Match> &all_
                 fields.push_back(memory_offset(function.words[i]));
             }
         }
-        if (targets.size() != 2 || targets[0] != targets[1] || fields.size() != 2
-            || fields[0] == fields[1]) continue;
-        result.push_back({function, targets[0], {fields[0], fields[1]}});
+        if (targets.size() == 2 && targets[0] == targets[1] && fields.size() == 2
+            && fields[0] != fields[1]) {
+            result.push_back({function, targets[0], {fields[0], fields[1]}});
+        } else if (targets.size() == 4 && targets[0] == targets[1] && fields.size() == 3
+            && fields[0] != fields[1] && fields[2] != fields[0] && fields[2] != fields[1]) {
+            // New callbacks also read the alpha notifier and commit the same
+            // projected pair as setTo. Require that actual consumer linkage
+            // below; extra calls alone are never an acceptance criterion.
+            bool pair=false;
+            for(size_t i=0;i+1<function.words.size();++i)
+                pair |= is_ldur_d(function.words[i]) && rd(function.words[i])==1 && rn(function.words[i])==0
+                    && is_ldur_d(function.words[i+1]) && rd(function.words[i+1])==0 && rn(function.words[i+1])==1;
+            if(pair)result.push_back({function, targets[0], {fields[0], fields[1]},targets[3],fields[2]});
+        }
     }
     return result;
 }
@@ -443,7 +456,10 @@ inline std::optional<BoxUse> box_before_call(const Match &function, size_t call)
         if (is_ldur_d(function.words[i]) && rd(function.words[i]) == rd(value_store)) {
             source = memory_offset(function.words[i]);
         }
-        if (!receiver && i + 1 < call && is_ldur_w(function.words[i])
+        // The setter receives its notifier in x1. Earlier source-object
+        // unboxing may also contain compressed loads in this window; use the
+        // last definition of the actual argument rather than the first load.
+        if (i + 1 < call && is_ldur_w(function.words[i]) && rd(function.words[i]) == 1
             && is_compressed_pointer_add(function.words[i + 1])
             && rd(function.words[i]) == rd(function.words[i + 1])) {
             receiver = memory_offset(function.words[i]);
@@ -471,6 +487,11 @@ inline std::vector<BoxUse> box_uses(const Match &function, uintptr_t setter) {
 inline std::optional<SetResolution> set_relation(const Match &function,
     const std::vector<BoxUse> &uses, const Factory &factory, const ScaleCallback &scale) {
     if (uses.size() < 3) return {};
+    if(scale.commit){
+        std::optional<uintptr_t> last;
+        for(size_t i=0;i<function.words.size();++i)if(auto target=call_target(function,i))last=target;
+        if(!last||*last!=scale.commit)return {};
+    }
     const auto same_box = [&](const BoxUse &use) {
         return use.tag == uses[0].tag && use.header_offset == uses[0].header_offset
             && use.value_offset == uses[0].value_offset;
@@ -488,6 +509,13 @@ inline std::optional<SetResolution> set_relation(const Match &function,
         || !has_source(factory.scale + 8)
         || !has_receiver(scale.receiver_fields[0])
         || !has_receiver(scale.receiver_fields[1])) return {};
+    if(scale.commit){
+        const auto transfers=[&](int source,int receiver){return std::any_of(uses.begin(),uses.end(),
+            [&](const BoxUse& use){return use.source_offset==source&&use.receiver_offset==receiver;});};
+        if(!transfers(factory.alpha,scale.alpha_receiver)
+            ||!transfers(factory.scale,scale.receiver_fields[0])
+            ||!transfers(factory.scale+8,scale.receiver_fields[1]))return {};
+    }
     const auto &abi = factory.allocation.abi;
     const uint32_t size = object_size(uses[0].tag, abi);
     if (uses[0].header_offset != abi.header_offset

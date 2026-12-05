@@ -5,7 +5,7 @@
 #include "home_runtime_layout_contracts.h"
 #include <set>
 namespace home_layout::features {
-struct IndicatorPolicyFeature {uint32_t owner=0,gate=0,result=0,editing=0,size=0,empty_pool=0;};
+struct IndicatorPolicyFeature {uint32_t owner=0,gate=0,result=0,editing=0,size=0,empty_pool=0;bool builder_owns_visibility=false;};
 struct IndicatorSlideFeature {uint32_t owner=0,patch=0,idle_caller=0,refresh=0,type=0,animate=0,size=0;};
 inline bool indicator_inbound_safe(const home_dynamic::Body& b,uint32_t at) {
     if(uint64_t(at)+16>b.size()*4)return false;
@@ -52,6 +52,35 @@ inline bool indicator_editing_bool(const Code& code,uint32_t va) {
     }
     return flags==1&&toggles==1&&passes_return_points(b,values);
 }
+inline std::optional<IndicatorPolicyFeature> indicator_context_policy_feature(const Code& code) {
+    using namespace home_dynamic;
+    std::optional<IndicatorPolicyFeature> found;
+    for(const auto& fn:code.functions()) {
+        const auto& b=fn.words;if(!frame_size(b))continue;
+        for(size_t r=8;r+13<b.size();++r) {
+            const size_t g=r-8;uint32_t editing=0;
+            // Count/visibility guards converge on the dot builder. The closure
+            // capture is now passed straight into x1, without the old x4 move.
+            if(b[g]!=0xf100041fu||(b[g+1]&0xff00001fu)!=0x5400000cu
+                ||!ldx(b[g+2],29,3)||b[g+3]!=0x36200183u||!ldx(b[g+4],29,4)
+                ||!ldw(b[g+5],4,1)||!field(imm9(b[g+5]))||b[g+6]!=0x8b1c8021u
+                ||!target(b[g+7],fn.va+uint32_t((g+7)*4),editing)||!indicator_editing_bool(code,editing)
+                ||b[r]!=0x362000e0u||!ldx(b[r+1],29,0)||b[r+2]!=0x362000a0u
+                ||!ux(b[r+3],27,0)||!runtime_contract::epilogue(b,r+4)
+                ||!ldx(b[r+7],29,2)||imm9(b[r+7])!=imm9(b[g+4])
+                ||!ldx(b[r+8],29,3)||!ldx(b[r+9],29,0)||!ldx(b[r+10],29,1)
+                ||!ldw(b[r+11],2,4)||imm9(b[r+11])!=imm9(b[g+5])||b[r+12]!=0x8b1c8084u)continue;
+            const auto cond=int64_t(g+1)+(int32_t(b[g+1]<<8)>>13);
+            if(cond!=int64_t(r+7)||!indicator_inbound_safe(b,uint32_t(g*4))
+                ||!indicator_inbound_safe(b,uint32_t(r*4)))continue;
+            bool frames=true;for(auto i:{g+2,g+4,r+1,r+7,r+8,r+9,r+10})frames&=frame_slot(b,imm9(b[i]));
+            if(!frames)continue;
+            if(found)return {};
+            found=IndicatorPolicyFeature{fn.va,uint32_t(g*4),uint32_t(r*4),editing,uint32_t(b.size()*4),uoff(b[r+3]),true};
+        }
+    }
+    return found;
+}
 inline std::optional<IndicatorPolicyFeature> indicator_policy_feature(const Code& code) {
     using namespace home_dynamic;
     constexpr uint32_t gate[]={0xf100041f,0x540001ec,0xf85e83a3,0x362001a3,
@@ -73,7 +102,9 @@ inline std::optional<IndicatorPolicyFeature> indicator_policy_feature(const Code
         if(found)return {};
         found=IndicatorPolicyFeature{fn.va,g,r,editing,uint32_t(b.size()*4),uoff(b[r/4+3])};
     }
-    return found;
+    auto context=indicator_context_policy_feature(code);
+    if(found&&context)return {};
+    return found?found:context;
 }
 // Actual raw enum return ABI, as consumed by _showIndicator's x2 argument.
 inline bool indicator_raw_type(const Code& code,uint32_t va) {

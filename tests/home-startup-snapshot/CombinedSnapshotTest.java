@@ -23,9 +23,9 @@ public final class CombinedSnapshotTest {
  static void set(String n,Object v){try{var f=HomeLayoutNativeEndpointOS4.class.getDeclaredField(n);f.setAccessible(true);f.set(null,v);}catch(Exception e){throw new AssertionError(e);}}
  static Object get(String n){try{var f=HomeLayoutNativeEndpointOS4.class.getDeclaredField(n);f.setAccessible(true);return f.get(null);}catch(Exception e){throw new AssertionError(e);}}
  static void reset(){
-  for(String s:new String[]{"cachedValues","cachedFrameworkReason","cachedFrameworkFingerprint","combinedPublished"})set(s,null);
-  for(String s:new String[]{"refreshEpoch","refreshTicket","notificationVersion","combinedEpoch","combinedRevision","hyosSnapshotAtNanos"})set(s,0L);
-  set("paused",false);set("hyosSnapshotLive",false);set("refresher",new Thread());
+  for(String s:new String[]{"cachedValues","combinedPublished"})set(s,null);
+  for(String s:new String[]{"refreshEpoch","refreshTicket","notificationVersion","combinedEpoch","combinedRevision"})set(s,0L);
+  set("paused",false);set("observing",false);set("refresher",new Thread());
   BaseHook.resetTestState();BaseLoad.resetFrameworkForTest();Binder.setCallingIdentityForTest(10100,42);
   PackageManager.packages=new String[]{"com.miui.home"};PackageManager.fail=false;
   ContentResolver.values=Map.of();ContentResolver.failure="";ContentResolver.afterSnapshot=()->{};
@@ -90,7 +90,7 @@ public final class CombinedSnapshotTest {
    var combined=read();var legacy=HomeLayoutNativeEndpointOS4.readPreferences();
    eq(Arrays.toString(combined.layout().title()),Arrays.toString(legacy.title()));
    eq(Arrays.deepToString(combined.layout().customTitles()),Arrays.deepToString(legacy.customTitles()));
-   check(legacy.customTitles().length>0);eq(Arrays.toString(combined.layout().objectScales()),"[1, 83, 1, 121, 1, 130]");
+   check(legacy.customTitles().length>0);eq(Arrays.toString(combined.layout().objectScales()),"[1, 83, 1, 121, 1, 130, 0, 100, 0, 100]");
    check(combined.layout().dockShowTitle()&&combined.layout().widgetAllowMove()&&combined.layout().folderAutoClose());
    eq(combined.layout().folder()[1],1);eq(Arrays.toString(combined.layout().backGesture()),"[80, 230]");
    var escaped=combined.layout();escaped.title()[0]=99;escaped.customTitles()[0][0]="tampered";
@@ -140,7 +140,7 @@ public final class CombinedSnapshotTest {
    HomeLayoutNativeEndpointOS4.startCombinedPrefetch();
    try {
     long until=System.nanoTime()+TimeUnit.SECONDS.toNanos(2);
-    while(ContentResolver.queries.get()<1&&System.nanoTime()<until)Thread.sleep(20);
+    while(read().available()==0&&System.nanoTime()<until)Thread.sleep(20);
     eq(ContentResolver.queries.get(),1);eq(read().flags(),1);
     Thread.sleep(5200);
     eq(ContentResolver.queries.get(),1);eq(read().flags(),1);

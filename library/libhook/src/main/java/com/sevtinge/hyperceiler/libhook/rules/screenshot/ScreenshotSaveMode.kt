@@ -50,4 +50,3 @@ object ScreenshotSaveMode : BaseHook() {
         )
     }
 }
-

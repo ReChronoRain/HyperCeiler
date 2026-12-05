@@ -1181,6 +1181,13 @@ hc_layout_indicator_slide_only_entry:
     ldar w10, [x9]
     cmp w10, #2
     b.ne 3f
+    // The reactive closure's empty/dot branch already owns mode 2. Keep
+    // its stock show animation in editing; forcing hidden state 3 here would
+    // suppress the very child that the validated editing predicate admitted.
+    adrp x9, hc_layout_indicator_builder_owned
+    add x9, x9, :lo12:hc_layout_indicator_builder_owned
+    ldar w10, [x9]
+    cbnz w10, 1f
     /* The capsule's swipe path also requests normal dots (type 0). Preserve
      * editing/capsule/drawer types, and let original type 3 clear visible flags. */
     cbnz x3, 1f
@@ -2549,9 +2556,12 @@ hc_\family\()_\index\()_entry:
     add x16, x16, :lo12:hc_infinite_enabled
     ldarb w17, [x16]
     cbz w17, 8f
-    .if \index == 1
+    .if \index != 0
     adrp x16, hc_infinite_spring_callers
     add x16, x16, :lo12:hc_infinite_spring_callers
+    .if \index == 2
+    add x16, x16, #64
+    .endif
     .irp offset,0,8,16,24,32,40,48,56
     ldr x17, [x16, #\offset]
     eor x17, x17, x30
@@ -2681,6 +2691,7 @@ recent_entry 0, customtitle
 recent_entry 1, customtitle
 recent_entry 0, infinite
 recent_entry 1, infinite
+recent_entry 2, infinite
 recent_entry 0
 recent_entry 1
 recent_entry 2
@@ -2891,3 +2902,64 @@ hc_recent_entries:
 .endm
 dock_position_splice hc_dock_position0_entry, 0
 dock_position_splice hc_dock_position1_entry, 1
+
+/* Observe original Smi spans on the native stack only. Original managed calls,
+ * stack maps and rooted strategy objects remain at their original PCs. */
+.globl hc_medium_folder_begin_entry
+.p2align 4
+hc_medium_folder_begin_entry:
+    dart_save
+    workspace_native_save
+    bl hc_medium_folder_begin
+    workspace_native_restore
+    dart_restore
+    adrp x16, hc_medium_folder_originals
+    ldr x16, [x16, :lo12:hc_medium_folder_originals]
+    br x16
+
+.globl hc_medium_folder_capture_entry
+.p2align 4
+hc_medium_folder_capture_entry:
+    dart_save
+    workspace_native_save
+    mov x3, x0
+    mov x0, x29
+    mov x1, x2
+    mov x2, x3
+    bl hc_medium_folder_capture
+    workspace_native_restore
+    dart_restore
+    adrp x16, hc_medium_folder_originals
+    add x16, x16, :lo12:hc_medium_folder_originals
+    ldr x16, [x16, #8]
+    br x16
+
+.globl hc_medium_folder_geometry_entry
+.p2align 4
+hc_medium_folder_geometry_entry:
+    dart_save
+    workspace_native_save
+    mov x0, x1
+    mov x1, x30
+    mov x2, x29
+    bl hc_medium_folder_geometry
+    workspace_native_restore
+    dart_restore
+    adrp x16, hc_folder_icon_scale_original
+    ldr x16, [x16, :lo12:hc_folder_icon_scale_original]
+    br x16
+
+/* Closed-folder animation consumes the same independently scaled Size. */
+.globl hc_folder_closed_size_entry
+.p2align 4
+hc_folder_closed_size_entry:
+    dart_save
+    workspace_native_save
+    mov x0, sp
+    mov x1, x29
+    bl hc_folder_closed_size_body
+    workspace_native_restore
+    dart_restore
+    adrp x16, hc_folder_closed_size_original
+    ldr x16, [x16, :lo12:hc_folder_closed_size_original]
+    br x16
