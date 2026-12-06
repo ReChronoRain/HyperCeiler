@@ -292,17 +292,62 @@ bool LocateFeature16Square(const CodeView& code, LocatedSites* out) {
         return false;
     }
 
+    // Decode (rxField, rxValue) from GridController.currentConfig so callers
+    // where Dart AOT inlined currentConfig (ldur wR,[xB,#rxField]; add; [mov x1,xR]; bl rxValue)
+    // are recognized with the same precision as direct `bl currentConfig`.
+    auto isLdurW = [](uint32_t w, uint32_t* rt, uint32_t* rn, uint32_t* slot) -> bool {
+        if ((w & 0xffe00c00u) != 0xb8400000u) return false;
+        const uint32_t raw = (w >> 12) & 0x1ffu;
+        if ((raw & 0x100u) != 0u) return false;
+        *rt = w & 0x1fu;
+        *rn = (w >> 5) & 0x1fu;
+        *slot = raw;
+        return true;
+    };
+    uint32_t rxField = 0, rxValue = 0;
+    for (uint32_t p = cfgFn + 8; p + 4 <= cfgFn + cfgSize; p += 4) {
+        uint32_t w0 = 0, w1 = 0, w2 = 0;
+        if (!code.Word(p - 8, &w0) || !code.Word(p - 4, &w1) || !code.Word(p, &w2)) break;
+        uint32_t rt0 = 0, rn0 = 0, slot0 = 0, target0 = 0;
+        if (isLdurW(w0, &rt0, &rn0, &slot0) && rt0 == 1u && rn0 == 0u && slot0 > 0u &&
+            w1 == 0x8b1c8021u && a64::IsBl(w2) && a64::DecodeBranch(w2, p, &target0)) {
+            rxField = slot0;
+            rxValue = target0;
+            break;
+        }
+    }
+    auto isConfigProducer = [&](uint32_t callVa) -> bool {
+        uint32_t blw = 0, t = 0;
+        if (!code.Word(callVa, &blw) || !a64::IsBl(blw) || !a64::DecodeBranch(blw, callVa, &t)) {
+            return false;
+        }
+        if (t == cfgFn) return true;
+        if (rxField == 0 || rxValue == 0 || t != rxValue) return false;
+        uint32_t p1 = 0, p2 = 0, p3 = 0;
+        uint32_t rt0 = 0, rn0 = 0, slot0 = 0;
+        if (callVa >= fn + 8 && code.Word(callVa - 8, &p2) && code.Word(callVa - 4, &p1) &&
+            isLdurW(p2, &rt0, &rn0, &slot0) && rt0 == 1u && slot0 == rxField &&
+            p1 == 0x8b1c8021u) {
+            return true;
+        }
+        if (callVa >= fn + 12 && code.Word(callVa - 12, &p3) && code.Word(callVa - 8, &p2) &&
+            code.Word(callVa - 4, &p1) && isLdurW(p3, &rt0, &rn0, &slot0) &&
+            slot0 == rxField && p2 == (0x8b1c8000u | (rt0 << 5) | rt0) &&
+            p1 == (0xaa0003e1u | (rt0 << 16))) {
+            return true;
+        }
+        return false;
+    };
+
     uint32_t wideVa = 0, wideImm = 0, tallVa = 0, tallImm = 0;
     int found = 0;
     const uint32_t end = fn + fnSize;
     for (uint32_t a = fn + 4; a + 4 <= end; a += 4) {
-        uint32_t w = 0, prev = 0;
-        if (!code.Word(a, &w) || !code.Word(a - 4, &prev)) break;
+        uint32_t w = 0;
+        if (!code.Word(a, &w)) break;
         uint32_t rt = 0, rn = 0, imm = 0;
         if (!a64::IsLdurD(w, &rt, &rn, &imm) || rt != 0u || rn != 0u) continue;
-        if (!a64::IsBl(prev)) continue;
-        uint32_t t = 0;
-        if (!a64::DecodeBranch(prev, a - 4, &t) || t != cfgFn) continue;
+        if (!isConfigProducer(a - 4)) continue;
         ++found;
         if (found == 1) {
             wideVa = a;
@@ -614,8 +659,11 @@ bool LocateFeature4(const CodeView& code, LocatedSites* out) {
 }
 
 // Resolve the column field from the actual final (row,column) argument consumer.
-// Both official layout arms must write this same field; no historical +0x13 fallback.
-static bool PhoneColumnOffset(const CodeView& code,uint32_t va,uint32_t size,uint32_t *offset) {
+// Supports both legacy boxed reload (`ldur w2,[x0,#slot]; lsl x3,x1,#1; stp x3,x2,[x15]`)
+// and OS4 8.01.03+ raw boxing (`sbfiz x0,x4,#1,#31; ...; lsl x1,x2,#1; stp x1,x0,[x15]`),
+// where each official arm writes Smi into `[xRn,#slot]` and immediately loads raw N into a reg.
+static bool PhoneColumnOffset(const CodeView& code,uint32_t va,uint32_t size,uint32_t *offset,
+                              bool *hasRaw = nullptr) {
     unsigned hits=0;uint32_t found=0;
     for(uint32_t pc=va;pc+12<=va+size;pc+=4){uint32_t a=0,b=0,c=0;
         if(!code.Word(pc,&a)||!code.Word(pc+4,&b)||!code.Word(pc+8,&c))return false;
@@ -624,21 +672,82 @@ static bool PhoneColumnOffset(const CodeView& code,uint32_t va,uint32_t size,uin
         if(field==0 || field>=256 || ((field+1)&3))return false;
         ++hits;found=field;
     }
-    if(hits!=1)return false;*offset=found;return true;
+    if(hits==1){*offset=found;if(hasRaw)*hasRaw=false;return true;}
+    if(hits>1)return false;
+
+    // V2 shape: unique raw-to-Smi/Mint boxing + `lsl x1, x2, #1; stp x1, x0, [x15]`.
+    unsigned tailHits=0;
+    for(uint32_t pc=va;pc+28<=va+size;pc+=4){
+        uint32_t w[7]{};
+        bool ok=true;
+        for(int k=0;k<7;++k)ok&=code.Word(pc+k*4,&w[k]);
+        if(!ok)break;
+        if(w[0]==0x937f7880u && w[1]==0xeb80049fu && w[2]==0x54000060u && a64::IsBl(w[3])
+            && w[4]==0xf8007004u && w[5]==0xd37ff841u && w[6]==0xa90001e1u)++tailHits;
+    }
+    if(tailHits!=1)return false;
+
+    uint32_t candidateSlot=0; unsigned slotCount=0;
+    for(uint32_t slot=3;slot<256;slot+=4){
+        int armHits=0; uint32_t imm0=0,imm1=0;
+        for(uint32_t pc=va;pc+12<=va+size;pc+=4){
+            uint32_t w0=0,w1=0,w2=0;
+            if(!code.Word(pc,&w0)||!code.Word(pc+4,&w1)||!code.Word(pc+8,&w2))break;
+            if(!a64::IsMovz(w0)||!a64::IsMovz(w2))continue;
+            uint32_t rt=0,rn=0,st=0;
+            if(!a64::IsSturW(w1,&rt,&rn,&st)||rt!=a64::MovzRd(w0)||st!=slot)continue;
+            const uint32_t smi=a64::MovzImm(w0), raw=a64::MovzImm(w2);
+            if((smi&1u)!=0u || smi<2u || smi>32u || raw*2u!=smi)continue;
+            if(armHits==0)imm0=smi; else if(armHits==1)imm1=smi;
+            ++armHits;
+        }
+        if(armHits==2 && imm0!=imm1){candidateSlot=slot;++slotCount;}
+    }
+    if(slotCount!=1)return false;
+    *offset=candidateSlot;
+    if(hasRaw)*hasRaw=true;
+    return true;
+}
+
+static bool CalleeContainsSdiv(const CodeView& code, uint32_t targetVa) {
+    uint32_t span = 0;
+    const bool haveSpan = SymbolIndex::Instance().SpanFrom(targetVa, &span) && span > 0 && span <= 0x1000u;
+    if (!haveSpan) span = 0x400u;
+    uint32_t prev = 0;
+    for (uint32_t a = targetVa; a + 4 <= targetVa + span; a += 4) {
+        uint32_t w = 0;
+        if (!code.Word(a, &w)) break;
+        if (!haveSpan && a > targetVa && a64::IsStpFpLrPre(w) &&
+            (prev == 0xd65f03c0u || prev == 0xd4200000u)) {
+            uint32_t wn = 0;
+            if (code.Word(a + 4, &wn) && a64::IsMovX29X15(wn)) break;
+        }
+        if (a64::IsSdivX(w)) return true;
+        prev = w;
+    }
+    return false;
 }
 
 bool LocateFeature19(const CodeView& code, LocatedSites* out) {
     uint32_t kSlot=0;
+    bool hasRaw=false;
     uint32_t va = 0, size = 0;
     if (!LocateFunction(code, "PhoneRowColHandler.handle", &va, &size, out->why19,
                         sizeof(out->why19))) {
         return false;
     }
 
-    if(!PhoneColumnOffset(code,va,size,&kSlot))return false;
+    if(!PhoneColumnOffset(code,va,size,&kSlot,&hasRaw)){
+        SetWhy(out->why19, sizeof(out->why19),
+               "手机 handler 里找不到最终行列参数汇合点（v1/v2 均不匹配）");
+        return false;
+    }
     uint32_t siteVa[kMaxPhoneSites] = {0, 0};
     uint32_t siteRd[kMaxPhoneSites] = {0, 0};
     uint32_t siteImm[kMaxPhoneSites] = {0, 0};
+    uint32_t rawVa[kMaxPhoneSites] = {0, 0};
+    uint32_t rawRd[kMaxPhoneSites] = {0, 0};
+    uint32_t rawImm[kMaxPhoneSites] = {0, 0};
     int hits = 0;
     for (uint32_t a = va; a + 4 <= va + size; a += 4) {
         uint32_t w = 0, nxt = 0;
@@ -650,10 +759,20 @@ bool LocateFeature19(const CodeView& code, LocatedSites* out) {
         if (rt != rd || slot != kSlot) continue;
         const uint32_t n = a64::MovzImm(w);
         if ((n & 1u) != 0u || n < 2u || n > 32u) continue;
+        uint32_t rw = 0;
+        if (hasRaw) {
+            if (a + 12 > va + size || !code.Word(a + 8, &rw) || !a64::IsMovz(rw) ||
+                a64::MovzImm(rw) * 2u != n) continue;
+        }
         if (hits < static_cast<int>(kMaxPhoneSites)) {
             siteVa[hits] = a;
             siteRd[hits] = rd;
             siteImm[hits] = n;
+            if (hasRaw) {
+                rawVa[hits] = a + 8;
+                rawRd[hits] = a64::MovzRd(rw);
+                rawImm[hits] = a64::MovzImm(rw);
+            }
         }
         ++hits;
     }
@@ -670,18 +789,22 @@ bool LocateFeature19(const CodeView& code, LocatedSites* out) {
     }
 
     out->phoneVa = va;
+    out->phoneHasRaw = hasRaw;
     for (uint32_t i = 0; i < kMaxPhoneSites; ++i) {
         out->phoneSiteVa[i] = siteVa[i];
         out->phoneSiteRd[i] = siteRd[i];
         out->phoneSiteImm[i] = siteImm[i];
+        out->phoneRawSiteVa[i] = rawVa[i];
+        out->phoneRawSiteRd[i] = rawRd[i];
+        out->phoneRawSiteImm[i] = rawImm[i];
     }
     out->why19[0] = '\0';
     out->ok19 = true;
 
     uint32_t found = 0;
     static const RowTarget rowTargets[kMaxPhoneRowSites] = {
-            {"PhoneCellSizeHandler.calGridSizeByVariable", 16},
-            {"PhoneDeviceRules._calCellCountYWithGridHeightAndLayoutType", 8},
+            {"PhoneCellSizeHandler.calGridSizeByVariable", 24},
+            {"PhoneDeviceRules._calCellCountYWithGridHeightAndLayoutType", 12},
     };
     for (uint32_t t = 0; t < kMaxPhoneRowSites; ++t) {
         uint32_t fva = 0, fsize = 0;
@@ -701,8 +824,25 @@ bool LocateFeature19(const CodeView& code, LocatedSites* out) {
                 sdivRd = a64::SdivRd(w);
             }
         }
+        if (sdivCount == 0) {
+            // OS4 8.01.03+ extracted the sdiv into GridConfigUtil.calRowCount;
+            // anchor on the unique bl whose callee contains sdiv and returns quotient in x0.
+            int blCount = 0;
+            for (uint32_t a = fva; a + 4 <= fva + fsize; a += 4) {
+                uint32_t w = 0, target = 0;
+                if (!code.Word(a, &w)) break;
+                if (!a64::IsBl(w) || !a64::DecodeBranch(w, a, &target)) continue;
+                if (!CalleeContainsSdiv(code, target)) continue;
+                ++blCount;
+                if (blCount == 1) {
+                    sdivAt = a;
+                    sdivRd = 0u;
+                }
+            }
+            if (blCount == 1) sdivCount = 1;
+        }
         if (sdivCount != 1) {
-            SetWhy(out->why19r, sizeof(out->why19r), "%s：sdiv 有 %d 条（预期 1）",
+            SetWhy(out->why19r, sizeof(out->why19r), "%s：sdiv/行计算调用有 %d 处（预期 1）",
                    rowTargets[t].sig, sdivCount);
             continue;
         }
@@ -1262,6 +1402,24 @@ void DeriveFeature19(const CodeView& code, const Config& cfg, const LocatedSites
         out->patches.push_back(
                 {s.phoneSiteVa[i], cur, word, "手机桌面列数：统一成用户设定的列数"});
     }
+    if (s.phoneHasRaw) {
+        for (uint32_t i = 0; i < kMaxPhoneSites; ++i) {
+            uint32_t rawWord = 0;
+            if (!a64::MakeMovz(s.phoneRawSiteRd[i], cols, &rawWord)) {
+                SetWhy(out->why19, sizeof(out->why19), "列数 %u 对应的 raw movz 超出范围", cols);
+                Rollback(out, mark);
+                return;
+            }
+            uint32_t cur = 0;
+            if (!code.Word(s.phoneRawSiteVa[i], &cur)) {
+                Rollback(out, mark);
+                return;
+            }
+            if (cur == rawWord) continue;
+            out->patches.push_back(
+                    {s.phoneRawSiteVa[i], cur, rawWord, "手机桌面列数：同步修改原生参数列数"});
+        }
+    }
 
     if (cfg.phoneRows >= kPhoneRowsMin) {
         if (!s.ok19r) {
@@ -1600,8 +1758,9 @@ bool ValidateSitesImpl(const CodeView& code, LocatedSites& s) {
     }
     if (s.ok19) {
         uint32_t column=0,owner=0,owner_size=0;
+        bool hasRaw = false;
         if(!LocateFunction(code,"PhoneRowColHandler.handle",&owner,&owner_size,nullptr,0) || owner!=s.phoneVa
-            || !PhoneColumnOffset(code,owner,owner_size,&column))return false;
+            || !PhoneColumnOffset(code,owner,owner_size,&column,&hasRaw) || hasRaw!=s.phoneHasRaw)return false;
         uint32_t p0 = 0, p1 = 0;
         if (!code.Word(s.phoneVa, &p0) || !code.Word(s.phoneVa + 4, &p1)) return false;
         if (!a64::IsStpFpLrPre(p0) || !a64::IsMovX29X15(p1)) return false;
@@ -1616,11 +1775,17 @@ bool ValidateSitesImpl(const CodeView& code, LocatedSites& s) {
             uint32_t rt = 0, rn = 0, slot = 0;
             if (!a64::IsSturW(nxt, &rt, &rn, &slot)) return false;
             if (rt != s.phoneSiteRd[i] || slot != column) return false;
+            if (s.phoneHasRaw) {
+                uint32_t rw = 0;
+                if (s.phoneRawSiteVa[i] != s.phoneSiteVa[i] + 8 ||
+                    !code.Word(s.phoneRawSiteVa[i], &rw) || !a64::IsMovz(rw) ||
+                    a64::MovzRd(rw) != s.phoneRawSiteRd[i] || a64::MovzImm(rw) * 2u != imm) return false;
+            }
         }
         if (s.ok19r) {
             for (uint32_t i = 0; i < kMaxPhoneRowSites; ++i) {
                 uint32_t w = 0;
-                if (!code.Word(s.phoneRowSdivVa[i], &w) || !a64::IsSdivX(w)) { s.ok19r = false; break; }
+                if (!code.Word(s.phoneRowSdivVa[i], &w) || (!a64::IsSdivX(w) && !a64::IsBl(w))) { s.ok19r = false; break; }
                 if (!code.Word(s.phoneRowSiteVa[i], &w)) { s.ok19r = false; break; }
                 if (a64::IsSubRegX(w)) {
                     if (a64::SubRegXRd(w) != s.phoneRowRd[i]) { s.ok19r = false; break; }
@@ -1775,8 +1940,9 @@ bool ValidateSites(const CodeView& code, LocatedSites& s) {    if (!s.AnyOk()) r
 
     if (s.ok19) {
         uint32_t column=0,owner=0,owner_size=0;
+        bool hasRaw = false;
         if(!LocateFunction(code,"PhoneRowColHandler.handle",&owner,&owner_size,nullptr,0) || owner!=s.phoneVa
-            || !PhoneColumnOffset(code,owner,owner_size,&column))return false;
+            || !PhoneColumnOffset(code,owner,owner_size,&column,&hasRaw) || hasRaw!=s.phoneHasRaw)return false;
         const FunctionSignature* sig = FindSignatureByName("PhoneRowColHandler.handle");
         if (sig == nullptr || !code.MatchSignatureAt(*sig, s.phoneVa)) return false;
         const uint32_t end = s.phoneVa + sig->wordCount * 4;
@@ -1794,11 +1960,17 @@ bool ValidateSites(const CodeView& code, LocatedSites& s) {    if (!s.AnyOk()) r
             if (!a64::IsSturW(nxt, &rt, &rn, &slot)) return false;
             if (rt != s.phoneSiteRd[i]) return false;
             if (slot != column) return false;
+            if (s.phoneHasRaw) {
+                uint32_t rw = 0;
+                if (s.phoneRawSiteVa[i] != s.phoneSiteVa[i] + 8 ||
+                    !code.Word(s.phoneRawSiteVa[i], &rw) || !a64::IsMovz(rw) ||
+                    a64::MovzRd(rw) != s.phoneRawSiteRd[i] || a64::MovzImm(rw) * 2u != imm) return false;
+            }
         }
         if (s.ok19r) {
             for (uint32_t i = 0; i < kMaxPhoneRowSites; ++i) {
                 uint32_t w = 0;
-                if (!code.Word(s.phoneRowSdivVa[i], &w) || !a64::IsSdivX(w)) {
+                if (!code.Word(s.phoneRowSdivVa[i], &w) || (!a64::IsSdivX(w) && !a64::IsBl(w))) {
                     s.ok19r = false;
                     break;
                 }
@@ -1946,10 +2118,14 @@ void CopyFeature(LocatedSites* dst, const LocatedSites& src, uint32_t num) {
         case kFeaturePhoneGrid:
             dst->ok19 = true;
             dst->phoneVa = src.phoneVa;
+            dst->phoneHasRaw = src.phoneHasRaw;
             for (uint32_t i = 0; i < kMaxPhoneSites; ++i) {
                 dst->phoneSiteVa[i] = src.phoneSiteVa[i];
                 dst->phoneSiteRd[i] = src.phoneSiteRd[i];
                 dst->phoneSiteImm[i] = src.phoneSiteImm[i];
+                dst->phoneRawSiteVa[i] = src.phoneRawSiteVa[i];
+                dst->phoneRawSiteRd[i] = src.phoneRawSiteRd[i];
+                dst->phoneRawSiteImm[i] = src.phoneRawSiteImm[i];
             }
             dst->ok19r = src.ok19r;
             for (uint32_t i = 0; i < kMaxPhoneRowSites; ++i) {
@@ -2078,6 +2254,15 @@ bool SerializeSites(const LocatedSites& s, std::vector<uint8_t>* out) {
     w.U32(s.squareSiteVa);
     w.U32(s.squareCalleeVa);
 
+    if (s.phoneHasRaw) {
+        w.U32(1u);
+        for (uint32_t i = 0; i < kMaxPhoneSites; ++i) {
+            w.U32(s.phoneRawSiteVa[i]);
+            w.U32(s.phoneRawSiteRd[i]);
+            w.U32(s.phoneRawSiteImm[i]);
+        }
+    }
+
     return true;
 }
 
@@ -2178,6 +2363,20 @@ bool ParseSites(const uint8_t* data, size_t size, LocatedSites* out) {
         return false;
     }
     s.ok16sq = squareFlag != 0;
+
+    if (r.at < r.n) {
+        uint32_t rawFlag = 0;
+        if (!r.U32(&rawFlag)) return false;
+        s.phoneHasRaw = rawFlag != 0;
+        if (s.phoneHasRaw) {
+            for (uint32_t i = 0; i < kMaxPhoneSites; ++i) {
+                if (!r.U32(&s.phoneRawSiteVa[i]) || !r.U32(&s.phoneRawSiteRd[i]) ||
+                    !r.U32(&s.phoneRawSiteImm[i])) {
+                    return false;
+                }
+            }
+        }
+    }
 
     *out = s;
     return true;

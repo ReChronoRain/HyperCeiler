@@ -91,6 +91,10 @@ struct LocatedSites {
     uint32_t phoneSiteVa[kMaxPhoneSites]{};
     uint32_t phoneSiteRd[kMaxPhoneSites]{};
     uint32_t phoneSiteImm[kMaxPhoneSites]{};
+    bool phoneHasRaw = false;
+    uint32_t phoneRawSiteVa[kMaxPhoneSites]{};
+    uint32_t phoneRawSiteRd[kMaxPhoneSites]{};
+    uint32_t phoneRawSiteImm[kMaxPhoneSites]{};
 
     bool ok19r = false;
     char why19r[192]{};

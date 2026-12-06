@@ -84,11 +84,15 @@ public class HomeFragment extends DashboardFragment {
 
     @Override
     public void initPrefs() {
-        findPreference("prefs_key_home_diagnostics").setOnPreferenceClickListener(preference -> {
-            startActivity(new Intent().setClassName(requireContext().getPackageName(),
-                "com.sevtinge.hyperceiler.diagnostics.HookDiagnosticsActivity"));
-            return true;
-        });
+        var diagnosticsPref = findPreference("prefs_key_home_diagnostics");
+        if (diagnosticsPref != null) {
+            diagnosticsPref.setVisible(false);
+            diagnosticsPref.setOnPreferenceClickListener(preference -> {
+                startActivity(new Intent().setClassName(requireContext().getPackageName(),
+                    "com.sevtinge.hyperceiler.diagnostics.HookDiagnosticsActivity"));
+                return true;
+            });
+        }
         mHeader = findPreference("prefs_key_home_unsupported");
         mHeaderHomeIsRust = findPreference("prefs_key_home_is_rust");
         mHeaderHomeIsRustNoSupport = findPreference("prefs_key_home_is_rust_no_support");

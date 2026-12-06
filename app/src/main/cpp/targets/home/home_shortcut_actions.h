@@ -187,7 +187,9 @@ inline std::optional<Freeform> resolve_freeform(const Code& code) {
             || (w[reject + 1] & 0xffc003ffu) != 0xf9400000u
             || w[reject + 2] != 0xf9402370 || w[reject + 3] != 0x6b10001f
             || has_interior_entry(w, reject, 4)
-            || w[site - 5] != 0xb8473002 || w[site - 4] != 0x8b1c8042
+            || !home_dynamic::ldw(w[site - 5], 0, 2)
+            || !home_dynamic::field(home_dynamic::imm9(w[site - 5]))
+            || w[site - 4] != 0x8b1c8042
             || w[site - 3] != 0xaa0203e1 || w[site - 2] != 0xf81d83a2
             || w[accept - 2] != 0x9100c2c0 || (w[accept - 1] >> 26) != 5
             || w[accept + 4] != 0xf87e7abe || w[accept + 5] != 0xd63f03c0) continue;

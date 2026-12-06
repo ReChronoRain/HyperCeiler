@@ -2782,19 +2782,35 @@ bool folder_layout_anchors(uint32_t grid, uint32_t cell, uint32_t config,
         uint32_t cling, uint32_t top, const std::vector<uint32_t> &gb,
         const std::vector<uint32_t> &cb, const std::vector<uint32_t> &wb,
         const std::vector<uint32_t> &tb, int &gap, int &width, int &height,
-        home_layout::FolderReturnSite &cs, home_layout::FolderReturnSite &ws) {
+        home_layout::FolderReturnSite &cs, home_layout::FolderReturnSite &ws,
+        uint32_t cell_target = 0, uint32_t rx_va = 0, int rx_field = -1) {
+    if (!cell_target) cell_target = cell;
     if (gb.size() < 8 || gb[0] != kDartPrologue || gb[1] != 0xaa0f03fd
         || gb[2] != 0xd10041ef || gb[3] != 0xf81f83a1
         || !home_layout::folder_return_site(cb, 1, false, cs)) return false;
+    auto is_config_call = [&](const std::vector<uint32_t> &b, uint32_t fn_va, size_t idx) -> bool {
+        uint32_t t = 0;
+        if (idx >= b.size() || !bl_target(b[idx], fn_va + uint32_t(idx * 4), &t)) return false;
+        if (t == config) return true;
+        if (!rx_va || rx_field <= 0 || t != rx_va) return false;
+        if (idx >= 2 && is_ldur_word(b[idx - 2]) && imm9(b[idx - 2]) == rx_field
+            && rt(b[idx - 2]) == 1 && b[idx - 1] == 0x8b1c8021) return true;
+        if (idx >= 3 && is_ldur_word(b[idx - 3]) && imm9(b[idx - 3]) == rx_field) {
+            const uint32_t r = rt(b[idx - 3]);
+            if (r < 31 && b[idx - 2] == (0x8b1c8000u | (r << 5) | r)
+                && b[idx - 1] == (0xaa0003e1u | (r << 16))) return true;
+        }
+        return false;
+    };
     uint32_t target = 0;
     // Getter is a configuration-derived scalar, not an arbitrary double in a closure.
-    if (cs.offset < 12 || !bl_target(cb[cs.offset / 4 - 3], cell + cs.offset - 12, &target)
-        || target != config || !is_ldur_word(cb[cs.offset / 4 - 2])
+    if (cs.offset < 12 || !is_config_call(cb, cell, cs.offset / 4 - 3)
+        || !is_ldur_word(cb[cs.offset / 4 - 2])
         || rn(cb[cs.offset / 4 - 2]) != 0 || rt(cb[cs.offset / 4 - 2]) != 1
         || cb[cs.offset / 4 - 1] != 0x8b1c8021) return false;
     unsigned gaps = 0, widths = 0, heights = 0, pad_returns = 0;
     for (size_t i = 0; i + 6 < gb.size(); ++i) {
-        if (!bl_target(gb[i], grid + uint32_t(i * 4), &target) || target != cell
+        if (!bl_target(gb[i], grid + uint32_t(i * 4), &target) || target != cell_target
             || gb[i + 1] != 0xf85f03a1 || gb[i + 2] != 0x93417c30
             || gb[i + 3] != 0x1e620201 || gb[i + 4] != 0x1e610802
             || gb[i + 5] != 0xf85f83a2 || !is_ldur_double(gb[i + 6])
@@ -2805,20 +2821,20 @@ bool folder_layout_anchors(uint32_t grid, uint32_t cell, uint32_t config,
         if ((wb[i] & 0xffe00c1f) != 0xfc400000 || rn(wb[i]) != 0
             || wb[i + 1] != 0xaa1d03ef || wb[i + 2] != 0xa8c179fd
             || wb[i + 3] != 0xd65f03c0) continue;
-        // Screen-width return follows the named currentConfig call; tablet width is
+        // Screen-width return follows the named or inlined currentConfig call; tablet width is
         // the other path and may reach the shared entry without a currentConfig BL.
-        if (i && bl_target(wb[i - 1], cling + uint32_t((i - 1) * 4), &target) && target == config) {
+        if (i && is_config_call(wb, cling, i - 1)) {
             width = imm9(wb[i]); ++widths;
         } else { ws = {uint32_t(i * 4), imm9(wb[i])}; ++pad_returns; }
     }
     for (size_t i = 0; i + 3 < tb.size(); ++i) {
-        if (!bl_target(tb[i], top + uint32_t(i * 4), &target) || target != config
+        if (!is_config_call(tb, top, i)
             || !is_ldur_double(tb[i + 1]) || rn(tb[i + 1]) != 0 || rt(tb[i + 1]) != 1
             || tb[i + 2] != 0xf85f03a0 || (tb[i + 3] & 0xfff8001f) != 0x37200000) continue;
         height = imm9(tb[i + 1]); ++heights;
     }
     return gaps == 1 && widths == 1 && heights == 1 && pad_returns == 1
-        && gap > 0 && gap <= 255 && (gap & 7) == 3
+        && gap > 0 && gap <= 255 && (gap & 3) == 3
         && width > 0 && height > 0 && width != height && ws.field > 0;
 }
 
@@ -2831,9 +2847,11 @@ extern "C" void *hc_grid_persist_original=nullptr;
 extern "C" uint32_t hc_dart_columns_ready=0;
 extern "C" uint64_t hc_dart_columns_hits=0,hc_dart_columns_applied=0;
 extern "C" void hc_dart_columns_entry();
+extern "C" void hc_dart_columns_v2_entry();
 extern "C" void *hc_dart_columns_original=nullptr;
 extern "C" uintptr_t hc_dart_columns_continue=0;
 extern "C" int64_t hc_dart_columns_frame=0;
+extern "C" uint64_t hc_dart_columns_pool_hi=0;
 bool bind_dart_columns() {
     if(g_slots[kDartColumnsSlot].address)return true;
     if(!g_dart)return false;
@@ -2854,7 +2872,9 @@ bool bind_dart_columns() {
     g_slots[kGridPersistSlot]={policy_address,reinterpret_cast<void*>(hc_grid_persist_entry),
         &hc_grid_persist_original,policy_source,policy_words};
     hc_dart_columns_frame=shape.frame;hc_dart_columns_continue=address+16;
-    g_slots[kDartColumnsSlot]={address,reinterpret_cast<void*>(hc_dart_columns_entry),
+    hc_dart_columns_pool_hi=shape.pool_hi;
+    g_slots[kDartColumnsSlot]={address,
+        reinterpret_cast<void*>(shape.layout_v2?hc_dart_columns_v2_entry:hc_dart_columns_entry),
         &hc_dart_columns_original,source,words};
     __android_log_print(ANDROID_LOG_INFO,kTag,"phone columns final argument source=%#x field=%u frame=%d request=%#x rows=%#x; map/default arms",
         owner+shape.splice,shape.field,shape.frame,
@@ -3113,9 +3133,51 @@ bool bind_folder_layout() {
     // All required original bodies were read successfully. From here a
     // structural refusal is deterministic for this immutable image.
     g_folder_layout_checked = true;
+    int controller_config = -1, rx_value = -1; unsigned rx_calls = 0, values = 0;
+    for (size_t j = 2; j < bodies[9].size(); ++j) {
+        uint32_t target = 0;
+        if (bl_target(bodies[9][j], va[9] + uint32_t(j * 4), &target) && target == va[10]
+            && is_ldur_word(bodies[9][j - 2]) && rn(bodies[9][j - 2]) == 0
+            && rt(bodies[9][j - 2]) == 1 && bodies[9][j - 1] == 0x8b1c8021) {
+            controller_config = imm9(bodies[9][j - 2]); ++rx_calls;
+        }
+    }
+    for (size_t j = 0; j + 4 < bodies[10].size(); ++j) {
+        if (is_ldur_word(bodies[10][j]) && rn(bodies[10][j]) == 1 && rt(bodies[10][j]) == 0
+            && bodies[10][j + 1] == 0x8b1c8000 && bodies[10][j + 2] == 0xf9402370
+            && bodies[10][j + 3] == 0x6b10001f
+            && (bodies[10][j + 4] & 0xff00001f) == 0x54000000) {
+            rx_value = imm9(bodies[10][j]); ++values;
+        }
+    }
+    if (rx_calls != 1 || values != 1 || controller_config <= 0 || rx_value <= 0) {
+        __android_log_print(ANDROID_LOG_WARN, kTag,
+            "folder layout Rx chain rx_calls=%u values=%u config_field=%d value_field=%d "
+            "want 1/1 and both fields > 0",
+            rx_calls, values, controller_config, rx_value);
+        return false;
+    }
+    uint32_t cell_va = va[1];
+    std::vector<uint32_t> cell_body_storage;
+    const std::vector<uint32_t> *cell_body = &bodies[1];
     home_layout::FolderReturnSite cell, cling, outer, left;
-    if (!folder_layout_anchors(va[0], va[1], va[9], va[6], va[7],
-            bodies[0], bodies[1], bodies[6], bodies[7], gap, width, height, cell, cling)
+    if (!home_layout::folder_return_site(bodies[1], 1, false, cell)) {
+        for (size_t j = 1; j + 2 < bodies[1].size(); ++j) {
+            if (bodies[1][j] == 0xaa1d03ef && bodies[1][j + 1] == 0xa8c179fd
+                && bodies[1][j + 2] == 0xd65f03c0) {
+                uint32_t delegate = 0;
+                if (bl_target(bodies[1][j - 1], va[1] + uint32_t((j - 1) * 4), &delegate)
+                    && dartscan::body(delegate, cell_body_storage)) {
+                    cell_va = delegate;
+                    cell_body = &cell_body_storage;
+                }
+                break;
+            }
+        }
+    }
+    if (!folder_layout_anchors(va[0], cell_va, va[9], va[6], va[7],
+            bodies[0], *cell_body, bodies[6], bodies[7], gap, width, height, cell, cling,
+            va[1], va[10], controller_config)
         || !home_layout::folder_return_site(bodies[2], 0, true, outer) || outer.field != 7
         || !home_layout::folder_return_site(bodies[3], 0, true, left) || left.field != 7) {
         __android_log_print(ANDROID_LOG_WARN, kTag,
@@ -3128,15 +3190,17 @@ bool bind_folder_layout() {
     // Both boxed padding values are freshly allocated Double objects. Check their tag
     // and the original GC rejoin: the new stub must cover that shared store, not its predecessor.
     for (size_t i : {size_t(2), size_t(3)}) {
+        const uint32_t store = i == 2 ? outer.offset : left.offset;
+        const size_t limit = std::min(bodies[i].size(), size_t(store / 4));
+        const std::vector<uint32_t> prefix(bodies[i].begin(), bodies[i].begin() + limit);
         uint32_t tag = 0;
-        if (!dartscan::unique_sequence(bodies[i], std::array<uint32_t, 3>{0xd29c2b81,
+        if (!dartscan::unique_sequence(prefix, std::array<uint32_t, 3>{0xd29c2b81,
                 0xf2a00061, 0xf81ff001}.data(), 3, &tag)) {
             __android_log_print(ANDROID_LOG_WARN, kTag,
                 "folder layout padding prologue %zu not unique (tag=%#x want %#x)", i, tag,
                 0xd29c2b81);
             return false;
         }
-        const uint32_t store = i == 2 ? outer.offset : left.offset;
         if (tag + 12 != store) {
             __android_log_print(ANDROID_LOG_WARN, kTag,
                 "folder layout padding %zu store=%#x does not follow tag=%#x", i, store, tag);
@@ -3211,30 +3275,6 @@ bool bind_folder_layout() {
             index_hits, index_field);
         return false;
     }
-    int controller_config = -1, rx_value = -1; unsigned rx_calls = 0, values = 0;
-    for (size_t j = 2; j < bodies[9].size(); ++j) {
-        uint32_t target = 0;
-        if (bl_target(bodies[9][j], va[9] + uint32_t(j * 4), &target) && target == va[10]
-            && is_ldur_word(bodies[9][j - 2]) && rn(bodies[9][j - 2]) == 0
-            && rt(bodies[9][j - 2]) == 1 && bodies[9][j - 1] == 0x8b1c8021) {
-            controller_config = imm9(bodies[9][j - 2]); ++rx_calls;
-        }
-    }
-    for (size_t j = 0; j + 4 < bodies[10].size(); ++j) {
-        if (is_ldur_word(bodies[10][j]) && rn(bodies[10][j]) == 1 && rt(bodies[10][j]) == 0
-            && bodies[10][j + 1] == 0x8b1c8000 && bodies[10][j + 2] == 0xf9402370
-            && bodies[10][j + 3] == 0x6b10001f
-            && (bodies[10][j + 4] & 0xff00001f) == 0x54000000) {
-            rx_value = imm9(bodies[10][j]); ++values;
-        }
-    }
-    if (rx_calls != 1 || values != 1 || controller_config <= 0 || rx_value <= 0) {
-        __android_log_print(ANDROID_LOG_WARN, kTag,
-            "folder layout Rx chain rx_calls=%u values=%u config_field=%d value_field=%d "
-            "want 1/1 and both fields > 0",
-            rx_calls, values, controller_config, rx_value);
-        return false;
-    }
     const uint32_t offsets[] = {0, cell.offset, outer.offset, left.offset, text, editor, cling.offset, 0};
     const void *entries[] = {reinterpret_cast<void *>(hc_folder_layout_0_entry),
         reinterpret_cast<void *>(hc_folder_layout_1_entry), reinterpret_cast<void *>(hc_folder_layout_2_entry),
@@ -3246,7 +3286,7 @@ bool bind_folder_layout() {
         // Slot 7 is the only one whose target is not expressed as symbol+offset: the
         // replay window is an absolute VA derived from _buildText's own instructions,
         // so the base moves with it rather than being the Stack's `column` store.
-        const uint32_t target = (i == 7) ? inner.window : va[i] + offsets[i];
+        const uint32_t target = (i == 7) ? inner.window : ((i == 1) ? cell_va : va[i]) + offsets[i];
         if (!bind_dart_target(target, slot.address, slot.source, slot.original_words)) {
             __android_log_print(ANDROID_LOG_WARN, kTag,
                 "folder layout slot %zu unbindable at target=%#x (symbol va=%#x offset=%#x)", i,

@@ -30,7 +30,8 @@
             android:key="prefs_key_home_diagnostics"
             android:persistent="false"
             android:title="@string/home_hook_diagnostics"
-            android:summary="@string/home_hook_diagnostics_summary" />
+            android:summary="@string/home_hook_diagnostics_summary"
+            app:isPreferenceVisible="false" />
 
         <com.sevtinge.hyperceiler.prefs.XmlPreference
             android:key="prefs_key_home_gesture"

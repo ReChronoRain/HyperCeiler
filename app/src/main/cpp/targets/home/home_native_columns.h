@@ -6,7 +6,7 @@ namespace home_layout {
 // PhoneRowColHandler converges its map/default arms at this scalar argument bank.
 // Override the argument, not only the two fallback constants. The zero-row
 // bypass arm remains stock; the phone arms explicitly carry raw row=-1.
-struct DartColumns {uint32_t splice=0,field=0;int32_t frame=0;};
+struct DartColumns {uint32_t splice=0,field=0;int32_t frame=0;bool layout_v2=false;uint64_t pool_hi=0;};
 inline std::optional<DartColumns> resolve_dart_columns(
     const home_dynamic::Body& b,uint32_t owner,uint32_t copy_with) {
     using namespace home_dynamic;
@@ -30,37 +30,93 @@ inline std::optional<DartColumns> resolve_dart_columns(
                 && rd(b[q])==rd(b[q+1])&&imm9(b[q+1])==off
                 &&zimm(b[q])>=2&&zimm(b[q])<=16&&!(zimm(b[q])&1))++writes;
         if(writes!=2)continue;
-        ++hits;found={uint32_t(i*4),uint32_t(off),imm9(b[i+3])};
+        ++hits;found={uint32_t(i*4),uint32_t(off),imm9(b[i+3]),false,0};
+    }
+    if(hits==0){
+        for(size_t i=10;i+5<b.size();++i){
+            if(b[i]!=0xd37ff841u||b[i+1]!=0xa90001e1u
+                ||!ldx(b[i+2],29,1)||!slot(imm9(b[i+2])))continue;
+            uint32_t call=0;
+            if(!target(b[i+5],owner+uint32_t((i+5)*4),call)||call!=copy_with)continue;
+            if((b[i+3]&0xffc003ffu)!=0x91400364u
+                ||(b[i+4]&0xffc003ffu)!=0xf9400084u)continue;
+            if(b[i-5]!=0x937f7880u||b[i-4]!=0xeb80049fu||b[i-3]!=0x54000060u
+                ||(b[i-2]&0xfc000000u)!=0x94000000u||b[i-1]!=0xf8007004u)continue;
+            if(b[i-7]!=0xd2800004u||b[i-6]!=0xd2800002u||b[i-10]!=0x92800002u)continue;
+            auto branch=nhk::arm64::branch_target(owner+uint32_t((i-9)*4),b[i-9],false);
+            if(!branch||*branch!=owner+uint32_t((i-5)*4))continue;
+            int32_t off=-1;unsigned writes=0;bool bad=false;
+            for(size_t q=0;q+2<i-10;++q){
+                if((b[q]&0xffe00000u)==0xd2800000u&&(b[q+1]&0xffe00c00u)==0xb8000000u
+                    &&rd(b[q])==rd(b[q+1])&&field(imm9(b[q+1]))
+                    &&zimm(b[q])>=2&&zimm(b[q])<=16&&!(zimm(b[q])&1)
+                    &&(b[q+2]&0xffe00000u)==0xd2800000u&&zimm(b[q+2])*2==zimm(b[q])){
+                    const int32_t cand=imm9(b[q+1]);
+                    if(off<0)off=cand;else if(off!=cand)bad=true;
+                    ++writes;
+                }
+            }
+            if(bad||writes!=2||off<0)continue;
+            ++hits;
+            found={uint32_t(i*4),uint32_t(off),imm9(b[i+2]),true,uint64_t((b[i+3]>>10)&0xfffu)<<12};
+        }
     }
     return hits==1?std::optional<DartColumns>(found):std::nullopt;
+}
+inline bool current_config_rx(const home_dynamic::Body& root,uint32_t current,
+        int32_t& rx_field,uint32_t& rx_value) {
+    using namespace home_dynamic;
+    unsigned hits=0;int32_t off=0;uint32_t target_va=0;
+    for(size_t j=2;j<root.size();++j){
+        uint32_t to=0;
+        if(target(root[j],current+uint32_t(j*4),to)&&ldw(root[j-2],0,1)
+            &&field(imm9(root[j-2]))&&root[j-1]==0x8b1c8021u){
+            off=imm9(root[j-2]);target_va=to;++hits;
+        }
+    }
+    if(hits!=1)return false;
+    rx_field=off;rx_value=target_va;return true;
+}
+inline bool is_current_config_call(const home_dynamic::Body& b,uint32_t owner,size_t i,
+        uint32_t current,int32_t rx_field,uint32_t rx_value) {
+    using namespace home_dynamic;
+    uint32_t call=0;
+    if(!target(b[i],owner+uint32_t(i*4),call))return false;
+    if(call==current)return true;
+    if(!rx_value||rx_field<=0||call!=rx_value)return false;
+    if(i>=2&&(b[i-2]&0xffe00c00u)==0xb8400000u&&imm9(b[i-2])==rx_field
+        &&rd(b[i-2])==1&&b[i-1]==0x8b1c8021u)return true;
+    if(i>=3&&(b[i-3]&0xffe00c00u)==0xb8400000u&&imm9(b[i-3])==rx_field){
+        const uint32_t r=rd(b[i-3]);
+        if(r<31&&b[i-2]==(0x8b1c8000u|(r<<5)|r)&&b[i-1]==(0xaa0003e1u|(r<<16)))return true;
+    }
+    return false;
 }
 // The original persistence boundary writes two currentConfig integer fields.
 // A module override is transient: it must not replace the launcher's own defaults.
 inline bool grid_persist_boundary(const home_dynamic::Body& b,uint32_t owner,
-        uint32_t current,uint32_t put_int) {
+        uint32_t current,uint32_t put_int,int32_t rx_field=0,uint32_t rx_value=0) {
     using namespace home_dynamic;
     if(b.size()<16||b[0]!=0xa9bf79fdu||b[1]!=0xaa0f03fdu
         ||(b[2]&0xffc003ffu)!=0xd10001efu||!stx(b[3],29,1)||!slot(imm9(b[3])))return false;
     unsigned writes=0,reads=0,returns=0;int32_t first=-1;
     for(size_t i=0;i<b.size();++i){
         uint32_t call=0;
-        if(target(b[i],owner+uint32_t(i*4),call)){
-            if(call==current)++reads;
-            if(call==put_int){
-                if(i<4||!target(b[i-4],owner+uint32_t((i-4)*4),call)||call!=current
-                    ||!ldx(b[i-3],0,2)||(imm9(b[i-3])&7)!=3)return false;
-                // Named keys come from the original pool, never a guessed preference name.
-                if((b[i-2]&0xffc003ffu)!=0x91400361u||(b[i-1]&0xffc003ffu)!=0xf9400021u)return false;
-                if(!writes)first=imm9(b[i-3]);else if(imm9(b[i-3])!=first+8)return false;
-                ++writes;
-            }
+        if(is_current_config_call(b,owner,i,current,rx_field,rx_value))++reads;
+        if(target(b[i],owner+uint32_t(i*4),call)&&call==put_int){
+            if(i<4||!is_current_config_call(b,owner,i-4,current,rx_field,rx_value)
+                ||!ldx(b[i-3],0,2)||(imm9(b[i-3])&7)!=3)return false;
+            // Named keys come from the original pool, never a guessed preference name.
+            if((b[i-2]&0xffc003ffu)!=0x91400361u||(b[i-1]&0xffc003ffu)!=0xf9400021u)return false;
+            if(!writes)first=imm9(b[i-3]);else if(imm9(b[i-3])!=first+8)return false;
+            ++writes;
         }
         if(b[i]==0xd65f03c0u){
             if(i<3||b[i-3]!=0xaa1603e0u||b[i-2]!=0xaa1d03efu||b[i-1]!=0xa8c179fdu)return false;
             ++returns;
         }
     }
-    return writes==2&&reads==2&&returns>=2;
+    return writes==2&&(reads==2||reads==4)&&returns>=2;
 }
 // saveAndUpdateLayoutType also updates the live native integer. Recreate only
 // that original scalar store while suppressing its persistent default write.

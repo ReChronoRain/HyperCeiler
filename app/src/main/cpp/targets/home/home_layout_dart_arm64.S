@@ -2389,6 +2389,66 @@ hc_dart_columns_entry:
     ldr x16, [x16, :lo12:hc_dart_columns_original]
     br x16
 
+/* OS4 8.01+ PhoneRowColHandler.handle v2 splice at lsl x1,x2,#1; stp x1,x0,[x15];
+ * ldur x1,[x29,#frame]; add x4,x27,#pool_hi. Raw row is in x2 (-1 for phone arms,
+ * 0 for zero-row bypass); col Smi/Mint is in x0. Rejoin at ldr x4,[x4,#imm]; bl copyWith. */
+.globl hc_dart_columns_v2_entry
+.p2align 4
+hc_dart_columns_v2_entry:
+    dart_save
+    adrp x9, hc_dart_columns_hits
+    ldr x10, [x9, :lo12:hc_dart_columns_hits]
+    add x10, x10, #1
+    str x10, [x9, :lo12:hc_dart_columns_hits]
+    adrp x9, hc_dart_columns_ready
+    add x9, x9, :lo12:hc_dart_columns_ready
+    ldar w9, [x9]
+    cbz w9, 1f
+    adrp x9, hc_native_columns_request
+    add x9, x9, :lo12:hc_native_columns_request
+    ldar w9, [x9]
+    tbz w9, #0, 1f
+    cmn x2, #1
+    b.ne 1f
+    lsr w9, w9, #8
+    sub w10, w9, #1
+    cmp w10, #7
+    b.hi 1f
+    adrp x10, hc_grid_transient_seen
+    add x10, x10, :lo12:hc_grid_transient_seen
+    mov w11, #1
+    stlr w11, [x10]
+    lsl w0, w9, #1
+    lsl x1, x2, #1
+    adrp x9, hc_grid_autofit_requested
+    add x9, x9, :lo12:hc_grid_autofit_requested
+    ldar w9, [x9]
+    tbz w9, #0, 2f
+    lsr w9, w9, #8
+    sub w10, w9, #2
+    cmp w10, #14
+    b.hi 2f
+    lsl w1, w9, #1
+2:
+    adrp x9, hc_dart_columns_applied
+    ldr x10, [x9, :lo12:hc_dart_columns_applied]
+    add x10, x10, #1
+    str x10, [x9, :lo12:hc_dart_columns_applied]
+    dart_restore
+    stp x1, x0, [x15]
+    dynamic_load x1, x29, hc_dart_columns_frame
+    adrp x16, hc_dart_columns_pool_hi
+    ldr x16, [x16, :lo12:hc_dart_columns_pool_hi]
+    add x4, x27, x16
+    adrp x16, hc_dart_columns_continue
+    ldr x16, [x16, :lo12:hc_dart_columns_continue]
+    br x16
+1:
+    dart_restore
+    adrp x16, hc_dart_columns_original
+    ldr x16, [x16, :lo12:hc_dart_columns_original]
+    br x16
+
 /* A displayed transient grid must never leak back into native defaults, even
  * between disabling the preference and the next model rebuild. Keep ownership
  * sticky for this Home process; a clean Home start restores native persistence. */

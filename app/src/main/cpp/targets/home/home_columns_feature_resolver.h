@@ -108,6 +108,8 @@ inline bool integer_preference_sink(const Code& code,uint32_t va) {
 inline std::optional<ColumnsFeature> columns_feature(const Code& code,uint32_t current) {
     using namespace home_dynamic;
     Body root;if(!code.body(current,root)||!frame_size(root))return {};
+    int32_t rx_field=0;uint32_t rx_value=0;
+    (void)current_config_rx(root,current,rx_field,rx_value);
     std::optional<std::pair<int32_t,int32_t>> dimensions;
     for(const auto& f:code.functions()) {
         GridFieldOffsets fields;
@@ -121,17 +123,16 @@ inline std::optional<ColumnsFeature> columns_feature(const Code& code,uint32_t c
     for(const auto& f:code.functions()) {
         const auto& b=f.words;if(!frame_size(b))continue;
         for(size_t i=4;i<b.size();++i) {
-            uint32_t config=0,put=0;
-            if(!target(b[i-4],f.va+uint32_t((i-4)*4),config)||config!=current
+            uint32_t put=0;
+            if(!is_current_config_call(b,f.va,i-4,current,rx_field,rx_value)
                 ||!ldx(b[i-3],0,2)||imm9(b[i-3])!=dimensions->first
                 ||!target(b[i],f.va+uint32_t(i*4),put))continue;
             unsigned rows=0;
             for(size_t j=i+1;j<b.size();++j) {
-                uint32_t to=0;
-                if(target(b[j],f.va+uint32_t(j*4),to)&&to==current&&j+1<b.size()
+                if(is_current_config_call(b,f.va,j,current,rx_field,rx_value)&&j+1<b.size()
                     &&ldx(b[j+1],0,2)&&imm9(b[j+1])==dimensions->second)++rows;
             }
-            if(rows==1&&grid_persist_boundary(b,f.va,current,put)&&integer_preference_sink(code,put))
+            if(rows==1&&grid_persist_boundary(b,f.va,current,put,rx_field,rx_value)&&integer_preference_sink(code,put))
                 policies.push_back({f.va,put});
         }
     }
@@ -147,10 +148,13 @@ inline std::optional<ColumnsFeature> columns_feature(const Code& code,uint32_t c
     std::optional<ColumnsFeature> result;
     for(const auto& f:code.functions()) {
         const auto& b=f.words;if(!frame_size(b))continue;
-        for(size_t i=4;i+6<b.size();++i) {
+        for(size_t i=4;i+5<b.size();++i) {
             uint32_t copy=0;
-            if(!ldw(b[i],0,2)||b[i+1]!=0xd37ff823u||b[i+2]!=0xa90009e3u
-                ||!target(b[i+6],f.va+uint32_t((i+6)*4),copy))continue;
+            const bool v1=i+6<b.size()&&ldw(b[i],0,2)&&b[i+1]==0xd37ff823u&&b[i+2]==0xa90009e3u
+                &&target(b[i+6],f.va+uint32_t((i+6)*4),copy);
+            const bool v2=!v1&&b[i]==0xd37ff841u&&b[i+1]==0xa90001e1u
+                &&target(b[i+5],f.va+uint32_t((i+5)*4),copy);
+            if(!v1&&!v2)continue;
             const auto shape=resolve_dart_columns(b,f.va,copy);
             if(!shape||!columns_replay_safe(f,*shape)
                 ||!columns_context_copy(code,copy,dimensions->first,dimensions->second))continue;
