@@ -27,6 +27,7 @@ import android.view.Menu
 import android.view.MenuItem
 import com.sevtinge.hyperceiler.libhook.R
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
+import com.sevtinge.hyperceiler.libhook.utils.hookapi.tool.AppsTool
 import io.github.lingqiqi5211.ezhooktool.core.findMethod
 import io.github.lingqiqi5211.ezhooktool.core.java.Methods
 import io.github.lingqiqi5211.ezhooktool.core.loadClass
@@ -60,8 +61,10 @@ object AddAppInfoEntry : BaseHook() {
                     val myUserId =
                         Methods.callStaticMethod(UserHandle::class.java, "myUserId") as Int
                     val uid = activity.intent.getIntExtra("miui.intent.extra.USER_ID", myUserId)
+                    val title = AppsTool.getModuleRes(activity)
+                        .getString(R.string.security_center_aosp_app_info_label)
                     val menuItem = (it.args[0] as Menu).add(
-                        idIdMiuixActionEndMenuGroup, 0, 0, R.string.security_center_aosp_app_info_label
+                        idIdMiuixActionEndMenuGroup, 0, 0, title
                     )
                     menuItem.intent = Intent(Intent.ACTION_MAIN).apply {
                         val bundle = Bundle().apply {

@@ -39,6 +39,7 @@ import com.sevtinge.hyperceiler.libhook.safecrash.CrashMonitor;
 import com.sevtinge.hyperceiler.libhook.utils.api.ContextUtils;
 import com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper;
 import com.sevtinge.hyperceiler.libhook.utils.api.ThreadPoolManager;
+import com.sevtinge.hyperceiler.libhook.utils.hookapi.tool.AppsTool;
 
 import java.util.HashMap;
 import java.util.Objects;
@@ -251,6 +252,11 @@ public class XposedInitEntry extends XposedModule {
             BaseLoad.verifyHotReloadInitialization();
             if (retirement != null) {
                 boolean detached = retirement.finish();
+                ModuleResourceRetirement.rememberRetiredLoader(retirement.getOldLoader());
+                Context activeContext = EzXposed.getAppContextOrNull();
+                if (activeContext != null) {
+                    AppsTool.ensureHostModuleResources(activeContext);
+                }
                 XposedLog.i(TAG, processName, detached
                     ? "Previous resource provider detached; shared ApkAssets remain reference-owned."
                     : "Previous resource provider retained; loader detachment could not be verified.");

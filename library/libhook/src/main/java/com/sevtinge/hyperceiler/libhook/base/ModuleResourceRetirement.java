@@ -1,14 +1,26 @@
 package com.sevtinge.hyperceiler.libhook.base;
 
+import android.content.res.AssetManager;
 import android.content.res.Resources;
 import android.content.res.loader.ResourcesLoader;
 import android.content.res.loader.ResourcesProvider;
+import android.os.Build;
 
+import androidx.annotation.Nullable;
+
+import java.lang.ref.WeakReference;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
 import java.util.List;
 
 /** Adapts EzHookTool 1.3.0 resource retirement to Android's shared ApkAssets lifetime. */
-final class ModuleResourceRetirement {
+public final class ModuleResourceRetirement {
+    private static final String RETIRED_LOADERS_KEY = "ModuleResourceRetirement.retiredLoaders";
+
+    private static volatile boolean sGetLoadersResolved = false;
+    private static volatile Method sAssetManagerGetLoaders = null;
+    private static volatile Method sResourcesGetLoaders = null;
+
     private final ResourcesLoader oldLoader;
     private final ResourcesProvider oldProvider;
     private final List<?> oldResources;
@@ -47,21 +59,23 @@ final class ModuleResourceRetirement {
         return new ModuleResourceRetirement(loader, provider, attached);
     }
 
+    ResourcesLoader getOldLoader() {
+        return oldLoader;
+    }
+
     boolean finish() {
-        Method getLoaders;
-        try {
-            getLoaders = Resources.class.getDeclaredMethod("getLoaders");
-            getLoaders.setAccessible(true);
-        } catch (ReflectiveOperationException | SecurityException e) {
-            return false;
-        }
         for (Object resource : oldResources) {
             if (resource instanceof Resources res) {
-                try {
-                    if (!(getLoaders.invoke(res) instanceof List<?> loaders)
-                            || loaders.contains(oldLoader)) return false;
-                } catch (ReflectiveOperationException e) {
-                    return false;
+                List<?> loaders = readLoaders(res);
+                if (loaders == null) return false;
+                if (loaders.contains(oldLoader)) {
+                    try {
+                        res.removeLoaders(oldLoader);
+                    } catch (Throwable t) {
+                        return false;
+                    }
+                    loaders = readLoaders(res);
+                    if (loaders == null || loaders.contains(oldLoader)) return false;
                 }
             }
         }
@@ -71,5 +85,82 @@ final class ModuleResourceRetirement {
         // Resources have switched loaders. close() destroys that shared native table outright.
         // Once detached, the provider/ApkAssets are collected with their last Java reference.
         return true;
+    }
+
+    static void rememberRetiredLoader(@Nullable ResourcesLoader loader) {
+        if (loader == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return;
+        List<?> existing = BaseHook.getHotReloadRuntimeState(RETIRED_LOADERS_KEY, List.class);
+        ArrayList<WeakReference<ResourcesLoader>> updated = new ArrayList<>();
+        boolean alreadyTracked = false;
+        if (existing != null) {
+            for (Object entry : existing) {
+                if (entry instanceof WeakReference<?> ref && ref.get() instanceof ResourcesLoader prev) {
+                    if (prev == loader) alreadyTracked = true;
+                    updated.add(new WeakReference<>(prev));
+                }
+            }
+        }
+        if (!alreadyTracked) {
+            updated.add(new WeakReference<>(loader));
+        }
+        BaseHook.putHotReloadRuntimeState(RETIRED_LOADERS_KEY, updated);
+    }
+
+    public static void detachRetiredLoaders(@Nullable Resources resources) {
+        if (resources == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return;
+        List<?> existing = BaseHook.getHotReloadRuntimeState(RETIRED_LOADERS_KEY, List.class);
+        if (existing == null || existing.isEmpty()) return;
+        List<?> activeLoaders = readLoaders(resources);
+        for (Object entry : existing) {
+            if (!(entry instanceof WeakReference<?> ref)) continue;
+            if (!(ref.get() instanceof ResourcesLoader stale)) continue;
+            if (activeLoaders != null && !activeLoaders.contains(stale)) continue;
+            try {
+                resources.removeLoaders(stale);
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    @Nullable
+    private static List<?> readLoaders(Resources res) {
+        resolveGetLoadersMethods();
+        Method amGetLoaders = sAssetManagerGetLoaders;
+        if (amGetLoaders != null) {
+            try {
+                AssetManager assets = res.getAssets();
+                if (assets != null && amGetLoaders.invoke(assets) instanceof List<?> loaders) {
+                    return loaders;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        Method resGetLoaders = sResourcesGetLoaders;
+        if (resGetLoaders != null) {
+            try {
+                if (resGetLoaders.invoke(res) instanceof List<?> loaders) {
+                    return loaders;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return null;
+    }
+
+    private static void resolveGetLoadersMethods() {
+        if (sGetLoadersResolved) return;
+        try {
+            Method m = AssetManager.class.getDeclaredMethod("getLoaders");
+            m.setAccessible(true);
+            sAssetManagerGetLoaders = m;
+        } catch (Throwable ignored) {
+        }
+        try {
+            Method m = Resources.class.getDeclaredMethod("getLoaders");
+            m.setAccessible(true);
+            sResourcesGetLoaders = m;
+        } catch (Throwable ignored) {
+        }
+        sGetLoadersResolved = true;
     }
 }

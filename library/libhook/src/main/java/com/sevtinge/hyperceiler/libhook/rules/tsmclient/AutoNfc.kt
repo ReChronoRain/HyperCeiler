@@ -26,6 +26,7 @@ import android.os.Bundle
 import android.widget.Toast
 import com.sevtinge.hyperceiler.libhook.R
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
+import com.sevtinge.hyperceiler.libhook.utils.hookapi.tool.AppsTool
 import io.github.lingqiqi5211.ezhooktool.core.callMethod
 import io.github.lingqiqi5211.ezhooktool.core.java.Fields
 import io.github.lingqiqi5211.ezhooktool.xposed.EzXposed
@@ -130,7 +131,7 @@ object AutoNfc : BaseHook() {
         repeat(15) {
             if (!nfcAdapter.isEnabled) delay(300) else return@repeat
             if (it == 14)
-                Toast.makeText(context, R.string.tsmclient_nfc_turn_on_failed, Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, AppsTool.getModuleRes(context).getString(R.string.tsmclient_nfc_turn_on_failed), Toast.LENGTH_SHORT).show()
         }
     }
 }

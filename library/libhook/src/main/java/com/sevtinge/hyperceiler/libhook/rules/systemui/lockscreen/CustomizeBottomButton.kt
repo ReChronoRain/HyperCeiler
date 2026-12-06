@@ -179,12 +179,14 @@ object CustomizeBottomButton : BaseHook() {
 
         fun chargeImage(param: HookParam, context: Context) {
             val mBottomIconRectIsDeep = param.thisObject.getObjectFieldAs<Boolean>("mBottomIconRectIsDeep")
+            val modRes = AppsTool.getModuleRes(context)
+            val theme = context.theme
             if (!mBottomIconRectIsDeep) {
-                offDrawable = context.getDrawable(R.drawable.ic_flashlight_off_filled_black)
-                onDrawable = context.getDrawable(R.drawable.ic_flashlight_on_filled_black)
+                offDrawable = modRes.getDrawable(R.drawable.ic_flashlight_off_filled_black, theme)
+                onDrawable = modRes.getDrawable(R.drawable.ic_flashlight_on_filled_black, theme)
             } else {
-                offDrawable = context.getDrawable(R.drawable.ic_flashlight_off_filled)
-                onDrawable = context.getDrawable(R.drawable.ic_flashlight_on_filled)
+                offDrawable = modRes.getDrawable(R.drawable.ic_flashlight_off_filled, theme)
+                onDrawable = modRes.getDrawable(R.drawable.ic_flashlight_on_filled, theme)
             }
         }
 

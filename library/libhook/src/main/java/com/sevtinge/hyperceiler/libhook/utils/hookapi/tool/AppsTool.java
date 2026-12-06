@@ -59,7 +59,10 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 
+import com.sevtinge.hyperceiler.libhook.base.ModuleResourceRetirement;
+
 import io.github.lingqiqi5211.ezhooktool.xposed.EzResources;
+import io.github.lingqiqi5211.ezhooktool.xposed.EzXposed;
 
 public class AppsTool {
 
@@ -89,9 +92,36 @@ public class AppsTool {
         return context.createDeviceProtectedStorageContext();
     }
 
+    public static void ensureHostModuleResources(Context context) {
+        if (context == null) return;
+        Resources hostRes = context.getResources();
+        if (hostRes == null) return;
+        ModuleResourceRetirement.detachRetiredLoaders(hostRes);
+        EzResources.inject(hostRes);
+    }
+
+    @SuppressWarnings("deprecation")
     public static Resources getModuleRes(Context context) {
-        EzResources.inject(context);
-        return context.getResources();
+        if (context != null) {
+            ensureHostModuleResources(context);
+        }
+        Resources hostRes = context != null ? context.getResources() : null;
+        Resources baseModRes = null;
+        try {
+            baseModRes = EzXposed.getModuleRes();
+        } catch (Throwable ignored) {
+        }
+        if (baseModRes != null) {
+            if (hostRes != null) {
+                return new Resources(
+                    baseModRes.getAssets(),
+                    hostRes.getDisplayMetrics(),
+                    new Configuration(hostRes.getConfiguration())
+                );
+            }
+            return baseModRes;
+        }
+        return hostRes;
     }
 
     public static Context findContext(@ContextUtils.Duration int flag) {

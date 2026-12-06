@@ -846,6 +846,7 @@ public abstract class TileUtils extends BaseHook {
         }
         try {
             TileContext ctx = new TileContext(tile, new Object[]{true}, null);
+            AppsTool.ensureHostModuleResources(ctx.getContext());
             if (Boolean.TRUE.equals(active)
                 && (mConfig.isCustomTile()
                     || isMethodOverridden("onListeningChanged", TileContext.class, boolean.class))) {
@@ -888,6 +889,7 @@ public abstract class TileUtils extends BaseHook {
             iconResId = mConfig.getIconByState(state.enabled());
         }
         if (iconResId != -1 && mResourceIconClass != null) {
+            AppsTool.ensureHostModuleResources(ctx.getContext());
             Object icon = com.sevtinge.hyperceiler.libhook.base.BaseHook.callStaticMethod(mResourceIconClass, "get", iconResId);
             com.sevtinge.hyperceiler.libhook.base.BaseHook.setObjectField(booleanState, "icon", icon);
         }
@@ -945,13 +947,14 @@ public abstract class TileUtils extends BaseHook {
     @Nullable
     private static String getMessage(TileContext ctx, int stateValue) {
         Context context = ctx.getContext();
+        Resources modRes = AppsTool.getModuleRes(context);
         String label = ctx.getTileLabel();
 
         String message;
         if (stateValue == TileState.STATE_ACTIVE) {
-            message = context.getString(R.string.quick_settings_state_change_message_on_my, label);
+            message = modRes.getString(R.string.quick_settings_state_change_message_on_my, label);
         } else if (stateValue == TileState.STATE_INACTIVE) {
-            message = context.getString(R.string.quick_settings_state_change_message_off_my, label);
+            message = modRes.getString(R.string.quick_settings_state_change_message_off_my, label);
         } else {
             message = null;
         }
