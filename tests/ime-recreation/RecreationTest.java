@@ -1,7 +1,10 @@
 import com.sevtinge.hyperceiler.common.log.ModuleLog;
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
 import com.sevtinge.hyperceiler.libhook.app.Others.VariousThirdApps;
+import com.sevtinge.hyperceiler.libhook.appbase.input.InputMethodDexHelper;
 import com.sevtinge.hyperceiler.libhook.appbase.input.MiuiImeSupport;
+import java.util.HashSet;
+import java.util.List;
 import com.sevtinge.hyperceiler.libhook.base.BaseHook;
 import com.sevtinge.hyperceiler.libhook.base.BaseLoad;
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.tool.AppsTool;
@@ -66,6 +69,35 @@ public class RecreationTest {
         PrefsBridge.values.put("various_unlock_ime",true);
         new VariousThirdApps().onPackageLoaded();
         check(BaseLoad.loaded.contains("UnlockIme"));
-        System.out.println("IME recreation: " + checks + " checks passed (100 service resets, inlined cache path, old predicate/field variants, cleanup, selected cold-start routing, disabled/unselected/legacy)");
+        // Sogou/Baidu clipboard hook must still install on cold start when system context is null
+        BaseLoad.pkg = "com.sohu.inputmethod.sogou.xiaomi";
+        BaseLoad.loaded.clear(); PrefsBridge.values.clear(); AppsTool.queries = 0;
+        PrefsBridge.values.put("sogou_xiaomi_clipboard", true);
+        new VariousThirdApps().onPackageLoaded();
+        check(BaseLoad.loaded.contains("SoGouClipboard") && AppsTool.queries == 0);
+
+        // Shared IME clipboard hook on an unknown 3rd-party IME still mounts dispatcher when IMM context is unavailable
+        BaseLoad.pkg = "org.unknown.ime";
+        BaseLoad.loaded.clear(); PrefsBridge.values.clear(); AppsTool.queries = 0;
+        PrefsBridge.values.put("various_phrase_clipboardlist", true);
+        new VariousThirdApps().onPackageLoaded();
+        check(BaseLoad.loaded.contains("InputMethodClassLoaderDispatcher"));
+
+        // Per-loader retry on same ClassLoader across multiple loadDex calls
+        ClassLoader cl = RecreationTest.class.getClassLoader();
+        Set<String> completed = new HashSet<>();
+        int[] attempts = new int[]{0, 0};
+        List<InputMethodDexHelper.Loader> loaders = List.of(
+            InputMethodDexHelper.loader("FirstDexReady", loader -> { attempts[0]++; return true; }),
+            InputMethodDexHelper.loader("SecondDexReady", loader -> { attempts[1]++; return attempts[1] >= 2; })
+        );
+        InputMethodDexHelper.dispatchLoaders("Test", "test.ime", cl, loaders, completed);
+        check(attempts[0] == 1 && attempts[1] == 1 && completed.contains("FirstDexReady") && !completed.contains("SecondDexReady"));
+        InputMethodDexHelper.dispatchLoaders("Test", "test.ime", cl, loaders, completed);
+        check(attempts[0] == 1 && attempts[1] == 2 && completed.contains("SecondDexReady"));
+        InputMethodDexHelper.dispatchLoaders("Test", "test.ime", cl, loaders, completed);
+        check(attempts[0] == 1 && attempts[1] == 2);
+
+        System.out.println("IME recreation: " + checks + " checks passed (100 service resets, inlined cache path, old predicate/field variants, cleanup, selected/sogou/shared cold-start routing, multi-dex per-loader retry)");
     }
 }

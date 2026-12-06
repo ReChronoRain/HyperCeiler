@@ -26,77 +26,95 @@ import android.widget.PopupWindow
 import android.widget.TextView
 import com.sevtinge.hyperceiler.common.log.XposedLog
 import com.sevtinge.hyperceiler.libhook.R
+import com.sevtinge.hyperceiler.libhook.base.BaseHook
 import com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreSmallVersion
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.tool.AppsTool
 import io.github.lingqiqi5211.ezhooktool.core.callMethod
 import io.github.lingqiqi5211.ezhooktool.core.callStaticMethod
 import io.github.lingqiqi5211.ezhooktool.core.findMethod
-import io.github.lingqiqi5211.ezhooktool.core.loadClass
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createAfterHook
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.getObjectField
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.getObjectFieldAs
 import io.github.lingqiqi5211.ezhooktool.core.loadClassOrNull as findClassIfExists
+import java.util.Collections
+import java.util.WeakHashMap
 
 class ClearClipboard {
+    private data class PopupButtonState(
+        val clipboardText: TextView,
+        val addButton: ImageView,
+        val addButtonIcon: Drawable?,
+        val removeIcon: Drawable?
+    )
 
-    fun initLoader(classLoader: ClassLoader) {
-        if (isMoreSmallVersion(200, 2f)) return
-        createHook(classLoader)
+    fun initLoader(classLoader: ClassLoader): Boolean {
+        if (isMoreSmallVersion(200, 2f)) return true
+        val popupClass = findClassIfExists("com.miui.inputmethod.InputMethodClipboardPhrasePopupView", classLoader)
+            ?: return false
+        createHook(popupClass, classLoader)
+        return true
     }
 
-    private fun createHook(classLoader: ClassLoader) {
-        loadClass("com.miui.inputmethod.InputMethodClipboardPhrasePopupView", classLoader).findMethod { name("initPopupWindow") }
+    private fun createHook(popupClass: Class<*>, classLoader: ClassLoader) {
+        val popupStates = Collections.synchronizedMap(WeakHashMap<Any, PopupButtonState>())
+        BaseHook.registerHotReloadCleanup { popupStates.clear() }
+
+        popupClass.findMethod { name("initPopupWindow") }
             .createAfterHook {
-                val onClickAddButton: OnClickListener
-                val addButton: ImageView
-                val addButtonIcon: Drawable
-                val removeIcon: Drawable
                 val mPopWindow: PopupWindow = it.thisObject as PopupWindow
                 val mClipboardText: TextView = it.thisObject.getObjectFieldAs("mClipboardText")
 
-                it.thisObject.getObjectFieldAs<ImageView>("addButton").apply {
-                    addButton = this
-                    addButtonIcon = drawable
-                    removeIcon = AppsTool.getModuleRes(context)
-                        .getDrawable(R.drawable.ic_remove, context.theme)
+                val addButton = it.thisObject.getObjectFieldAs<ImageView>("addButton")
+                val addButtonIcon: Drawable? = addButton.drawable
+                val removeIcon: Drawable? = AppsTool.getModuleRes(addButton.context)
+                    .getDrawable(R.drawable.ic_remove, addButton.context.theme)
 
-                    callMethod("setVisibility", 0)
-                    onClickAddButton = callMethod("getListenerInfo")!!.getObjectFieldAs("mOnClickListener")
-                    setOnClickListener { self ->
-                        XposedLog.d("use self OnClickListener")
-                        if (!mClipboardText.isSelected) {
-                            onClickAddButton.onClick(self)
-                            return@setOnClickListener
-                        }
+                addButton.callMethod("setVisibility", 0)
+                val onClickAddButton: OnClickListener =
+                    addButton.callMethod("getListenerInfo")!!.getObjectFieldAs("mOnClickListener")
+                addButton.setOnClickListener { self ->
+                    XposedLog.d("use self OnClickListener")
+                    if (!mClipboardText.isSelected) {
+                        onClickAddButton.onClick(self)
+                        return@setOnClickListener
+                    }
 
-                        XposedLog.d("clean Clipboard")
-                        val mAllClipboardList = mPopWindow.getObjectFieldAs<ArrayList<*>>("mAllClipboardList")
-                        mAllClipboardList.forEach { arg -> mPopWindow.callMethod("deleteSavedFile", arg) }
-                        mAllClipboardList.clear()
+                    XposedLog.d("clean Clipboard")
+                    val mAllClipboardList = mPopWindow.getObjectFieldAs<ArrayList<*>>("mAllClipboardList")
+                    mAllClipboardList.forEach { arg -> mPopWindow.callMethod("deleteSavedFile", arg) }
+                    mAllClipboardList.clear()
 
-                        mPopWindow.getObjectField("mInputMethodClipboardAdapter")?.callMethod("clearClipboardListItem")
-                        findClassIfExists("com.miui.inputmethod.MiuiClipboardManager", classLoader)
-                            ?.callStaticMethod(
-                                "setClipboardModelList",
-                                mPopWindow.getObjectField("mContext"),
-                                mAllClipboardList
-                            )
-                        mPopWindow.callMethod(
-                            "maybeChangeEmptyViewAndClearButtonState",
-                            mPopWindow.getObjectField("mCurrentImeClipboardList")
+                    mPopWindow.getObjectField("mInputMethodClipboardAdapter")?.callMethod("clearClipboardListItem")
+                    findClassIfExists("com.miui.inputmethod.MiuiClipboardManager", classLoader)
+                        ?.callStaticMethod(
+                            "setClipboardModelList",
+                            mPopWindow.getObjectField("mContext"),
+                            mAllClipboardList
                         )
-                    }
-                    setImageDrawable(removeIcon)
+                    mPopWindow.callMethod(
+                        "maybeChangeEmptyViewAndClearButtonState",
+                        mPopWindow.getObjectField("mCurrentImeClipboardList")
+                    )
                 }
+                addButton.setImageDrawable(removeIcon)
 
-                loadClass("com.miui.inputmethod.InputMethodClipboardPhrasePopupView", classLoader).findMethod { name("onClick"); parameterTypes(View::class.java) }.createAfterHook {
-                        if (mClipboardText.isSelected) {
-                            addButton.setImageDrawable(removeIcon)
-                        } else {
-                            addButton.setImageDrawable(addButtonIcon)
-                        }
-                        addButton.callMethod("setVisibility", 0)
-                    }
+                popupStates[it.thisObject] = PopupButtonState(
+                    clipboardText = mClipboardText,
+                    addButton = addButton,
+                    addButtonIcon = addButtonIcon,
+                    removeIcon = removeIcon
+                )
+            }
+
+        popupClass.findMethod { name("onClick"); parameterTypes(View::class.java) }
+            .createAfterHook {
+                val state = popupStates[it.thisObject] ?: return@createAfterHook
+                if (state.clipboardText.isSelected) {
+                    state.addButton.setImageDrawable(state.removeIcon)
+                } else {
+                    state.addButton.setImageDrawable(state.addButtonIcon)
+                }
+                state.addButton.callMethod("setVisibility", 0)
             }
     }
 }

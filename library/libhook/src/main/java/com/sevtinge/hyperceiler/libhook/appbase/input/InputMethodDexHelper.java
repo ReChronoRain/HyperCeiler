@@ -25,11 +25,17 @@ import androidx.annotation.Nullable;
 import com.sevtinge.hyperceiler.common.log.XposedLog;
 
 import java.util.List;
+import java.util.Set;
 
 public final class InputMethodDexHelper {
     @FunctionalInterface
     public interface LoaderCallback {
-        void load(@NonNull ClassLoader classLoader) throws Throwable;
+        /**
+         * @return {@code true} if the loader installed successfully or is not applicable for this
+         *     package; {@code false} if target plugin classes are not present in this ClassLoader
+         *     yet and should be retried on subsequent {@code loadDex} invocations.
+         */
+        boolean load(@NonNull ClassLoader classLoader) throws Throwable;
     }
 
     public static final class Loader {
@@ -39,6 +45,11 @@ public final class InputMethodDexHelper {
         private Loader(@NonNull String name, @NonNull LoaderCallback callback) {
             mName = name;
             mCallback = callback;
+        }
+
+        @NonNull
+        public String getName() {
+            return mName;
         }
     }
 
@@ -56,10 +67,28 @@ public final class InputMethodDexHelper {
         @NonNull ClassLoader classLoader,
         @NonNull List<Loader> loaders
     ) {
+        dispatchLoaders(tag, packageName, classLoader, loaders, null);
+    }
+
+    public static void dispatchLoaders(
+        @NonNull String tag,
+        @Nullable String packageName,
+        @NonNull ClassLoader classLoader,
+        @NonNull List<Loader> loaders,
+        @Nullable Set<String> completedLoaders
+    ) {
         for (Loader loader : loaders) {
+            if (completedLoaders != null && completedLoaders.contains(loader.mName)) {
+                continue;
+            }
             try {
-                loader.mCallback.load(classLoader);
-                XposedLog.d(tag, packageName, loader.mName + " is loaded success.");
+                boolean completed = loader.mCallback.load(classLoader);
+                if (completed) {
+                    if (completedLoaders != null) {
+                        completedLoaders.add(loader.mName);
+                    }
+                    XposedLog.d(tag, packageName, loader.mName + " is loaded success.");
+                }
             } catch (Throwable t) {
                 XposedLog.e(tag, packageName, loader.mName + " failed to load for IME classloader", t);
             }

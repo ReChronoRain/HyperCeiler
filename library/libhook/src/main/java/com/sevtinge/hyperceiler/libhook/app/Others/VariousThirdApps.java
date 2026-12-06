@@ -50,6 +50,17 @@ public class VariousThirdApps extends BaseLoad {
     private static final String SOGOU_PACKAGE = "com.sohu.inputmethod.sogou";
     private static final String XIAOMI_BAIDU_PACKAGE = "com.baidu.input_mi";
     private static final String BAIDU_PACKAGE = "com.baidu.input";
+    private static final Set<String> KNOWN_IME_PACKAGES = Set.of(
+        XIAOMI_SOGOU_PACKAGE,
+        SOGOU_PACKAGE,
+        XIAOMI_BAIDU_PACKAGE,
+        BAIDU_PACKAGE,
+        "com.iflytek.inputmethod.miui",
+        "com.iflytek.inputmethod",
+        "com.miui.catcherpatch",
+        "com.google.android.inputmethod.latin",
+        "com.tencent.wetype"
+    );
 
     private static Set<String> sEnabledInputMethodPackages = Collections.emptySet();
 
@@ -70,10 +81,14 @@ public class VariousThirdApps extends BaseLoad {
         boolean needMusicHook = PrefsBridge.getBoolean("system_ui_statusbar_music_switch")
             && PrefsBridge.getBoolean("system_ui_statusbar_music_show_app");
 
-        // 仅在需要判断输入法身份以挂载剪贴板/输入法规则或排除音乐通知规则时才查询系统输入法列表，
-        // 避免无相关开关时对每个第三方应用冷启动都执行一次 Binder IPC。
+        boolean knownInputMethod = isKnownInputMethodPackage(mPackageName);
+
+        // 已选输入法、已知输入法（含搜狗/百度/讯飞/Gboard/微信输入法等）以及搜狗/百度剪贴板规则，
+        // 不再依赖冷启动时可能尚未就绪的系统输入法列表查询，避免输入法冷启动时随机漏挂 hook。
         boolean isInputMethod = selectedInputMethod
-            || ((needSharedImeHooks || needClipboardHook || needMusicHook)
+            || needClipboardHook
+            || (needSharedImeHooks && knownInputMethod)
+            || ((needSharedImeHooks || needMusicHook)
                 && isEnabledInputMethodPackage(mPackageName));
 
         if (isInputMethod) {
@@ -84,6 +99,12 @@ public class VariousThirdApps extends BaseLoad {
             initInputMethodHooks();
             initClipboardHooks();
             return;
+        }
+
+        // 若启用了全局输入法剪贴板规则，但冷启动阶段系统 Context/IMM 尚未就绪导致无法确认第三方输入法身份，
+        // 仍挂载轻量的 InputMethodClassLoaderDispatcher：仅当进程实际调用 InputMethodModuleManager.loadDex 时才会触发。
+        if (needSharedImeHooks && sEnabledInputMethodPackages.isEmpty()) {
+            initHook(new InputMethodClassLoaderDispatcher());
         }
 
         if ("com.google.android.googlequicksearchbox".equals(mPackageName)) {
@@ -164,5 +185,9 @@ public class VariousThirdApps extends BaseLoad {
 
     private boolean isBaiduPackage(String packageName) {
         return BAIDU_PACKAGE.equals(packageName) || XIAOMI_BAIDU_PACKAGE.equals(packageName);
+    }
+
+    private boolean isKnownInputMethodPackage(String packageName) {
+        return packageName != null && KNOWN_IME_PACKAGES.contains(packageName);
     }
 }

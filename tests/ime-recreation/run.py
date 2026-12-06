@@ -16,7 +16,7 @@ stubs = {
     'android/view/inputmethod/InputMethodManager.java': 'package android.view.inputmethod;public class InputMethodManager {public java.util.List<InputMethodInfo> getEnabledInputMethodList(){return java.util.List.of();}}',
     'com/hchen/database/HookBase.java': 'package com.hchen.database;public @interface HookBase {String targetPackage();}',
     PKG+'common/log/ModuleLog.java': '''package com.sevtinge.hyperceiler.common.log;public class ModuleLog {public static final java.util.List<String> logs=new java.util.ArrayList<>();public static void i(String t,String m){logs.add(m);}public static void w(String t,String m){logs.add(m);}public static void w(String t,String m,Throwable e){logs.add(m);}}''',
-    PKG+'common/log/XposedLog.java': 'package com.sevtinge.hyperceiler.common.log;public class XposedLog {public static void e(String t,String m){}public static void d(String t,String m){}}',
+    PKG+'common/log/XposedLog.java': 'package com.sevtinge.hyperceiler.common.log;public class XposedLog {public static void e(String t,String m){}public static void e(String t,String p,String m,Throwable e){}public static void d(String t,String m){}public static void d(String t,String p,String m){}}',
     PKG+'common/utils/PrefsBridge.java': '''package com.sevtinge.hyperceiler.common.utils;public class PrefsBridge {public static final java.util.Map<String,Object> values=new java.util.HashMap<>();public static String getString(String k,String d){return (String)values.getOrDefault(k,d);}public static boolean getBoolean(String k){return getBoolean(k,false);}public static boolean getBoolean(String k,boolean d){return (Boolean)values.getOrDefault(k,d);}@SuppressWarnings("unchecked") public static java.util.Set<String> getStringSet(String k){return (java.util.Set<String>)values.getOrDefault(k,java.util.Set.of());}}''',
     'io/github/lingqiqi5211/ezhooktool/xposed/common/HookParam.java': 'package io.github.lingqiqi5211.ezhooktool.xposed.common;public class HookParam {public Object result;public void setResult(Object value){result=value;}}',
     'io/github/lingqiqi5211/ezhooktool/xposed/java/IMethodHook.java': 'package io.github.lingqiqi5211.ezhooktool.xposed.java;public interface IMethodHook {default void before(io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam p){}}',
@@ -49,6 +49,6 @@ with tempfile.TemporaryDirectory(prefix='hc-ime-recreation-') as folder:
         sources.append(path)
     sources += [Path(__file__).with_name('RecreationTest.java')]
     sources += [JAVA / (PKG+'libhook/'+name+'.java') for name in [
-        'appbase/input/MiuiImeSupport', 'appbase/input/InputMethodConfig', 'app/Others/VariousThirdApps']]
+        'appbase/input/MiuiImeSupport', 'appbase/input/InputMethodConfig', 'appbase/input/InputMethodDexHelper', 'app/Others/VariousThirdApps']]
     subprocess.run(['javac', '-encoding', 'UTF-8', '-d', str(out)]+list(map(str,sources)),check=True)
     subprocess.run(['java', '-ea', '-cp', str(out), 'RecreationTest'],check=True)

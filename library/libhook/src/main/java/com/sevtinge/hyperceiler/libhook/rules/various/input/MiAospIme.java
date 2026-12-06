@@ -63,8 +63,8 @@ public class MiAospIme extends BaseHook {
         }
     }
 
-    public void initLoader(ClassLoader classLoader) {
-        hookInputMethodBottomManager(classLoader);
+    public boolean initLoader(ClassLoader classLoader) {
+        return hookInputMethodBottomManager(classLoader);
     }
 
     private void hookInputMethodService() {
@@ -248,11 +248,11 @@ public class MiAospIme extends BaseHook {
         }
     }
 
-    private void hookInputMethodBottomManager(ClassLoader classLoader) {
+    private boolean hookInputMethodBottomManager(ClassLoader classLoader) {
         try {
             Class<?> getImeClass = InputMethodBottomManagerHelper.findBottomManagerClass(classLoader);
             if (getImeClass == null) {
-                throw new ClassNotFoundException("com.miui.inputmethod.InputMethodBottomManager");
+                return false;
             }
             findAndChainMethod(
                 getImeClass,
@@ -273,8 +273,10 @@ public class MiAospIme extends BaseHook {
                     }
                 }
             );
+            return true;
         } catch (Throwable t) {
             XposedLog.e(TAG, "Prepare InputMethodBottomManager hook failed: " + t);
+            return false;
         }
     }
 

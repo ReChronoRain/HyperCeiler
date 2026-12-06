@@ -89,14 +89,19 @@ public class UnlockIme extends BaseHook {
         }
     }
 
-    public void initLoader(ClassLoader classLoader) {
+    public boolean initLoader(ClassLoader classLoader) {
         if (!isMiuiImeBottomSupported()) {
-            return;
+            return true;
+        }
+
+        Class<?> inputMethodBottomManager =
+            InputMethodBottomManagerHelper.findBottomManagerClass(classLoader);
+        if (inputMethodBottomManager == null) {
+            return false;
         }
 
         boolean showAllImeList = InputMethodConfig.shouldShowAllImeList();
         if (showAllImeList) {
-
             // 阻止获取输入法列表时进行过滤。同时也 hook 了系统框架，否则 getEnabledInputMethodList() 获取到的输入法可能仍然不全
             hookGetSupportIme(classLoader);
 
@@ -105,25 +110,18 @@ public class UnlockIme extends BaseHook {
         }
 
         boolean unlockImeListUiCount = InputMethodConfig.shouldUnlockImeListUiCount();
-        if (unlockImeListUiCount)
-        {
-
+        if (unlockImeListUiCount) {
             hookUnlockImeListUiCount(classLoader);
         }
 
         if (!isNonCustomizeIme(getPackageName())) {
-            return;
+            return true;
         }
 
-        Class<?> inputMethodBottomManager =
-            InputMethodBottomManagerHelper.findBottomManagerClass(classLoader);
-        if (inputMethodBottomManager != null) {
-            hookSIsImeSupport(inputMethodBottomManager);
-            hookIsXiaoAiEnable(inputMethodBottomManager);
-            hookInputViewInsets(inputMethodBottomManager);
-        } else {
-            XposedLog.e(TAG, "Class not found: com.miui.inputmethod.InputMethodBottomManager");
-        }
+        hookSIsImeSupport(inputMethodBottomManager);
+        hookIsXiaoAiEnable(inputMethodBottomManager);
+        hookInputViewInsets(inputMethodBottomManager);
+        return true;
     }
 
     private void hookInputViewInsets(Class<?> manager) {
