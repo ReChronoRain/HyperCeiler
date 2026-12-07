@@ -25,6 +25,7 @@ import com.sevtinge.hyperceiler.common.utils.PrefsBridge
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
 import com.sevtinge.hyperceiler.libhook.rules.systemui.other.AutoSEffSwitchForSystemUi
 import com.sevtinge.hyperceiler.libhook.rules.systemui.other.AutoSEffSwitchForSystemUi.isSupportFW
+import com.sevtinge.hyperceiler.libhook.rules.systemui.other.FolmeFollowAnimatorScale
 import com.sevtinge.hyperceiler.libhook.rules.systemui.plugin.aod.AodBlurButton
 import com.sevtinge.hyperceiler.libhook.rules.systemui.plugin.systemui.BrightnessIconAutoToggle
 import com.sevtinge.hyperceiler.libhook.rules.systemui.plugin.systemui.CCGridForHyperOSKt
@@ -149,6 +150,15 @@ object NewPluginHelperKt : BaseHook() {
 
     private fun onPluginClassLoaderLoaded(componentName: ComponentName, classLoader: ClassLoader) {
         val mCardStyleTiles = getTileList()
+
+        // The plugin bundles its own Folme copy, shared by all of its components.
+        if (PrefsBridge.getBoolean("system_ui_folme_follow_animator_scale")) {
+            loadClassLoaders(
+                componentName.toString(),
+                classLoader,
+                listOf(Pair("FolmeFollowAnimatorScale", FolmeFollowAnimatorScale::initLoader))
+            )
+        }
 
         when (componentName) {
             COMPONENT_VOLUME -> {
