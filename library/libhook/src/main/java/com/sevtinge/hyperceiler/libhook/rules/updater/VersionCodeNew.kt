@@ -20,126 +20,136 @@ package com.sevtinge.hyperceiler.libhook.rules.updater
 
 import android.os.Build
 import android.text.TextUtils
-import com.sevtinge.hyperceiler.common.log.XposedLog
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
-import io.github.lingqiqi5211.ezhooktool.xposed.java.IMethodHook
-import io.github.lingqiqi5211.ezhooktool.xposed.dsl.getObjectField
-import io.github.lingqiqi5211.ezhooktool.xposed.dsl.setStaticObjectField
-import io.github.lingqiqi5211.ezhooktool.core.java.Constructors
 import io.github.lingqiqi5211.ezhooktool.core.findMethod
 import io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createBeforeHook
-import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createHook
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createHooks
-import org.json.JSONObject
+import io.github.lingqiqi5211.ezhooktool.xposed.dsl.setStaticObjectField
+import io.github.lingqiqi5211.ezhooktool.xposed.java.IMethodHook
 import java.lang.reflect.Method
 
 object VersionCodeNew : BaseHook() {
+    private var mBigMethod: Method? = null
+    private var mOSMethod: List<Method> = emptyList()
+    private var mOSCode: Method? = null
+
     override fun useDexKit() = true
 
     override fun initDexKit(): Boolean {
-        mBigMethod
-        mOSCode
-        mOSMethod
-        return true
-    }
-    private val mBigMethod by lazy<Method> {
-        requiredMember("VersionCodeNew1") {
+        mBigMethod = optionalMember("VersionCodeNew1") {
             it.findMethod {
                 matcher {
                     usingEqStrings("ro.miui.ui.version.name")
                 }
-            }.single()
+            }.singleOrNull()
         }
-    }
-    private val mOSMethod by lazy<List<Method>> {
-        requiredMemberList("VersionCodeNew2") {
+        mOSMethod = optionalMemberList<Method>("VersionCodeNew2") {
             it.findMethod {
                 matcher {
                     usingEqStrings("ro.mi.os.version.incremental")
+                    returnType = "java.lang.String"
                 }
             }
-        }
-    }
-    private val mOSCode by lazy<Method> {
-        requiredMember("VersionCodeNew3") {
+        }.orEmpty()
+        mOSCode = optionalMember("VersionCodeNew3") {
             it.findMethod {
                 matcher {
                     usingEqStrings("ro.mi.os.version.name", "OS")
                 }
-            }.single()
+            }.singleOrNull()
+        }
+        return true
+    }
+
+    private val mOldVersionCode: String
+        get() = PrefsBridge.getString("various_updater_big_version", "OS2")
+
+    private val mVersionCode: String
+        get() = PrefsBridge.getString("various_updater_miui_version", "OS2.0.200.0.VOCCNXM")
+
+    private val mXmsVersion: String
+        get() = PrefsBridge.getString("various_updater_xms_version", "")
+
+    private fun spoofSystemProperty(param: HookParam) {
+        val key = param.args[0] as? String ?: return
+        when (key) {
+            "persist.sys.xms.version",
+            "ro.mi.xms.version.incremental" -> {
+                val xmsVersion = mXmsVersion
+                if (!TextUtils.isEmpty(xmsVersion)) {
+                    param.result = xmsVersion
+                }
+            }
+
+            "ro.mi.os.version.incremental",
+            "ro.build.version.incremental" -> {
+                val versionCode = mVersionCode
+                if (!TextUtils.isEmpty(versionCode)) {
+                    param.result = versionCode
+                }
+            }
         }
     }
 
-    private val mOldVersionCode =
-        PrefsBridge.getString("various_updater_big_version", "OS2")
-
-    private val mVersionCode =
-        PrefsBridge.getString("various_updater_miui_version", "OS2.0.200.0.VOCCNXM")
-
-    private val mXmsVersion =
-        PrefsBridge.getString("various_updater_xms_version", "")
-
-
     override fun init() {
+        val originalIncremental = Build.VERSION.INCREMENTAL
+        val initialVersionCode = mVersionCode
+        if (!TextUtils.isEmpty(initialVersionCode)) {
+            Build.VERSION::class.java.setStaticObjectField("INCREMENTAL", initialVersionCode)
+            registerHotReloadCleanup {
+                Build.VERSION::class.java.setStaticObjectField("INCREMENTAL", originalIncremental)
+            }
+        }
+
         // 原始修改版本名
-        findClassIfExists("com.android.updater.Application").findMethod { name("onCreate") }.createBeforeHook {
-                if (!TextUtils.isEmpty(mOldVersionCode)) {
-                    Build.VERSION::class.java.setStaticObjectField(
-                        "INCREMENTAL",
-                        "$mVersionCode"
-                    )
+        findClassIfExists("com.android.updater.Application")
+            ?.findMethod { name("onCreate") }
+            ?.createBeforeHook {
+                val versionCode = mVersionCode
+                if (!TextUtils.isEmpty(versionCode)) {
+                    Build.VERSION::class.java.setStaticObjectField("INCREMENTAL", versionCode)
                 }
             }
 
         // 大版本名字修改
-        mBigMethod.createBeforeHook {
-            if (!TextUtils.isEmpty(mOldVersionCode)) {
-                it.result = mOldVersionCode
+        mBigMethod?.createBeforeHook {
+            val oldVersionCode = mOldVersionCode
+            if (!TextUtils.isEmpty(oldVersionCode)) {
+                it.result = oldVersionCode
             }
         }
 
         // OS 版本名修改
-        mOSMethod.createHooks {
-            before {
-                if (!TextUtils.isEmpty(mVersionCode)) {
-                    it.result = mVersionCode
+        if (mOSMethod.isNotEmpty()) {
+            mOSMethod.createHooks {
+                before {
+                    val versionCode = mVersionCode
+                    if (!TextUtils.isEmpty(versionCode)) {
+                        it.result = versionCode
+                    }
                 }
             }
         }
 
         // OS 版本修改
-        mOSCode.createBeforeHook {
-            if (!TextUtils.isEmpty(mVersionCode)) {
-                it.result =
-                    "${mVersionCode.split(".")[0]}.${mVersionCode.split(".")[1]}.${
-                        mVersionCode.split(".")[2]
-                    }"
+        mOSCode?.createBeforeHook {
+            val versionCode = mVersionCode
+            if (!TextUtils.isEmpty(versionCode)) {
+                val parts = versionCode.split(".")
+                if (parts.size >= 3) {
+                    it.result = "${parts[0]}.${parts[1]}.${parts[2]}"
+                }
             }
         }
 
-        findAndHookMethod("android.os.SystemProperties", "get", String::class.java, String::class.java, object : IMethodHook {
-                override fun before(param: HookParam) {
-                    val key = param.args[0] as String?
-                    if ("persist.sys.xms.version" == key || "ro.mi.xms.version.incremental" == key) {
-                        if (mXmsVersion != null) param.result = mXmsVersion
-                    } else if ("ro.mi.os.version.incremental" == key) {
-                        if (mVersionCode != null) param.result = mVersionCode
-                    }
-                }
-            })
-
-        Constructors.find(findClass("com.android.updater.xms.bean.XmsVersionInfo"))
-            .filterByParamTypes(JSONObject::class.java)
-            .first().createHook {
-                after { param ->
-                    XposedLog.d(TAG, getPackageName(), "111 ")
-                    XposedLog.d(TAG, getPackageName(), "111 " + param.thisObject.getObjectField("curVerCode").toString())
-                }
+        val propHook = object : IMethodHook {
+            override fun before(param: HookParam) {
+                spoofSystemProperty(param)
             }
-
-
+        }
+        findAndHookMethod("android.os.SystemProperties", "get", String::class.java, propHook)
+        findAndHookMethod("android.os.SystemProperties", "get", String::class.java, String::class.java, propHook)
     }
 }
-

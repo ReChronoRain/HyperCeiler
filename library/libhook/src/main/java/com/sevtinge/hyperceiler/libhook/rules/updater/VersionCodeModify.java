@@ -23,29 +23,52 @@ import android.text.TextUtils;
 
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
 import com.sevtinge.hyperceiler.libhook.base.BaseHook;
-import io.github.lingqiqi5211.ezhooktool.xposed.java.IMethodHook;
-
 import io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam;
-
-
+import io.github.lingqiqi5211.ezhooktool.xposed.java.IMethodHook;
 
 public class VersionCodeModify extends BaseHook {
 
-    Class<?> mApplication;
+    private static final String DEFAULT_VERSION_CODE = "V14.0.22.11.26.DEV";
+
+    private static String getVersionCode() {
+        return PrefsBridge.getString("various_updater_miui_version", DEFAULT_VERSION_CODE);
+    }
 
     @Override
     public void init() {
+        String originalIncremental = Build.VERSION.INCREMENTAL;
+        String initialVersionCode = getVersionCode();
+        if (!TextUtils.isEmpty(initialVersionCode)) {
+            setStaticObjectField(Build.VERSION.class, "INCREMENTAL", initialVersionCode);
+            registerHotReloadCleanup(() -> setStaticObjectField(Build.VERSION.class, "INCREMENTAL", originalIncremental));
+        }
 
-        mApplication = findClassIfExists("com.android.updater.Application");
+        Class<?> applicationClass = findClassIfExists("com.android.updater.Application");
+        if (applicationClass != null) {
+            findAndHookMethod(applicationClass, "onCreate", new IMethodHook() {
+                @Override
+                public void before(HookParam param) {
+                    String versionCode = getVersionCode();
+                    if (!TextUtils.isEmpty(versionCode)) {
+                        setStaticObjectField(Build.VERSION.class, "INCREMENTAL", versionCode);
+                    }
+                }
+            });
+        }
 
-        findAndHookMethod(mApplication, "onCreate", new IMethodHook() {
+        IMethodHook propHook = new IMethodHook() {
             @Override
             public void before(HookParam param) {
-                String mVersionCode = PrefsBridge.getString("various_updater_miui_version", "V14.0.22.11.26.DEV");
-                if (!TextUtils.isEmpty(mVersionCode)) {
-                    setStaticObjectField(Build.VERSION.class, "INCREMENTAL", mVersionCode);
+                Object arg0 = param.getArgs()[0];
+                if ("ro.mi.os.version.incremental".equals(arg0) || "ro.build.version.incremental".equals(arg0)) {
+                    String versionCode = getVersionCode();
+                    if (!TextUtils.isEmpty(versionCode)) {
+                        param.setResult(versionCode);
+                    }
                 }
             }
-        });
+        };
+        findAndHookMethod("android.os.SystemProperties", "get", String.class, propHook);
+        findAndHookMethod("android.os.SystemProperties", "get", String.class, String.class, propHook);
     }
 }
