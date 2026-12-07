@@ -997,6 +997,8 @@
     <string name="system_ui_disable_volume_desc">Modifications to the volume bar of HyperOS cannot be applied to the AOSP volume bar</string>
     <string name="system_ui_unlock_clipboard">Unlock AOSP clipboard editor</string>
     <string name="system_ui_unlock_clipboard_desc">After unlocking, it will pop-up together with the HyperOS editor.</string>
+    <string name="system_ui_folme_follow_animator_scale">Follow animator duration scale</string>
+    <string name="system_ui_folme_follow_animator_scale_desc">Make HyperOS animations in System UI (notification shade, control center…) follow the \"Animator duration scale\" from Developer options.</string>
     <string name="system_ui_another_title">Others</string>
     <string name="system_ui_disable_miui_multi_win_switch">Hide Split screen button</string>
     <string name="system_ui_disable_miui_multi_win_switch_desc">Hide the three permanent dots, including the top of the small window and the button in the middle of the top of the HyperOS for Pad horizontal screen (doesn\'t affect the use of functions).</string>
