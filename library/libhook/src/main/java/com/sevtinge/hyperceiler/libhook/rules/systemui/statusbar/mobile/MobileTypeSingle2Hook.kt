@@ -57,6 +57,10 @@ import com.sevtinge.hyperceiler.libhook.utils.hookapi.systemui.MobileClass.mobil
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.systemui.MobileClass.modernStatusBarMobileView
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.systemui.MobilePrefs.bold
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.systemui.MobilePrefs.fontSize
+import com.sevtinge.hyperceiler.libhook.utils.hookapi.systemui.MobilePrefs.fontWeight
+import com.sevtinge.hyperceiler.libhook.utils.hookapi.systemui.MobilePrefs.gaRightMargin
+import com.sevtinge.hyperceiler.libhook.utils.hookapi.systemui.MobilePrefs.subscriptDrop
+import com.sevtinge.hyperceiler.libhook.utils.hookapi.systemui.MobilePrefs.subscriptSize
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.systemui.MobilePrefs.getLocation
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.systemui.MobilePrefs.hideIndicator
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.systemui.MobilePrefs.isEnableDouble
@@ -139,6 +143,10 @@ object MobileTypeSingle2Hook : BaseHook() {
         hideIndicator = hideIndicator,
         mobileNetworkType = mobileNetworkType,
         visibilityResolver = visibilityResolver,
+        subscriptSizeRatio = resolveSubscriptSizeRatio(),
+        subscriptDropDp = resolveSubscriptDropDp(),
+        baseRightMarginDp = rightMargin * 0.5f,
+        gaRightMarginOffsetDp = resolveGaRightMarginOffsetDp(),
         updateMobileTypeDrawable = ::updateMobileTypeDrawable
     )
 
@@ -549,6 +557,30 @@ object MobileTypeSingle2Hook : BaseHook() {
         }
     }
 
+    private fun applyMobileTypeFontWeight(textView: TextView) {
+        val weight = when {
+            fontWeight in 100..1000 -> fontWeight
+            bold -> 700
+            else -> 400
+        }
+        textView.typeface = Typeface.create(Typeface.DEFAULT, weight.coerceIn(1, 1000), false)
+    }
+
+    private fun resolveSubscriptSizeRatio(): Float {
+        val sub = subscriptSize
+        if (sub <= 0 || fontSize <= 0) return 0.8f
+        return (sub.toFloat() / fontSize).coerceIn(0.3f, 1.2f)
+    }
+
+    private fun resolveSubscriptDropDp(): Float {
+        val drop = subscriptDrop
+        return if (drop >= 0) drop / 2f else 3.5f
+    }
+
+    private fun resolveGaRightMarginOffsetDp(): Float {
+        return (gaRightMargin - 10) / 2f
+    }
+
     @RequiresPermission(Manifest.permission.READ_PHONE_STATE)
     private fun bindConstructedMobileViewIfNeeded(rootView: ViewGroup, viewModel: Any) {
         val lastBoundViewModel = runCatching {
@@ -584,7 +616,7 @@ object MobileTypeSingle2Hook : BaseHook() {
                 mobileGroup.addView(textView)
             }
             if (fontSize != 27) textView.textSize = fontSize * 0.5f
-            if (bold) textView.typeface = Typeface.DEFAULT_BOLD
+            applyMobileTypeFontWeight(textView)
             textView.setPadding(
                 dp2px(leftMargin * 0.5f),
                 if (verticalOffset != 40) dp2px((verticalOffset - 40) * 0.1f) else 0,
