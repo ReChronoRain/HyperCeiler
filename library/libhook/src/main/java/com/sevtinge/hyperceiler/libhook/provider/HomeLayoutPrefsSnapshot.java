@@ -31,8 +31,6 @@ public final class HomeLayoutPrefsSnapshot {
     public static final String RECENTS_BAR_VERSION = "hc_recents_bar_version";
     public static final String RECENT_CARDS_KEY = "home_recent_hide_card";
     public static final String RECENT_CARDS_VERSION = "hc_recent_cards_version";
-    public static final String XIAOHEIZI_KEY = "home_layout_xiaoheizi_enable";
-    public static final String XIAOHEIZI_VERSION = "hc_xiaoheizi_version";
     private static final String[][] KEYS = {
         {"boolean", "home_drawer_hide_search"},
         {"integer", "task_view_corners"},
@@ -190,11 +188,6 @@ public final class HomeLayoutPrefsSnapshot {
             if (hideBar != null && !(hideBar instanceof Boolean)) return null;
             Bundle extras = new Bundle();
             if (hapticProfile >= 0) extras.putInt(HAPTIC_PROFILE_V1, hapticProfile);
-            Object xiaoheizi = values.get("prefs_key_" + XIAOHEIZI_KEY);
-            if (xiaoheizi == null || xiaoheizi instanceof Boolean) {
-                extras.putInt(XIAOHEIZI_VERSION, 1);
-                extras.putInt(XIAOHEIZI_KEY, Boolean.TRUE.equals(xiaoheizi) ? 1 : 0);
-            }
             Object freeform = values.get("prefs_key_" + FREEFORM_SHORTCUT_KEY);
             if (freeform instanceof Boolean enabled) extras.putInt(FREEFORM_SHORTCUT_KEY, enabled ? 1 : 0);
             Object shareApk = values.get("prefs_key_" + SHARE_APK_KEY);

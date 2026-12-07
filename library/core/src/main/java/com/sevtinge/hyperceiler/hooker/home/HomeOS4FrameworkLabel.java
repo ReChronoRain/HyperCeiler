@@ -20,8 +20,6 @@ import java.util.Set;
 /** Marks features whose default execution uses a HyperCeiler hook in system_server. */
 final class HomeOS4FrameworkLabel extends ReplacementSpan {
     private static final Set<String> FRAMEWORK_FEATURES = Set.of(
-        "prefs_key_home_layout_xiaoheizi_enable",
-        "prefs_key_home_layout_xiaoheizi_rage",
         "prefs_key_home_dock_bg_custom_enable",
         "prefs_key_home_dock_unlock_style",
         "prefs_key_home_dock_add_blur",
