@@ -1080,6 +1080,7 @@
     <string name="miui_package_installer_modify">Sayfayı temizle</string>
     <string name="miui_package_installer_disable_ad">Promosyonu devre dışı bırak</string>
     <string name="miui_package_installer_install_risk">Risk algılamayı devre dışı bırak</string>
+    <string name="miui_package_installer_disable_registration_check">ICP kayıt uyarısını devre dışı bırak</string>
     <string name="miui_package_installer_safe_model_tip">Güvenlik görevlisi istemini devre dışı bırak</string>
     <string name="miui_package_installer_count_checking">Sık yüklenen uygulama kontrolünü devre dışı bırak</string>
     <string name="miui_package_installer_update_system_app">Sistem uygulaması yükleme kısıtlamalarını kaldırın</string>

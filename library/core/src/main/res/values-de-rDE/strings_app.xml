@@ -763,6 +763,8 @@
     <string name="system_ui_control_center_opt_notification_element_background_color">Fokus-Benachrichtigungs-Hintergrundfarb-Mischung optimieren</string>
     <string name="system_ui_control_center_opt_notification_element_background_color_desc">Standard-Benachrichtigungs-Farbmischungsstil wiederherstellen und gleichzeitig die Taschenlampen-Fokus-Benachrichtigung überprüfen.</string>
     <string name="system_ui_control_center_qs_brightness_top_value_show_title">Helligkeitswert anzeigen</string>
+    <string name="system_ui_control_center_brightness_icon_toggle_auto">Automatische Helligkeit über Helligkeitssymbol umschalten</string>
+    <string name="system_ui_control_center_brightness_icon_toggle_auto_desc">Auf das Symbol des Helligkeitsreglers im Kontrollzentrum tippen, um die automatische Helligkeit umzuschalten</string>
     <string name="system_ui_control_center_qs_volume_top_value_show_title">Lautstärkewert anzeigen</string>
     <string name="system_ui_control_center_zen_fix">Nicht-Stören-Modus-Korrektur</string>
     <string name="system_ui_control_center_zen_fix_desc">Behebt, dass einige Geräte im Nicht-Stören-Modus noch klingeln</string>
@@ -1211,6 +1213,7 @@
     <string name="miui_package_installer_modify">Seite bereinigen</string>
     <string name="miui_package_installer_disable_ad">Werbung deaktivieren</string>
     <string name="miui_package_installer_install_risk">Risikoerkennung deaktivieren</string>
+    <string name="miui_package_installer_disable_registration_check">ICP-Registrierungswarnung deaktivieren</string>
     <string name="miui_package_installer_safe_model_tip">Sicherheitswarnung deaktivieren</string>
     <string name="miui_package_installer_count_checking">Häufig installierte App-Überprüfung deaktivieren</string>
     <string name="miui_package_installer_update_system_app">System-App-Installationsbeschränkungen entfernen</string>

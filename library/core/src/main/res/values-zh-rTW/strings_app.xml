@@ -867,6 +867,8 @@
     <string name="system_ui_control_center_opt_notification_element_background_color">最佳化焦點通知背景混色效果</string>
     <string name="system_ui_control_center_opt_notification_element_background_color_desc">恢復為正常通知背景混色效果</string>
     <string name="system_ui_control_center_qs_brightness_top_value_show_title">顯示亮度值</string>
+    <string name="system_ui_control_center_brightness_icon_toggle_auto">亮度圖示切換自動亮度</string>
+    <string name="system_ui_control_center_brightness_icon_toggle_auto_desc">點按控制中心亮度滑桿圖示以切換自動亮度</string>
     <string name="system_ui_control_center_qs_volume_top_value_show_title">顯示音量值</string>
     <string name="system_ui_control_center_zen_fix">勿擾模式修復</string>
     <string name="system_ui_control_center_zen_fix_desc">修復某些裝置在勿擾模式下仍會響鈴的問題</string>
@@ -1324,6 +1326,7 @@
     <string name="miui_package_installer_modify">淨化頁面</string>
     <string name="miui_package_installer_disable_ad">停用推廣</string>
     <string name="miui_package_installer_install_risk">停用風險檢測</string>
+    <string name="miui_package_installer_disable_registration_check">停用 ICP 備案提示</string>
     <string name="miui_package_installer_disable_cloud_check">阻斷雲端設定下發</string>
     <string name="miui_package_installer_disable_cloud_check_desc">攔截應用程式安裝時的雲端設定請求並偽造空回應,可提升載入速度並繞過斷網環境下的安裝限制與彈跳視窗</string>
     <string name="miui_package_installer_safe_model_tip">停用安全守護提示</string>

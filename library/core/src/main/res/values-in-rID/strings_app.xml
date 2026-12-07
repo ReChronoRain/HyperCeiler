@@ -955,6 +955,7 @@
     <string name="miui_package_installer_modify">Bersihkan halaman</string>
     <string name="miui_package_installer_disable_ad">Nonaktifkan promosi</string>
     <string name="miui_package_installer_install_risk">Nonaktifkan deteksi risiko</string>
+    <string name="miui_package_installer_disable_registration_check">Nonaktifkan peringatan pendaftaran ICP</string>
     <string name="miui_package_installer_safe_model_tip">Nonaktifkan perintah penjaga keamanan</string>
     <string name="miui_package_installer_count_checking">Nonaktifkan pemeriksaan aplikasi yang sering diinstal</string>
     <string name="miui_package_installer_update_system_app">Hapus batasan instalasi aplikasi sistem</string>

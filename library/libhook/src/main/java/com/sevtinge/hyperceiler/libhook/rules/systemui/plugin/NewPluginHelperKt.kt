@@ -26,6 +26,7 @@ import com.sevtinge.hyperceiler.libhook.base.BaseHook
 import com.sevtinge.hyperceiler.libhook.rules.systemui.other.AutoSEffSwitchForSystemUi
 import com.sevtinge.hyperceiler.libhook.rules.systemui.other.AutoSEffSwitchForSystemUi.isSupportFW
 import com.sevtinge.hyperceiler.libhook.rules.systemui.plugin.aod.AodBlurButton
+import com.sevtinge.hyperceiler.libhook.rules.systemui.plugin.systemui.BrightnessIconAutoToggle
 import com.sevtinge.hyperceiler.libhook.rules.systemui.plugin.systemui.CCGridForHyperOSKt
 import com.sevtinge.hyperceiler.libhook.rules.systemui.plugin.systemui.CustomCardTiles
 import com.sevtinge.hyperceiler.libhook.rules.systemui.plugin.systemui.DefaultPluginTheme
@@ -213,7 +214,7 @@ object NewPluginHelperKt : BaseHook() {
             COMPONENT_CONTROL_CENTER -> {
                 XposedLog.d(TAG, lpparam.packageName, "Plugin for sysui qs tiles && control center loaded.")
 
-                val enabledLoaders = ArrayList<Pair<String, (ClassLoader) -> Unit>>(11)
+                val enabledLoaders = ArrayList<Pair<String, (ClassLoader) -> Unit>>(12)
 
                 if ((isStyle == 1) && (PrefsBridge.getBoolean("system_ui_control_center_qs_brightness_top_value_show") || PrefsBridge.getBoolean("system_ui_control_center_qs_volume_top_value_show"))) {
                     enabledLoaders.add(
@@ -222,6 +223,10 @@ object NewPluginHelperKt : BaseHook() {
                             VolumeOrQSBrightnessValue::initVolumeOrQSBrightnessValue
                         )
                     )
+                }
+
+                if (PrefsBridge.getBoolean("system_ui_control_center_brightness_icon_toggle_auto")) {
+                    enabledLoaders.add(Pair("BrightnessIconAutoToggle", BrightnessIconAutoToggle::initLoaderHook))
                 }
 
                 if (PrefsBridge.getBoolean("misound_bluetooth") && !isSupportFW()) {

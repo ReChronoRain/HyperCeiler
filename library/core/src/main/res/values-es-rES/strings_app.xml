@@ -1019,6 +1019,7 @@
     <string name="miui_package_installer_modify">Purificar la página</string>
     <string name="miui_package_installer_disable_ad">Desactivar publicidades</string>
     <string name="miui_package_installer_install_risk">Desactivar detección de riesgos</string>
+    <string name="miui_package_installer_disable_registration_check">Desactivar aviso de registro ICP</string>
     <string name="miui_package_installer_safe_model_tip">Desactivar el aviso de guardia de seguridad</string>
     <string name="miui_package_installer_count_checking">Desactivar comprobación de aplicaciones instaladas con frecuencia</string>
     <string name="miui_package_installer_update_system_app">Eliminar restricciones de instalación de aplicaciones del sistema</string>
