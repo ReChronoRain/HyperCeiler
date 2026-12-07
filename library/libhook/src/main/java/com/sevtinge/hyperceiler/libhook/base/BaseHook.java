@@ -33,6 +33,7 @@ import androidx.annotation.Nullable;
 
 import com.sevtinge.hyperceiler.common.log.XposedLog;
 import com.sevtinge.hyperceiler.common.utils.prefs.PrefsChangeObserver;
+import com.sevtinge.hyperceiler.libhook.BuildConfig;
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.dexkit.DexKit;
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.dexkit.IDexKit;
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.dexkit.IDexKitList;
@@ -1331,10 +1332,12 @@ public abstract class BaseHook {
      * }</pre>
      */
     protected final void debugProtect(String where, ThrowableRunnable action) {
-        try {
-            action.run();
-        } catch (Throwable t) {
-            debugCallbackError(where, t);
+        if (BuildConfig.BUILD_TYPE == "debug") {
+            try {
+                action.run();
+            } catch (Throwable t) {
+                debugCallbackError(where, t);
+            }
         }
     }
 

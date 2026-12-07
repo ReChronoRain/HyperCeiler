@@ -22,6 +22,7 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 
+import com.sevtinge.hyperceiler.common.log.XposedLog;
 import com.sevtinge.hyperceiler.libhook.base.BaseHook;
 
 import java.lang.reflect.Method;
@@ -108,8 +109,13 @@ public final class RestoreLocalThemeImport extends BaseHook {
     private HookHandle hookFooter(Targets targets) {
         return chain(targets.create(), invocation -> {
             Object result = invocation.proceed();
-            debugProtect("restore local theme footer",
-                () -> restoreFooter(invocation.getThisObject(), targets));
+            // debugProtect("restore local theme footer",
+            //     () -> restoreFooter(invocation.getThisObject(), targets));
+            try {
+                restoreFooter(invocation.getThisObject(), targets);
+            } catch (Throwable t) {
+                XposedLog.w(TAG, getPackageName(), "restore local theme footer failed", t);
+            }
             return result;
         });
     }
@@ -117,8 +123,13 @@ public final class RestoreLocalThemeImport extends BaseHook {
     private HookHandle hookVisibility(Method method) {
         return chain(method, invocation -> {
             Object result = invocation.proceed();
-            debugProtect("local theme footer visibility",
-                () -> showFooter(invocation.getThisObject()));
+            // debugProtect("local theme footer visibility",
+            //     () -> showFooter(invocation.getThisObject()));
+            try {
+                showFooter(invocation.getThisObject());
+            } catch (Throwable t) {
+                XposedLog.w(TAG, getPackageName(), "local theme footer visibility failed", t);
+            }
             return result;
         });
     }

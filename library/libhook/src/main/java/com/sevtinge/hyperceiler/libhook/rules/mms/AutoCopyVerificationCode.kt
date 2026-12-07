@@ -90,12 +90,16 @@ object AutoCopyVerificationCode : BaseHook() {
             it.name == factory && it.parameterTypes.contentEquals(types)
         }
         if (!present) return
-        debugProtect("hook PendingIntent.$factory/${types.size}") {
+        // debugProtect("hook PendingIntent.$factory/${types.size}") {
+        try {
             PendingIntent::class.java.findMethod {
                 name(factory)
                 parameterTypes(*types)
             }.createAfterHook { handlePendingIntent(it.args, strict) }
+        } catch (t: Throwable) {
+            XposedLog.w(TAG, getPackageName(), "hook PendingIntent.$factory/${types.size} failed", t)
         }
+        // }
     }
 
     private fun handlePendingIntent(args: Array<out Any?>, strict: Boolean) {
