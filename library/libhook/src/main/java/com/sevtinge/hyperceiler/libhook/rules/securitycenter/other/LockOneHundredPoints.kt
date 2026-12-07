@@ -52,18 +52,32 @@ object LockOneHundredPoints : BaseHook() {
         }
     }
 
-    private val score by lazy<Method> {
-        requiredMember("LockOneHundredPoints2") {
+    private val score by lazy<List<Method>> {
+        optionalMemberList("LockOneHundredPoints2") {
             it.findClass {
                 matcher {
                     className = "com.miui.securityscan.scanner.ScoreManager"
                 }
             }.findMethod {
                 matcher {
-                    usingNumbers(41, 100, 0)
+                    // 改动日志 (2026.12.06)：
+                    // 旧查询（usingNumbers(41,100,0) + returnType int，要求同一个方法同时引用
+                    // 41/100/0 三个常量）在 securitycenter 13.6.6（HyperOS 4.0.8）上 0 命中。
+                    // 离线复核：3 个常量已被拆到不同方法——
+                    //   41 只在 ScoreManager#q()I（getMinusPredictScore，减分预测的下限 41），
+                    //   100 落在 ScoreManager#j()I 与 ScoreManager#s()I（方法体都是
+                    //   const/16 0x64; return，0 参 static 且无参数/无副作用）。
+                    // 显示链路真正用的就是这两个满分 getter：
+                    //   ScanJobService$c#onFinishScanManualItem 调 s() 写 key_score_in_security，
+                    //   MainFragment#I2 调 j() 写增量扫描分数；MainContentFrame#s(I)V 也是回读
+                    //   key_score_in_security。两者语义等价、签名无法再区分（都是 ()I、都只用
+                    //   数字 100），任取其一都不安全，所以用 optionalMemberList 接受 2 个命中并
+                    //   全部 hook 返回 100；旧 0 -> 新 2（等价多命中，均为分数 getter）。
+                    usingNumbers(100)
                     returnType = "int"
+                    paramCount = 0
                 }
-            }.single()
+            }
         }
     }
 
@@ -123,8 +137,12 @@ object LockOneHundredPoints : BaseHook() {
             scoreOld.createHook {
                 returnConstant(0)
             }
-            score.createHook {
-                returnConstant(100)
+            // 改动日志 (2026.12.06)：score 由 requiredMember + single() 改为
+            // optionalMemberList（j()/s() 两个同构满分 getter），逐个 hook 返回 100。
+            score.forEach { scoreMethod ->
+                scoreMethod.createHook {
+                    returnConstant(100)
+                }
             }
             score3.createHook {
                 returnConstant(true)
