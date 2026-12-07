@@ -181,7 +181,7 @@ jobs:
 
               body_lines = []
               for line in msg.splitlines():
-                  m = re.match(r"Co-authored-by:\s*(.+?)\s*<", line)
+                  m = re.match(r"Co-authored-by:\s*(.+?)\s*<", line, re.IGNORECASE)
                   if m:
                       add_author(m.group(1))
                       continue
@@ -229,7 +229,8 @@ jobs:
                   "Commits:",
                   build_multiline_code_block(build_commit_text(commit_entries)),
                   "",
-                  f"Contributors: {build_code_block(contributors_text)}",
+                  "Contributors:",
+                  build_multiline_code_block(contributors_text),
               ]
               if compare_url:
                   lines.append(f"Details: [compare]({compare_url})")
