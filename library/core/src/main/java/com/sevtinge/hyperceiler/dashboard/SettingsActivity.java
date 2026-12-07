@@ -24,6 +24,7 @@ import androidx.annotation.NonNull;
 import androidx.preference.Preference;
 import androidx.preference.PreferenceFragmentCompat;
 
+import com.sevtinge.hyperceiler.common.utils.Os4Appearance;
 import com.sevtinge.hyperceiler.core.R;
 import com.sevtinge.hyperceiler.dashboard.base.SettingsBaseActivity;
 import com.sevtinge.hyperceiler.hooker.framework.OtherSettings;
@@ -41,7 +42,11 @@ public abstract class SettingsActivity extends SettingsBaseActivity
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
-        if (PersistConfig.isAprilFoolsThemeView) setTheme(R.style.AprilFoolsTheme);
+        if (PersistConfig.isAprilFoolsThemeView) {
+            boolean os4Appearance = Os4Appearance.isActive(this);
+            setTheme(R.style.AprilFoolsTheme);
+            if (os4Appearance) Os4Appearance.apply(this, false);
+        }
         super.onCreate(savedInstanceState);
         initCreate();
     }

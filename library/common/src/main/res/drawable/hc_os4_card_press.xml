@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<com.fan.support.drawable.CardStateDrawable
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    app:activatedAlpha="0.10"
+    app:hoveredAlpha="0.07"
+    app:normalAlpha="0.0"
+    app:pressedAlpha="0.15"
+    app:tintColor="@color/hc_os4_interaction" />

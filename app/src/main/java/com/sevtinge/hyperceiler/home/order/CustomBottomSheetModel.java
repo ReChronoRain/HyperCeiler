@@ -6,6 +6,7 @@ import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentActivity;
 import androidx.fragment.app.FragmentTransaction;
 
+import com.sevtinge.hyperceiler.common.utils.Os4Appearance;
 import com.sevtinge.hyperceiler.R;
 
 import fan.bottomsheet.BottomSheetBehavior;
@@ -24,6 +25,7 @@ public class CustomBottomSheetModel extends BottomSheetModal {
 
     public final void init() {
         setContentView(R.layout.bottom_sheet_fragment_container);
+        Os4Appearance.styleBottomSheet(getBottomSheetView());
         setDragHandleViewEnabled(true);
         BottomSheetBehavior<FrameLayout> behavior = getBehavior();
         behavior.setState(3);

@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="HyperCeilerOs4Appearance" parent="">
+        <item name="hcOs4Appearance">true</item>
+        <item name="android:colorBackground">@color/hc_os4_page</item>
+        <item name="actionBarBackground">@drawable/hc_os4_bar</item>
+        <item name="miuixColorBottomSurface">@color/hc_os4_floating</item>
+        <item name="miuixColorPrimary">@color/hc_os4_page</item>
+        <item name="colorDividerLine">@color/hc_os4_divider</item>
+        <item name="cardViewStyle">@style/HyperCeilerOs4Card</item>
+        <item name="recyclerViewCardStyle">@style/HyperCeilerOs4CardGroup</item>
+        <item name="alertDialogTheme">@style/HyperCeilerOs4AlertDialog</item>
+        <item name="bottomSheetDialogTheme">@style/HyperCeilerOs4BottomSheetDialog</item>
+        <item name="hyperPopupMenuStyle">@style/HyperCeilerOs4PopupMenu</item>
+        <item name="hcProvisionPageBackground">@color/hc_os4_page</item>
+        <item name="hcProvisionFinishBackground">@color/hc_os4_page</item>
+    </style>
+
+    <style name="HyperCeilerOs4WindowSurface" parent="">
+        <item name="android:windowBackground">@color/hc_os4_page</item>
+    </style>
+
+    <style name="HyperCeilerOs4PreferenceTheme" parent="">
+        <item name="preferenceTheme">@style/HyperCeilerOs4PreferenceOverlay</item>
+    </style>
+
+    <style name="HyperCeilerOs4PreferenceOverlay" parent="ThemeOverlay.Preference.Light.OS2">
+        <item name="recyclerViewCardStyle">@style/HyperCeilerOs4CardGroup</item>
+        <item name="preferenceCardPageBackground">@color/hc_os4_page</item>
+        <item name="preferenceCardGroupBackground">@drawable/hc_os4_card</item>
+    </style>
+
+    <style name="HyperCeilerOs4Card" parent="HyperCardView.DayNight">
+        <item name="cardBackgroundColor">@color/hc_os4_card</item>
+        <item name="cardCornerRadius">24dp</item>
+        <item name="android:foreground">@drawable/hc_os4_card_press</item>
+    </style>
+
+    <style name="HyperCeilerOs4CardGroup" parent="RecyclerViewCardStyle.DayNight">
+        <item name="cardGroupBackground">@drawable/hc_os4_card</item>
+        <item name="cardGroupItemForegroundEffect">@drawable/hc_os4_card_press</item>
+        <item name="cardGroupRadius">24dp</item>
+    </style>
+
+    <style name="HyperCeilerOs4AlertDialog" parent="Theme.AppCompat.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/hc_os4_dialog</item>
+    </style>
+
+    <style name="HyperCeilerOs4BottomSheetDialog" parent="Theme.Miuix.BottomSheetDialog.DayNight">
+        <item name="bottomSheetStyle">@style/HyperCeilerOs4BottomSheet</item>
+    </style>
+
+    <style name="HyperCeilerOs4BottomSheet" parent="Widget.Miuix.BottomSheet.Modal.DayNight">
+        <item name="android:background">@drawable/hc_os4_sheet</item>
+    </style>
+
+    <style name="HyperCeilerOs4PopupMenu" parent="Miuix.PopupMenu.DayNight">
+        <item name="hyperPopupTheme">@style/HyperCeilerOs4PopupTheme</item>
+    </style>
+
+    <style name="HyperCeilerOs4PopupTheme" parent="Internal.MenuWindow.Theme.Light">
+        <item name="immersionWindowBackground">@drawable/hc_os4_dialog</item>
+    </style>
+</resources>

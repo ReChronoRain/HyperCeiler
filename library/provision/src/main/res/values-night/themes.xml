@@ -39,6 +39,8 @@
         <item name="android:windowTranslucentStatus">true</item>
         <item name="android:windowTranslucentNavigation">true</item>
 
+        <item name="hcProvisionPageBackground">@android:color/white</item>
+        <item name="hcProvisionFinishBackground">@color/miuix_default_color_surface_low_light</item>
         <item name="bottomSheetStyle">@style/BottomSheetModalStyle</item>
 
         <item name="groupButtonsPanelBackground">@android:color/transparent</item>

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Os4HomeNavigatorContentTheme" parent="HomeNavigatorContentTheme">
+        <item name="android:windowBackground">@color/hc_os4_page</item>
+        <item name="miuixColorPrimary">@color/hc_os4_page</item>
+        <item name="actionBarBackground">@drawable/hc_os4_bar</item>
+        <item name="preferenceTheme">@style/HyperCeilerOs4PreferenceOverlay</item>
+        <item name="recyclerViewCardStyle">@style/HyperCeilerOs4CardGroup</item>
+        <item name="bottomSheetDialogTheme">@style/Os4MiuixBottomSheetDialog</item>
+    </style>
+
+    <style name="Os4NavigatorContentTheme" parent="NavigatorContentTheme">
+        <item name="android:windowBackground">@color/hc_os4_page</item>
+        <item name="miuixColorPrimary">@color/hc_os4_page</item>
+        <item name="actionBarBackground">@drawable/hc_os4_bar</item>
+        <item name="preferenceTheme">@style/HyperCeilerOs4PreferenceOverlay</item>
+        <item name="recyclerViewCardStyle">@style/HyperCeilerOs4CardGroup</item>
+        <item name="preferenceItemBackground">@drawable/miuix_preference_item_background</item>
+    </style>
+
+    <style name="Os4AboutNavigatorContentTheme" parent="AboutNavigatorContentTheme">
+        <item name="android:windowBackground">@color/hc_os4_page</item>
+        <item name="actionBarBackground">@drawable/hc_os4_bar</item>
+        <item name="recyclerViewCardStyle">@style/HyperCeilerOs4CardGroup</item>
+    </style>
+
+    <style name="Os4MiuixBottomSheetDialog" parent="MiuixBottomSheetDialog">
+        <item name="bottomSheetStyle">@style/HyperCeilerOs4BottomSheet</item>
+    </style>
+</resources>

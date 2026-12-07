@@ -26,6 +26,7 @@ import android.widget.TextView;
 
 import androidx.fragment.app.FragmentActivity;
 
+import com.sevtinge.hyperceiler.common.utils.Os4Appearance;
 import com.sevtinge.hyperceiler.provision.R;
 
 import fan.provision.OobeUtils;
@@ -58,6 +59,7 @@ public class TermsAndStatementBottomSheet {
         behavior.setFixedHeightRatioEnabled(false);
 
         mBottomSheet.setContentView(R.layout.fragment_bottom_sheet_web);
+        Os4Appearance.styleBottomSheet(mBottomSheet.getBottomSheetView());
         View rootView = mBottomSheet.getRootView();
         mProgressBar = rootView.findViewById(R.id.progress_bar);
         mMarkdownView = rootView.findViewById(R.id.markdown);

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="HyperCeilerOs4PreferenceOverlay" parent="ThemeOverlay.Preference.Dark.OS2">
+        <item name="recyclerViewCardStyle">@style/HyperCeilerOs4CardGroup</item>
+        <item name="preferenceCardPageBackground">@color/hc_os4_page</item>
+        <item name="preferenceCardGroupBackground">@drawable/hc_os4_card</item>
+    </style>
+
+    <style name="HyperCeilerOs4PopupTheme" parent="Internal.MenuWindow.Theme.Dark">
+        <item name="immersionWindowBackground">@drawable/hc_os4_dialog</item>
+    </style>
+</resources>

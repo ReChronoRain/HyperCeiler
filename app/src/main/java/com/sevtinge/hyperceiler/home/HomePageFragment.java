@@ -27,6 +27,7 @@ import androidx.annotation.Nullable;
 import androidx.core.widget.NestedScrollView;
 import androidx.recyclerview.widget.LinearLayoutManager;
 
+import com.sevtinge.hyperceiler.common.utils.Os4Appearance;
 import com.sevtinge.hyperceiler.R;
 import com.sevtinge.hyperceiler.common.log.AndroidLog;
 import com.sevtinge.hyperceiler.common.log.LogStatusManager;
@@ -262,8 +263,10 @@ public class HomePageFragment extends BasePreferenceFragment implements OnComple
 
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
+        boolean os4Appearance = Os4Appearance.isActive(requireActivity());
+        if (os4Appearance) setThemeRes(R.style.Os4HomeNavigatorContentTheme);
         super.onCreate(savedInstanceState);
-        setThemeRes(R.style.HomeNavigatorContentTheme);
+        if (!os4Appearance) setThemeRes(R.style.HomeNavigatorContentTheme);
 
         mSearchHistorySPUtils = new SearchHistorySPUtils(requireContext(), "search_history");
         mSearchAdapter = new SearchResultAdapter();

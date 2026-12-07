@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="hc_os4_page">#FF141821</color>
+    <color name="hc_os4_card">#FF202633</color>
+    <color name="hc_os4_floating">#F5252D3B</color>
+    <color name="hc_os4_outline">#466F89AD</color>
+    <color name="hc_os4_divider">#50788BAB</color>
+    <color name="hc_os4_interaction">#FFA1C7FA</color>
+</resources>

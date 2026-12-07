@@ -20,7 +20,7 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/miuix_default_color_surface_low_light">
+    android:background="?attr/hcProvisionFinishBackground">
 
     <com.sevtinge.hyperceiler.provision.renderengine.RenderViewLayout
         android:id="@+id/render_view_layout"

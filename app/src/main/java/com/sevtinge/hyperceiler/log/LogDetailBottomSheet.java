@@ -31,6 +31,7 @@ import android.widget.Toast;
 
 import androidx.core.content.ContextCompat;
 
+import com.sevtinge.hyperceiler.common.utils.Os4Appearance;
 import com.sevtinge.hyperceiler.R;
 import com.sevtinge.hyperceiler.log.db.LogEntry;
 
@@ -139,6 +140,7 @@ public class LogDetailBottomSheet extends BottomSheetModal {
         copyButton.setOnClickListener(v -> copyLogEntry(entry));
 
         setContentView(view);
+        Os4Appearance.styleBottomSheet(getBottomSheetView());
         show();
     }
 
