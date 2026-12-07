@@ -297,7 +297,10 @@ internal class DockGlassClient(private val rendererBroker: DockGlassRendererBrok
         val marginHorizontal: Int? = null,
         val marginBottom: Int? = null,
         val bgRadius: Int? = null,
-        val homeMode: Int? = null
+        val homeMode: Int? = null,
+        val xiaoheiziEnabled: Boolean? = null,
+        val xiaoheiziRage: Boolean? = null,
+        val bgOpacity: Int? = null
     ) {
         /**
          * Mirror this snapshot into [PrefsBridge]'s hook-process cache.
@@ -322,6 +325,7 @@ internal class DockGlassClient(private val rendererBroker: DockGlassRendererBrok
             PrefsBridge.putHookCache("home_dock_bg_margin_horizontal", marginHorizontal ?: 25)
             PrefsBridge.putHookCache("home_dock_bg_margin_bottom", marginBottom ?: 15)
             PrefsBridge.putHookCache("home_dock_bg_radius", bgRadius ?: 30)
+            PrefsBridge.putHookCache("home_dock_bg_opacity", (bgOpacity ?: 100).coerceIn(0, 100))
             PrefsBridge.putHookCache("home_other_home_mode", (homeMode ?: 0).toString())
         }
     }
@@ -362,7 +366,7 @@ internal class DockGlassClient(private val rendererBroker: DockGlassRendererBrok
                 guard("geometry query") {
                     catchingRecoverable({
                         val cursor = context.contentResolver.query(Uri.parse("$uri/dock_geometry"),
-                            null, null, null, null)
+                            arrayOf("xiaoheizi_enabled", "xiaoheizi_rage", "bg_opacity"), null, null, null)
                         if (cursor == null) noteGeometryFailure("null cursor")
                         else success = cursor.use(::applyGeometrySnapshot)
                     }) { noteGeometryFailure("${it.javaClass.simpleName}: ${it.message?.take(100)}") }
@@ -402,7 +406,11 @@ internal class DockGlassClient(private val rendererBroker: DockGlassRendererBrok
         }
         val columns = arrayOf("custom_enable", "add_blur", "bg_color", "bg_height",
             "margin_horizontal", "margin_bottom", "bg_radius", "home_mode")
-        if (!cursor.columnNames.contentEquals(columns)) {
+        val capsuleColumns = columns + "xiaoheizi_enabled"
+        val withOpacity = cursor.columnNames.contentEquals(capsuleColumns + arrayOf("xiaoheizi_rage", "bg_opacity"))
+        val withRage = withOpacity || cursor.columnNames.contentEquals(capsuleColumns + "xiaoheizi_rage")
+        val withCapsule = withRage || cursor.columnNames.contentEquals(capsuleColumns)
+        if (!withCapsule && !cursor.columnNames.contentEquals(columns)) {
             noteGeometryFailure("unexpected columns")
             return false
         }
@@ -415,7 +423,10 @@ internal class DockGlassClient(private val rendererBroker: DockGlassRendererBrok
             marginHorizontal = cursor.optInt(4),
             marginBottom = cursor.optInt(5),
             bgRadius = cursor.optInt(6),
-            homeMode = cursor.optInt(7)
+            homeMode = cursor.optInt(7),
+            xiaoheiziEnabled = if (withCapsule) cursor.optInt(8)?.let { it != 0 } else null,
+            xiaoheiziRage = if (withRage) cursor.optInt(9)?.let { it != 0 } else null,
+            bgOpacity = if (withOpacity) cursor.optInt(10) else null
         )
         if (snapshot == liveGeometry) { geometryFailReason = null; return true }
         liveGeometry = snapshot

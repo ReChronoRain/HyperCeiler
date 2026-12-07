@@ -28,6 +28,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 public class IconTitleLoader {
 
     private static final Map<String, CharSequence> sLabelCache = new ConcurrentHashMap<>();
+    private static final Map<String, Boolean> sRuntimeCache = new ConcurrentHashMap<>();
     private static final AtomicInteger sLabelCacheGeneration = new AtomicInteger();
     private static final Map<String, List<LoadCallback>> sInFlightCallbacks = new ConcurrentHashMap<>();
     private static final AtomicInteger sWorkerSeq = new AtomicInteger();
@@ -38,7 +39,7 @@ public class IconTitleLoader {
         }, "IconLoader-" + sWorkerSeq.incrementAndGet())
     );
 
-    public record AppInfo(Drawable icon, CharSequence label) {
+    public record AppInfo(Drawable icon, CharSequence label, boolean hyperOsRuntime) {
     }
 
     /**
@@ -48,10 +49,11 @@ public class IconTitleLoader {
     public static AppInfo getCached(Context context, String pkg, int iconSizePx) {
         CharSequence label = sLabelCache.get(buildLabelCacheKey(pkg, getLocaleTag(context)));
         Drawable icon = AppIconCache.getCached(context, pkg, iconSizePx);
-        if (label == null || icon == null) {
+        Boolean runtime = sRuntimeCache.get(pkg);
+        if (label == null || icon == null || runtime == null) {
             return null;
         }
-        return new AppInfo(icon, label);
+        return new AppInfo(icon, label, runtime);
     }
 
     public static void load(Context context, String pkg, int iconSizePx, LoadCallback callback) {
@@ -104,7 +106,7 @@ public class IconTitleLoader {
     }
 
     /**
-     * 批量预加载首页会用到的 label 和指定尺寸图标，全部完成后回到主线程。
+     * 批量预加载首页应用名、Runtime 标记和指定尺寸图标，全部完成后回到主线程。
      * 已缓存的包名会被跳过。
      */
     public static void preloadAll(Context context, List<String> packageNames, int iconSizePx, Runnable onComplete) {
@@ -116,7 +118,8 @@ public class IconTitleLoader {
         List<String> toLoad = new ArrayList<>();
         for (String pkg : packageNames) {
             if (pkg != null && (sLabelCache.get(buildLabelCacheKey(pkg, localeTag)) == null
-                || AppIconCache.getCached(appContext, pkg, iconSizePx) == null)) {
+                || AppIconCache.getCached(appContext, pkg, iconSizePx) == null
+                || !sRuntimeCache.containsKey(pkg))) {
                 toLoad.add(pkg);
             }
         }
@@ -134,7 +137,8 @@ public class IconTitleLoader {
                 try {
                     if (generation == sLabelCacheGeneration.get()
                         && (sLabelCache.get(buildLabelCacheKey(pkg, localeTag)) == null
-                            || AppIconCache.getCached(appContext, pkg, iconSizePx) == null)) {
+                            || AppIconCache.getCached(appContext, pkg, iconSizePx) == null
+                            || !sRuntimeCache.containsKey(pkg))) {
                         loadSync(labelContext, appContext, pkg, iconSizePx, locale, localeTag, generation);
                     }
                 } catch (Exception ignored) {
@@ -170,7 +174,7 @@ public class IconTitleLoader {
         int generation
     ) throws PackageManager.NameNotFoundException {
         PackageManager pm = labelContext.getPackageManager();
-        ApplicationInfo info = pm.getApplicationInfo(pkg, 0);
+        ApplicationInfo info = pm.getApplicationInfo(pkg, PackageManager.GET_META_DATA);
         String labelCacheKey = buildLabelCacheKey(pkg, localeTag);
         CharSequence label = sLabelCache.get(labelCacheKey);
         if (label == null) {
@@ -183,11 +187,16 @@ public class IconTitleLoader {
         if (icon == null) {
             icon = info.loadIcon(pm);
         }
-        return new AppInfo(icon, label);
+        boolean runtime = info.metaData != null && info.metaData.getBoolean("hyperos_package", false);
+        if (generation == sLabelCacheGeneration.get()) {
+            sRuntimeCache.put(pkg, runtime);
+        }
+        return new AppInfo(icon, label, runtime);
     }
 
     public static void clearLabelCache() {
         sLabelCache.clear();
+        sRuntimeCache.clear();
         sLabelCacheGeneration.incrementAndGet();
     }
 

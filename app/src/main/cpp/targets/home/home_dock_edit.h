@@ -14,7 +14,11 @@ inline bool dock_edit_fields(const std::vector<uint32_t>& getter, uint32_t gette
         || getter[6] != 0xaa1d03ef || getter[7] != 0xa8c179fd || getter[8] != 0xd65f03c0
         || getter_va + 20 + static_cast<int32_t>(getter[5] << 6) / 16 != rx_va
         || update.size() < 5 || update[0] != 0xa9bf79fd || update[1] != 0xaa0f03fd
-        || update[2] != 0xd10061ef || update[3] != 0xaa0103e0 || update[4] != 0xf81f83a1)
+        || !((update[2] == 0xd10061ef && update[3] == 0xaa0103e0 && update[4] == 0xf81f83a1)
+            // The new consumer roots the same x1 controller directly before
+            // resolving its workspace dependency. The entry observer runs
+            // before those calls and does not retain the managed pointer.
+            || (update[2] == 0xd10081ef && update[3] == 0xf81f83a1)))
         return false;
     int field = static_cast<int>((getter[2] >> 12) & 0x1ff);
     if (field <= 0 || field >= 256 || (field & 3) != 3) return false;

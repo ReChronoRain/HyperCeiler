@@ -1191,6 +1191,7 @@
     <string name="home_title_title_new_install_more">安裝新應用程式時，不在應用程式標題旁邊展示指示器</string>
     <string name="home_title_font_size">字體大小 (桌面)</string>
     <string name="home_drawer_title_font_size">字體大小 (抽屜)</string>
+    <string name="home_title_title_color_enable">自訂文本顏色</string>
     <string name="home_title_title_color">文本顏色</string>
     <string name="home_title_animation_speed">動畫速度</string>
     <string name="home_title_big_icon_corner">中等圖示圓角跟隨</string>

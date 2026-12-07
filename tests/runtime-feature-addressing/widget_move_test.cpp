@@ -12,7 +12,40 @@ static void expected(const WidgetMoveFeature& f,const std::map<std::string,uint3
     assert(f.owner==roots.at("owner")&&f.span==roots.at("span")&&f.rx==roots.at("rx"));
     assert(f.gate&&f.editing&&f.gate!=f.editing&&f.gate+4<=f.size&&f.editing+4<=f.size);
 }
+static void test_3308() {
+    using namespace home_dynamic;
+    const auto fixture=widget_move_fixture_3308();
+    const auto plan=identify(fixture);
+    assert(plan);
+    expected(*plan,widget_move_roots_3308);
+    const auto& owner=*std::find_if(fixture.begin(),fixture.end(),[&](const auto& f){return f.va==plan->owner;});
+    const size_t model=plan->gate/4,span=model+4;
+    const auto dest=[](size_t at,uint32_t word){return size_t(int64_t(at)+(int32_t(word<<13)>>18));};
+    const auto stub=dest(span,owner.words[span]);
+    assert(dest(model,owner.words[model])==stub+2);
+    assert(plan->owner+plan->gate==0xd916d0u&&plan->owner+plan->editing==0xd90f44u);
+    std::map<uint32_t,uint32_t> addresses;
+    const auto moved=relocated(fixture,addresses);
+    const auto translated=identify(moved);
+    assert(translated&&translated->owner==addresses.at(plan->owner)&&translated->span==addresses.at(plan->span)
+        &&translated->gate==plan->gate&&translated->editing==plan->editing);
+    auto mutated=[&](size_t index,uint32_t replacement) {
+        auto copy=fixture;
+        for(auto& function:copy)if(function.va==plan->owner)function.words[index]=replacement;
+        assert(!identify(copy));
+    };
+    mutated(stub,owner.words[stub]+(8u<<12));    // different receiver on the span path
+    mutated(stub+2,owner.words[stub+2]+(8u<<12));// different receiver on the model path
+    mutated(stub+1,0x14000003u);               // skip convergence point
+    mutated(stub+3,0xd503201fu);               // no original common reject entry
+    mutated(model,owner.words[model]+(1u<<5));// wrong model branch target
+    mutated(span,owner.words[span]-(1u<<5));  // unrelated dimension reject target
+    mutated(model+1,0xaa0603e1u);             // wrong width argument producer
+    mutated(plan->editing/4,0xd503201fu);      // editing branch missing
+    std::cout<<"WIDGET_MOVE_3308 PASS: split reject stubs, same receiver/convergence, 8 malformed inputs rejected, relocated function graph\n";
+}
 int main(int argc,char** argv) {
+    test_3308();
     const auto fixture=widget_move_fixture();auto found=identify(fixture);assert(found);expected(*found,widget_move_roots);
     assert(found->flag==251);
     std::map<uint32_t,uint32_t> addresses;auto moved=relocated(fixture,addresses);auto wanted=widget_move_roots;
@@ -100,11 +133,12 @@ int main(int argc,char** argv) {
     if(argc>1) {
         std::ifstream in(argv[1],std::ios::binary);assert(in);std::vector<char> raw{std::istreambuf_iterator<char>(in),{}};
         const auto c=Code::parse({reinterpret_cast<const std::byte*>(raw.data()),raw.size()});assert(c);
-        found=widget_move_feature(*c);assert(found);expected(*found,widget_move_roots);
+        const auto& roots=argc>2&&std::string(argv[2])=="3308"?widget_move_roots_3308:widget_move_roots;
+        found=widget_move_feature(*c);assert(found);expected(*found,roots);
         const auto stripped=image(c->functions());const auto anonymous=Code::parse(stripped);assert(anonymous);
-        found=widget_move_feature(*anonymous);assert(found);expected(*found,widget_move_roots);
+        found=widget_move_feature(*anonymous);assert(found);expected(*found,roots);
         auto rebased=c->functions();for(auto& f:rebased)f.va+=0x02000000;
-        auto translated=widget_move_roots;for(auto& [key,va]:translated)va+=0x02000000;
+        auto translated=roots;for(auto& [key,va]:translated)va+=0x02000000;
         found=identify(rebased);assert(found);expected(*found,translated);
         std::cout<<"WIDGET_MOVE_FULL_IMAGE PASS: executable-only repack, independently rebased text and actual span/reactive producers\n";
     }

@@ -98,6 +98,7 @@ public class HomeDockSettings extends DashboardFragment implements Preference.On
         }
 
         setCanBeVisible(mBlurMode);
+        findPreference("prefs_key_home_dock_bg_opacity").setVisible(isMoreHyperOSVersion(4f));
         mDockBackgroundBlurEnable.setOnPreferenceChangeListener(this);
         HomeOS4AdaptationGate.apply(getPreferenceScreen(), getPreferenceScreenResId());
     }

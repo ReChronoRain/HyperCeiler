@@ -8,6 +8,9 @@
 
 #include <android/log.h>
 #include "home_process_identity.h"
+#include "home_recent_cards_runtime.h"
+#include "home_native_context.h"
+#include "home_native_window_observer.h"
 #include <dlfcn.h>
 #include <jni.h>
 #include <sys/system_properties.h>
@@ -42,9 +45,10 @@ void publish_home_back_preferences(int height, int width);
 #endif
 void home_layout_set_desktop_title_size(int sp);
 void home_layout_set_drawer_title_size(int sp);
-void home_layout_set_title_color(int argb);
+void home_layout_set_title_color(int argb, bool force_white);
 // Launcher tweaks runtime (symbol-table / signature located code patches, see targets/home/tweaks).
 namespace home_layout_engine {
+bool HomeLayoutEnginePrimeCachedSymbols();
 void StartHomeLayoutEngine();
 void HomeLayoutEngineOnLibraryLoaded(const char *name);
 void HomeLayoutEnginePrepareForLauncherChild();
@@ -323,10 +327,25 @@ void on_library_loaded(const char *name, void *) {
 #else
     // Keep the fork handoff before worker startup. This is pid-stamped and is
     // a no-op after native_init/setprogname has adopted the launcher child.
-    if (launcher) home_layout_prepare_for_launcher_child();
+    if (launcher) {
+        home_layout_prepare_for_launcher_child();
+        hc_native_context_prime();
+        hc_native_window_observer_prime();
+        hc_recent_cards_prime();
+    }
     const std::string_view library_name(name);
     const bool dart_library = is_library(library_name, "libapp.so");
     const bool launcher_library = is_library(library_name, "libapp_launcher.so");
+    if (launcher && dart_library) {
+        prime_home_layout_first_render(g_hook_function,g_unhook_function);
+        home_layout_engine::HomeLayoutEnginePrepareForLauncherChild();
+        prime_home_layout_engine();
+        (void)home_layout_engine::HomeLayoutEnginePrimeCachedSymbols();
+    }
+    if (dart_library) {
+        prime_home_layout_probe(g_hook_function,g_unhook_function);
+        prime_home_layout_knobs(g_hook_function,g_unhook_function);
+    }
     if (launcher && (dart_library || launcher_library)) notify_home_layout_library_loaded();
     if (launcher && launcher_library) notify_home_back_launcher_loaded();
     if (launcher) start_home_layout_hooks("library", g_hook_function, g_unhook_function);
@@ -497,11 +516,11 @@ Java_com_sevtinge_hyperceiler_libhook_rules_home_other_NativeHomeHooksOS4_native
 
 extern "C" JNIEXPORT jint JNICALL
 Java_com_sevtinge_hyperceiler_libhook_rules_home_other_NativeHomeHooksOS4_nativeSetTitleColor(
-    JNIEnv *, jobject, jint argb) {
+    JNIEnv *, jobject, jint argb, jboolean force_white) {
     if (native_installation_blocked()) return native_status();
     if (is_launcher_process()) {
-        home_layout_set_title_color(argb);
-        if (argb != -1 && g_hook_function != nullptr) {
+        home_layout_set_title_color(argb, force_white == JNI_TRUE);
+        if ((argb != -1 || force_white == JNI_TRUE) && g_hook_function != nullptr) {
             start_home_layout_hooks("title-color", g_hook_function, g_unhook_function);
         }
     }
@@ -539,6 +558,8 @@ NativeOnModuleLoaded native_init(const NativeApiEntries *entries) {
     if (is_launcher_process()) resolve_home_layout_targets();
     if (is_launcher_process()) {
         home_layout_prepare_for_launcher_child();
+        hc_native_context_prime();hc_native_window_observer_prime();
+        hc_recent_cards_prime();
         start_home_layout_hooks("native-init", g_hook_function, g_unhook_function);
     }
     if (is_launcher_process()) {

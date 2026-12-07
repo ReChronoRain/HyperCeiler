@@ -90,6 +90,17 @@
 
         <SeekBarPreferenceCompat
             android:dependency="prefs_key_home_dock_bg_custom_enable"
+            android:key="prefs_key_home_dock_bg_opacity"
+            android:title="@string/home_dock_bg_opacity"
+            app:defaultValue="100"
+            app:format="%s%%"
+            app:minValue="0"
+            app:maxValue="100"
+            app:showSeekBarValue="true"
+            app:stepValue="1" />
+
+        <SeekBarPreferenceCompat
+            android:dependency="prefs_key_home_dock_bg_custom_enable"
             android:key="prefs_key_home_dock_bg_height"
             android:summary="@string/home_dock_bg_height_desc"
             android:title="@string/home_dock_bg_height"

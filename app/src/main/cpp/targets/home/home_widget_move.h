@@ -107,6 +107,8 @@ size_t widget_move_gate_offset(size_t bytes, ReadWords read, int32_t *flag_field
         return static_cast<int64_t>(i) * 4 + disp * 4;
     };
     int64_t reject = -1;
+    using namespace home_dynamic;
+    size_t span_branch = SIZE_MAX;
     for (size_t i = 1; i < code.size(); ++i) {
         if (!test(code[i]) || (code[i - 1] & 0xfc000000u) != 0x94000000u) continue;
         const uint32_t raw = code[i - 1] & 0x3ffffff;
@@ -116,12 +118,29 @@ size_t widget_move_gate_offset(size_t bytes, ReadWords read, int32_t *flag_field
         const auto dest = destination(i, code[i]);
         if (dest < 0 || dest + 4 > static_cast<int64_t>(bytes) || reject >= 0) return SIZE_MAX;
         reject = dest;
+        span_branch = i;
     }
     if (reject < 0) return SIZE_MAX;
     size_t found = SIZE_MAX;
     int32_t learned = 0;
     for (size_t i = 2; i < code.size(); ++i) {
-        if (!test(code[i]) || destination(i, code[i]) != reject) continue;
+        if (!test(code[i])) continue;
+        const int64_t model_reject = destination(i, code[i]);
+        if (model_reject != reject) {
+            // New compiler emits two equivalent reject-entry stubs: both reload
+            // the same receiver, then converge before the original rejection.
+            // Admit the split only next to the original two-dimension span call.
+            if (!span_callee || span_branch != i + 4 || reject <= int64_t(span_branch)*4
+                || model_reject != reject + 8 || model_reject + 8 > int64_t(bytes)
+                || code[i+1] != 0xaa0403e1u
+                || (code[i+2] & 0xffe0ffffu) != 0xaa0003e2u
+                || rd(code[i+2]) != 2) continue;
+            const size_t stub = size_t(reject) / 4;
+            int32_t receiver = 0;
+            if (!receiver_slot(code,1,receiver) || !ldx(code[stub],29,1) || imm9(code[stub]) != receiver
+                || code[stub] != code[stub+2] || code[stub+1] != 0x14000002u
+                || !ux(code[stub+3],26,0)) continue;
+        }
         const uint32_t load = code[i - 2];
         if ((load & 0xffe00fffu) != 0xb8400040u || code[i - 1] != 0x8b1c8000u) continue;
         const uint32_t raw = (load >> 12) & 0x1ff;

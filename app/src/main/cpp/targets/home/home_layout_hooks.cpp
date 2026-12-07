@@ -5,6 +5,9 @@ extern "C" void hc_home_diagnostic_sample();
 #include "home_runtime_layout_contracts.h"
 #include "home_icon_feature_resolver.h"
 #include "home_folder_feature_resolver.h"
+#include "home_medium_folder_scale.h"
+#include "home_folder_closed_size.h"
+#include "home_folder_title_center.h"
 #include "home_folder_preview_return.h"
 #include "home_folder_preview_return_state.h"
 #include "home_animation_feature_resolver.h"
@@ -20,6 +23,10 @@ extern "C" void hc_home_diagnostic_sample();
 #include "home_indicator_feature_resolver.h"
 #include "home_widget_move_feature_resolver.h"
 #include "home_recent_render.h"
+#include "home_recent_cards_runtime.h"
+#include "home_native_context.h"
+#include "home_native_provider.h"
+#include "home_local_config_channel.h"
 #include "home_prestart_feature_resolver.h"
 #include "home_prestart_policy.h"
 #include "home_drawer_feature_resolver.h"
@@ -53,6 +60,7 @@ extern "C" void hc_home_diagnostic_sample();
 #include "home_drop_geometry.h"
 #include "home_indicator_pair.h"
 #include "home_hotseat_capacity.h"
+#include "home_hotseat_capacity_feature.h"
 #include "home_hotseat_capacity_lifetime.h"
 #include "home_hotseat_margin.h"
 #include "home_dock_edit.h"
@@ -106,7 +114,8 @@ bool refresh_dock_screen_state();
 bool dock_motion_screen_active();
 // The dock translation unit owns the madvise guard used by every launcher
 // code patch. It checks readiness and registers the range atomically.
-bool home_madvise_protect_range(uintptr_t address, size_t bytes);
+bool home_madvise_prepare_first_render();
+bool home_madvise_protect_range(uintptr_t address, size_t bytes, bool first_render);
 #endif
 
 #include <algorithm>
@@ -276,6 +285,14 @@ uint64_t hc_folder_title_scale_bits=0x3ff0000000000000ULL;
 uint64_t hc_icon_scale_bits=0x3ff0000000000000ULL;
 uint64_t hc_small_folder_scale_bits=0x3ff0000000000000ULL;
 uint64_t hc_big_folder_scale_bits=0x3ff0000000000000ULL;
+uint64_t hc_medium_folder_scale_bits[2]={0x3ff0000000000000ULL,0x3ff0000000000000ULL};
+void hc_folder_closed_size_entry();
+void *hc_folder_closed_size_original=nullptr;
+home_layout::features::FolderClosedSize hc_folder_closed_shape;
+void hc_medium_folder_begin_entry();void hc_medium_folder_capture_entry();void hc_medium_folder_geometry_entry();
+void* hc_medium_folder_originals[2]{};
+uint32_t hc_medium_folder_ready=0;
+uint64_t hc_medium_folder_hits[2]{},hc_medium_folder_applied[2]{};
 uint64_t hc_widget_scale_bits=0x3ff0000000000000ULL;
 void hc_folder_anim_scale0_entry();void hc_folder_anim_scale1_entry();void hc_folder_anim_scale2_entry();
 void hc_folder_anim_scale3_entry();void hc_folder_anim_scale4_entry();
@@ -287,10 +304,10 @@ void hc_folder_return_width_entry();void hc_folder_return_height_entry();
 void *hc_folder_return_width_original=nullptr,*hc_folder_return_height_original=nullptr;
 uint64_t hc_folder_return_scale_hits=0;
 uint32_t hc_folder_return_scale_enabled=0;
-void hc_infinite_0_entry();void hc_infinite_1_entry();
-void* hc_infinite_originals[2]{};
+void hc_infinite_0_entry();void hc_infinite_1_entry();void hc_infinite_2_entry();
+void* hc_infinite_originals[3]{};
 uint8_t hc_infinite_enabled=0;
-uintptr_t hc_infinite_spring_callers[8]{};
+uintptr_t hc_infinite_spring_callers[2][8]{};
 void hc_dock_position0_entry();void hc_dock_position1_entry();
 void* hc_dock_position_originals[2]{};
 uint32_t hc_dock_position_enabled=0;
@@ -388,6 +405,7 @@ void hc_layout_indicator_edit_result_entry();
 void hc_layout_indicator_slide_only_entry();
 uintptr_t hc_layout_indicator_idle_caller = 0;
 uint32_t hc_layout_indicator_mode = 0;
+uint32_t hc_layout_indicator_builder_owned = 0;
 uintptr_t hc_layout_indicator_edit_call = 0;
 uintptr_t hc_layout_indicator_build_empty = 0;
 uintptr_t hc_layout_indicator_build_dots = 0;
@@ -487,6 +505,14 @@ constexpr uint64_t kPassIntervalMs = 500;
 constexpr uint64_t kPanelQueryIntervalMs = 1000;
 constexpr uint64_t kDozingIterationMs = 10000;
 constexpr uint64_t kGenerationCheckMs = 30000;
+/*
+ * Repair retry cadence after an unhealthy bank. A refused patch (observed: one intermittent
+ * kernel mprotect refusal on the recents haptic slot) used to quit this worker, and nothing
+ * restarted it, so every still-armed patch lost its maintenance while the environment keeps
+ * reclaiming patched pages. The retries reuse the existing repair path on this same thread and
+ * stop at the generation-check ceiling; the desktop-drawable gate ahead of them still skips
+ * the whole pass while home is covered, so a stopped bank costs nothing while dozing.
+ */
 constexpr uint32_t kDartPrologue = 0xA9BF79FDu;
 /* Slots: 0/1 the Rust grid handlers, 2/3 the two Dart object captures, then one per hook knob. */
 constexpr size_t kConfigCaptureSlot = 2;
@@ -558,15 +584,18 @@ constexpr size_t kReportSlot = kDrawerSearchSlot + 2;
 constexpr size_t kFolderPreviewReturnSlotBase = kReportSlot + 1;
 constexpr size_t kDockPositionSlotBase = kFolderPreviewReturnSlotBase + 3;
 constexpr size_t kInfiniteSlotBase = kDockPositionSlotBase + 2;
-constexpr size_t kCustomTitleDrawerSlot = kInfiniteSlotBase + 2;
+constexpr size_t kInfiniteSlotCount = 3;
+constexpr size_t kCustomTitleDrawerSlot = kInfiniteSlotBase + kInfiniteSlotCount;
 constexpr size_t kShortcutManagementSlot = kCustomTitleDrawerSlot + 1;
 constexpr size_t kRecentsHapticSlotBase = kShortcutManagementSlot + 1;
-constexpr size_t kShortcutMenuSlot = kRecentsHapticSlotBase + 7;
+constexpr size_t kMediumFolderSlotBase=kRecentsHapticSlotBase+7;
+constexpr size_t kShortcutMenuSlot = kMediumFolderSlotBase + 2;
 constexpr size_t kShareApkSlot = kShortcutMenuSlot + 1;
 constexpr size_t kFreeformShortcutSlot = kShareApkSlot + 1;
 constexpr size_t kShareApkClickSlot = kFreeformShortcutSlot + 1;
 constexpr size_t kFreeformShortcutClickSlot = kShareApkClickSlot + 1;
-constexpr size_t kSlotCount = kFreeformShortcutClickSlot + 1;
+constexpr size_t kFolderClosedSizeSlot = kFreeformShortcutClickSlot + 1;
+constexpr size_t kSlotCount = kFolderClosedSizeSlot + 1;
 using Slot = nhk::InlineSlot<kPatchWords>;
 using Words = nhk::SlotWords<kPatchWords>;
 /* The companion slot's payload, declared here because `Words` only exists from this line down. */
@@ -629,7 +658,7 @@ std::atomic_uint64_t g_title_custom_hits{0},g_title_custom_applied{0};
 std::atomic_uint32_t g_title_custom_skip_reasons{0},g_title_custom_skip_reported{0};
 std::atomic_uint32_t g_title_custom_model_cid{0},g_title_custom_package_cid{0};
 std::atomic_uintptr_t g_title_custom_method{0};
-std::atomic_int g_title_color{-1};
+std::atomic_int64_t g_title_color{home_title::kDefaultColor};
 bool g_desktop_title_bound = false;
 bool g_title_color_bound = false;
 bool g_drawer_title_bound = false;
@@ -656,6 +685,8 @@ static bool folder_preview_requested(uint64_t packed) {
     return cols >= 3 && cols <= 6 && (cols != 3 || (packed & 2));
 }
 bool g_folder_layout_bound = false, g_folder_layout_checked = false;
+uint32_t g_folder_layout_slot_mask=0xff;
+std::array<int32_t,2> g_folder_title_alignment_axes{};
 /*
  * `g_folder_layout_checked` only says "the admission scan reached at least the first symbol",
  * and the two log lines that could explain a refusal are both gated on it. So a launcher whose
@@ -788,7 +819,9 @@ void sync_shortcut_menu_config(const home_layout::Config &config) {
         __android_log_print(ANDROID_LOG_INFO, kTag, "shortcut menu requested=%d", enabled);
 }
 
+std::atomic_bool g_capacity_requested{false};
 void sync_title_config(const home_layout::Config &config) {
+    g_capacity_requested.store(config.tweaks.hotseat_unlimited,std::memory_order_release);
     const int dock_horizontal=home_layout::valid_dock_horizontal(config.dock_horizontal)?config.dock_horizontal:0;
     if(g_dock_horizontal_delta.exchange(dock_horizontal,std::memory_order_acq_rel)!=dock_horizontal)
         __android_log_print(ANDROID_LOG_INFO,kTag,"dock icons horizontal margin delta=%d baseline=20 independent_workspace=1",dock_horizontal);
@@ -832,6 +865,7 @@ void sync_title_config(const home_layout::Config &config) {
     scales_changed|=publish_scale(&hc_small_folder_scale_bits,config.object_scales[0].factor());
     scales_changed|=publish_scale(&hc_big_folder_scale_bits,config.object_scales[1].factor());
     scales_changed|=publish_scale(&hc_widget_scale_bits,config.object_scales[2].factor());
+    for(unsigned i=0;i<2;++i)scales_changed|=publish_scale(&hc_medium_folder_scale_bits[i],config.object_scales[i+3].factor());
     if(scales_changed)__android_log_print(ANDROID_LOG_INFO,kTag,
         "render scales icon=%.4f small_folder=%.2f big_folder=%.2f widget=%.2f",
         icon_scale,config.object_scales[0].factor(),config.object_scales[1].factor(),config.object_scales[2].factor());
@@ -852,7 +886,8 @@ void sync_title_config(const home_layout::Config &config) {
         std::memory_order_acq_rel);
     const int old_drawer = g_title_drawer_sp.exchange(config.title_drawer_sp,
         std::memory_order_acq_rel);
-    const int old_color = g_title_color.exchange(config.title_color, std::memory_order_acq_rel);
+    const auto color = home_title::title_color_value(config.title_color, config.title_force_white);
+    const auto old_color = g_title_color.exchange(color, std::memory_order_acq_rel);
     __atomic_store_n(&hc_desktop_title_sp, static_cast<uint32_t>(config.title_desktop_sp),
         __ATOMIC_RELEASE);
     __atomic_store_n(&hc_drawer_title_sp, static_cast<uint32_t>(config.title_drawer_sp),
@@ -860,10 +895,10 @@ void sync_title_config(const home_layout::Config &config) {
     __atomic_store_n(&hc_drawer_title_override,
         config.title_drawer_sp != 12 ? 1U : 0U,
         __ATOMIC_RELEASE);
-    __atomic_store_n(&hc_title_color_enabled, config.title_color != -1 ? 1U : 0U,
+    __atomic_store_n(&hc_title_color_enabled, color != home_title::kDefaultColor ? 1U : 0U,
         __ATOMIC_RELEASE);
     if (old_desktop != config.title_desktop_sp || old_drawer != config.title_drawer_sp
-        || old_color != config.title_color) {
+        || old_color != color) {
         __android_log_print(ANDROID_LOG_INFO, kTag, "title snapshot desktop=%d drawer=%d color=%#x",
             config.title_desktop_sp, config.title_drawer_sp, config.title_color);
     }
@@ -1327,6 +1362,7 @@ uint64_t process_age_or_zero() {
 }
 
 const char* diagnostic_feature(size_t slot);
+thread_local bool g_first_render_discovery=false;
 
 nhk::InlineHookHost<kPatchWords> &slot_host() {
     static nhk::InlineHookHost<kPatchWords> host = [] {
@@ -1369,7 +1405,7 @@ nhk::InlineHookHost<kPatchWords> &slot_host() {
             // The dock health worker owns the madvise guard. Ask it to settle
             // first; a pending/unavailable/residual guard must leave the
             // layout patch stock rather than register an effective no-op page.
-            return home_madvise_protect_range(address, bytes);
+            return home_madvise_protect_range(address, bytes, g_first_render_discovery);
 #else
             (void)address; (void)bytes;
             return false;
@@ -1496,6 +1532,8 @@ struct DartLibrary {
 
 std::optional<DartLibrary> g_dart;
 struct RuntimeFeatures {
+    std::optional<home_layout::features::CapacityFeature> capacity;
+    std::optional<home_layout::features::FolderClosedSize> closed_size;
     std::optional<home_layout::features::ReportFeature> report;
     std::optional<home_layout::features::shortcuts::Plan> shortcuts;
     std::optional<uint32_t> shortcut_menu;
@@ -1524,6 +1562,7 @@ struct RuntimeFeatures {
     std::optional<home_layout::features::FolderReturnFeature> app_return;
     std::optional<home_layout::features::FolderPreviewReturnFeature> preview_return;
     std::optional<home_layout::features::FolderFeatures> folders;
+    std::optional<home_layout::features::MediumFolderFeature> medium_folders;
     std::optional<home_layout::features::AnimationRatioFeature> ratio;
     std::optional<home_layout::features::AnimationMagicFeature> magic;
     std::optional<home_layout::features::WidgetScaleFeature> widget;
@@ -1542,7 +1581,7 @@ struct RecentRouting {uintptr_t base;home_layout::features::RecentPlan plan;};
 std::shared_ptr<const RecentRouting> g_recent_routing;
 const char* diagnostic_feature(size_t slot) {
     if(slot>=kDockPositionSlotBase&&slot<kDockPositionSlotBase+2)return "底栏图标水平边距";
-    if(slot>=kInfiniteSlotBase&&slot<kInfiniteSlotBase+2)return "桌面无限滚动";
+    if(slot>=kInfiniteSlotBase&&slot<kInfiniteSlotBase+kInfiniteSlotCount)return "桌面无限滚动";
     if(slot==0)return "桌面列数";
     if(slot==1)return "桌面行数";
     if(slot==kConfigCaptureSlot)return "桌面行列配置读取";
@@ -1631,7 +1670,6 @@ void reset_binding_retries(){
 }
 bool g_first_render_features_scanned=false;
 std::atomic_bool g_first_render_finished{false};
-thread_local bool g_first_render_discovery=false;
 
 void report_layout_image_failure(const char *reason) {
     static std::atomic<const char *> previous{nullptr};
@@ -1788,6 +1826,12 @@ bool ensure_runtime_features() {
     // symbol/XZ lookup, Binder call or waiting on another worker. Delaying these
     // until the general bank is ready caches stock icon widgets and Dock offsets.
     if(g_first_render_discovery) {
+        if(g_capacity_requested.load(std::memory_order_acquire))
+            g_runtime_features.capacity=home_layout::features::capacity_feature(*code);
+        if(g_knobs[6].requested.load(std::memory_order_relaxed)||g_knobs[7].requested.load(std::memory_order_relaxed)) {
+            g_runtime_features.indicator_policy=home_layout::features::indicator_policy_feature(*code);
+            g_runtime_features.indicator_slide=home_layout::features::indicator_slide_feature(*code);
+        }
         g_runtime_features.icon=home_layout::features::icon_feature(*code);
         if(g_runtime_features.icon) {
             const auto& icon=*g_runtime_features.icon;
@@ -1795,6 +1839,8 @@ bool ensure_runtime_features() {
             if(g_runtime_features.desktop)g_runtime_features.progress=home_layout::features::progress_icon_feature(*code,icon,*g_runtime_features.desktop);
             g_runtime_features.dock_margin=home_layout::features::layout_scalar_feature(*code,icon.current,true);
             g_runtime_features.dock_position=home_layout::features::dock_position_feature(*code,icon.current);
+            g_runtime_features.medium_folders=home_layout::features::medium_folder_feature(*code,icon.current);
+            g_runtime_features.closed_size=home_layout::features::folder_closed_size(*code);
             home_layout::features::FolderFeatures folders;
             if(home_layout::features::resolve_folders(*code,icon.current,folders))
                 g_runtime_features.folders=folders;
@@ -1827,6 +1873,7 @@ bool ensure_runtime_features() {
         return true;
     }
     RuntimeFeatures found;
+    found.capacity=home_layout::features::capacity_feature(*code);
     found.drawer=home_layout::features::drawer::resolve(*code);
     found.report=home_layout::features::report_feature(*code);
     found.shortcuts=home_layout::features::shortcuts::resolve(*code);
@@ -1857,7 +1904,14 @@ bool ensure_runtime_features() {
         found.drawer_font=home_layout::features::drawer_font_feature(*code,*found.icon);
         home_layout::features::FolderFeatures folders;
         if(home_layout::features::resolve_folders(*code,found.icon->current,folders))found.folders=folders;
+        found.medium_folders=home_layout::features::medium_folder_feature(*code,found.icon->current);
+        found.closed_size=home_layout::features::folder_closed_size(*code);
         if(found.folders)found.preview_return=home_layout::features::folder_preview_return_feature(*code,*found.folders,*found.icon);
+        if(!found.preview_return&&found.medium_folders) {
+            home_layout::features::FolderFeatures observed;
+            observed.current=found.icon->current;observed.preview_builder=found.medium_folders->preview;
+            found.preview_return=home_layout::features::folder_preview_return_feature(*code,observed,*found.icon);
+        }
     }
     const uint32_t grid_config=found.geometry?found.geometry->current:found.icon?found.icon->current:0;
     if(grid_config&&(!found.icon||found.icon->current==grid_config)) {
@@ -2479,6 +2533,10 @@ std::optional<Located> locate() {
     }
     g_dart_discovery_retry.reset();
     if (ensure_dart_library()) {
+        // A snapshot can appear between the worker's initial probe and locate().
+        // Install its first-use consumers before animation discovery opens the
+        // much larger general feature bank.
+        prime_home_layout_first_render_locked();
         located.dart_container_path = g_dart->path;
         located.dart_view_begin = g_dart->view_begin;
         located.dart_view_end = g_dart->view_end;
@@ -2769,6 +2827,7 @@ void bind_indicator_dot_target() {
     hc_layout_dart_IndicatorDot_size=feature.size;
     hc_layout_indicator_edit_call=g_dart->load_base+va+feature.gate+16;
     hc_indicator_empty_pool=feature.empty_pool;
+    __atomic_store_n(&hc_layout_indicator_builder_owned,uint32_t(feature.builder_owns_visibility),__ATOMIC_RELEASE);
     hc_layout_indicator_build_empty=g_dart->load_base+va+feature.result+16;
     hc_layout_indicator_build_dots=g_dart->load_base+va+feature.result+28;
 }
@@ -2932,9 +2991,10 @@ bool bind_folder_preview() {
         "FolderAnimController._refreshCachedGridParams", "FolderGridViewGetxController.calGridWidth",
         "FolderGridViewGetxController.folderCellHeight", "FolderAnimController._setGridEndLoc",
         "FolderAnimController._calcRealIconPos", "FolderAnimController._calcFolderPreviewLoc",
-        "FolderAnimController._initGridViewItemAnimParams", "ShortcutIconDropMixin.folderItemPadding"};
-    std::array<uint32_t, 11> va{}; std::array<std::vector<uint32_t>, 11> body;
-    for (size_t i = 0; i < va.size(); ++i) {
+        "FolderAnimController._initGridViewItemAnimParams", "ShortcutIconDropMixin.folderItemPadding",
+        "GridController.folderPreviewItemPadding","GridController.folderCellWidth","GridController.folderCellHeight"};
+    std::array<uint32_t, 14> va{}; std::array<std::vector<uint32_t>, 14> body;
+    for (size_t i = 0; i < 11; ++i) {
         uint32_t size = 0;
         if (!home_layout_engine::HomeLayoutEngineFindSymbol(names[i], &va[i], &size) || !dartscan::body(va[i], body[i])) {
             if (!waiting_logged) {
@@ -2947,7 +3007,16 @@ bool bind_folder_preview() {
     }
     waiting_logged = false;
     home_layout::FolderPreviewPlan fields;
-    if (!home_layout::folder_preview_plan(body[0], body[1], body[2], body[3], body[4], va[0], va[5], body[6], body[7], body[8], body[9], body[10], fields)) {
+    bool planned=home_layout::folder_preview_plan(body[0], body[1], body[2], body[3], body[4], va[0], va[5], body[6], body[7], body[8], body[9], body[10], fields);
+    if(!planned){
+        bool metrics=true;
+        for(size_t i=11;i<14;++i){uint32_t size=0;
+            metrics&=home_layout_engine::HomeLayoutEngineFindSymbol(names[i],&va[i],&size)&&dartscan::body(va[i],body[i]);
+        }
+        if(metrics)planned=home_layout::folder_preview_plan(body[0],body[1],body[2],body[3],body[4],va[0],va[5],
+            body[6],body[7],body[8],body[9],body[11],fields,va[3],va[12],va[13],va[11]);
+    }
+    if (!planned) {
         // Newer AOT emits the delegate builder in the anonymous-code span after
         // this named owner. Do not hook that named method: admit only the unique
         // original delegate construction + height-call dataflow inside its span.
@@ -2972,8 +3041,28 @@ bool bind_folder_preview() {
     if(!index||!store||!pad||index+4>=body[8].size()
         ||!home_layout::preview_call_to(body[8][index-1],va[8]+uint32_t((index-1)*4),first)
         ||!home_layout::preview_call_to(body[8][index+4],va[8]+uint32_t((index+4)*4),cell)
-        ||!home_layout::preview_call_to(body[8][store-1],va[8]+uint32_t((store-1)*4),va[7])
-        ||!home_layout::preview_call_to(body[3][pad-1],va[3]+uint32_t((pad-1)*4),config))return false;
+        ||!home_layout::preview_call_to(body[8][store-1],va[8]+uint32_t((store-1)*4),va[7]))return false;
+    if(fields.padding_helper){
+        home_dynamic::Body config_body;if(!dartscan::body(config,config_body))return false;
+        std::array<int,3> values{};
+        for(unsigned role=0;role<3;++role){const unsigned owner=11+role;const auto& b=body[owner];unsigned sources=0;
+            const home_layout::features::Function f{va[owner],b};
+            for(size_t i=1;i+5<b.size();++i)
+                if(home_dynamic::ldw(b[i],0,1)&&home_dynamic::imm9(b[i])==fields.config_cell
+                    &&b[i+1]==0x8b1c8021u&&home_dynamic::ldd(b[i+2],1,0)
+                    &&b[i+3]==0xaa1d03efu&&b[i+4]==0xa8c179fdu&&b[i+5]==0xd65f03c0u
+                    &&home_layout::features::scalar_config_read(f,i-1,config,config_body)){
+                    values[role]=home_dynamic::imm9(b[i+2]);++sources;
+                }
+            if(sources!=1||values[role]<=0)return false;
+        }
+        if(values[0]!=fields.cell_padding||values[0]==values[1]||values[0]==values[2]||values[1]==values[2])return false;
+        unsigned delegates=0;
+        for(size_t i=0;i+3<body[10].size();++i)
+            if(home_layout::preview_call_to(body[10][i],va[10]+uint32_t(i*4),va[11])
+                &&body[10][i+1]==0xaa1d03efu&&body[10][i+2]==0xa8c179fdu&&body[10][i+3]==0xd65f03c0u)++delegates;
+        if(delegates!=1)return false;
+    }else if(!home_layout::preview_call_to(body[3][pad-1],va[3]+uint32_t((pad-1)*4),config))return false;
     uint32_t translate=0;std::vector<uint32_t> offset_body;
     if(!home_layout_engine::HomeLayoutEngineFindSymbol("Offset.translate",&translate,&ignored)
         ||!dartscan::body(translate,offset_body))return false;
@@ -3002,7 +3091,7 @@ bool bind_folder_preview() {
     std::array<Slot, 7> prepared{};
     for (size_t i = 0; i < prepared.size(); ++i) {
         auto &slot = prepared[i];
-        const size_t owner = i < 3 ? i : (i < 5 ? 8 : (i == 5 ? 9 : 3));
+        const size_t owner = i < 3 ? i : (i < 5 ? 8 : (i == 5 ? 9 : (fields.padding_helper?11:3)));
         const uint32_t fn = va[owner];
         // The window the splice sits on must lie wholly inside the function body it was decoded from.
         const uint32_t site = sites[i];
@@ -3061,6 +3150,43 @@ bool bind_folder_probe() {
     __android_log_print(ANDROID_LOG_INFO, kTag,
         "folder dest probe bound at _calcRealIconPos+%u; cached x=%#x y=%#x",
         fields.probe_site, fields.cache_inset_x, fields.cache_inset_y);
+    return true;
+}
+
+bool bind_folder_title_center() {
+    if(!g_dart||!(__atomic_load_n(&hc_folder_layout_requested,__ATOMIC_ACQUIRE)&1))return false;
+    const char* names[]={"AndroidAttributeUtils.convertTextAlignment","_FlutterTextViewState._resolveEffectiveTextAlign",
+        "AndroidAttributeUtils.convertGravity","Container.build","Container._paddingIncludingDecoration",
+        "_encodeParagraphStyle","FolderHeaderWidget._buildEditor","FolderHeaderWidget._buildText","FolderHeaderWidget._textStyle"};
+    uint32_t va[9]{};std::array<home_dynamic::Body,7> roots;
+    for(unsigned i=0;i<9;++i){uint32_t size=0;
+        if(!home_layout_engine::HomeLayoutEngineFindSymbol(names[i],&va[i],&size))return false;
+        if(i<7&&!dartscan::body(va[i],roots[i]))return false;
+    }
+    uint32_t span=0;if(!dartscan::function_span(va[7],&span))return false;
+    const auto length=g_dart->view_end-g_dart->view_begin;
+    if(!length||length>kMaxLauncherImageBytes)return false;
+    std::ifstream input(g_dart->path,std::ios::binary);if(!input)return false;
+    std::vector<std::byte> image(static_cast<size_t>(length));input.seekg(static_cast<std::streamoff>(g_dart->view_begin));
+    input.read(reinterpret_cast<char*>(image.data()),static_cast<std::streamsize>(image.size()));
+    if(input.gcount()!=static_cast<std::streamsize>(image.size()))return false;
+    auto code=home_layout::features::Code::parse(image);if(!code)return false;
+    auto plan=home_layout::features::folder_title_center(*code,va[7],va[7]+span,va[6],va[8],roots);
+    if(!plan)return false;
+    const uint32_t sites[]={plan->text,plan->editor,plan->inner.window};
+    const unsigned kinds[]={4,5,7};
+    void* entries[]={reinterpret_cast<void*>(hc_folder_layout_4_entry),reinterpret_cast<void*>(hc_folder_layout_5_entry),reinterpret_cast<void*>(hc_folder_layout_7_entry)};
+    std::array<Slot,3> prepared{};
+    for(unsigned i=0;i<3;++i){auto& slot=prepared[i];
+        if(!bind_dart_target(sites[i],slot.address,slot.source,slot.original_words))return false;
+        slot.replacement=entries[i];slot.original=&hc_folder_layout_original[kinds[i]];
+    }
+    g_folder_center_pool=plan->center;g_folder_enum_index_field=plan->enum_index;
+    g_folder_inner=plan->inner;g_folder_inner_owner_local=32+plan->inner.frame-plan->inner.owner_slot;
+    g_folder_title_alignment_axes=plan->axes;g_folder_inner_ready=true;
+    for(unsigned i=0;i<3;++i)g_slots[kFolderLayoutSlotBase+kinds[i]]=prepared[i];
+    g_folder_layout_slot_mask=(1u<<4)|(1u<<5)|(1u<<7);g_folder_layout_bound=true;
+    __android_log_print(ANDROID_LOG_INFO,kTag,"folder title independent bank bound=3; layout geometry unavailable; current header call graph and gravity roots verified");
     return true;
 }
 
@@ -3185,7 +3311,7 @@ bool bind_folder_layout() {
             "cling=%d/%#x outer=%d/%#x left=%d/%#x",
             gap, width, height, cell.field, cell.offset, cling.field, cling.offset,
             outer.field, outer.offset, left.field, left.offset);
-        return false;
+        return bind_folder_title_center();
     }
     // Both boxed padding values are freshly allocated Double objects. Check their tag
     // and the original GC rejoin: the new stub must cover that shared store, not its predecessor.
@@ -3310,7 +3436,7 @@ bool bind_folder_layout() {
     g_folder_inner_owner_local = 32 + inner.frame - inner.owner_slot;
     g_folder_inner_ready = true;
     for (size_t i = 0; i < prepared.size(); ++i) g_slots[kFolderLayoutSlotBase + i] = prepared[i];
-    g_folder_layout_bound = true;
+    g_folder_layout_slot_mask=0xff;g_folder_title_alignment_axes={};g_folder_layout_bound = true;
     __android_log_print(ANDROID_LOG_INFO, kTag,
         "folder layout bank bound=8 fields=%d/%d/%d/%d center_pool=%x inner=%#x/%#x/%#x/%#x roots=%x/%x/%x",
         cell.field, gap, width, height, center, inner.window, inner.owner_slot, inner.frame,
@@ -3742,7 +3868,7 @@ size_t arm_captures() {
 
 bool bind_title_color() {
     if (g_title_color_bound) return true;
-    if (g_title_color.load(std::memory_order_acquire) == -1 || !g_dart) return false;
+    if (g_title_color.load(std::memory_order_acquire) == home_title::kDefaultColor || !g_dart) return false;
     uint32_t getter=0, size=0, clone=0, builder=0;
     std::vector<uint32_t> code, allocator, nursery_code;
     if (!home_layout_engine::HomeLayoutEngineFindSymbol("ShortcutIconWidget.getTextColor", &getter, &size)
@@ -4040,10 +4166,44 @@ bool bind_widget_scale() {
 }
 
 bool bind_folder_icon_scale() {
+    if(g_dart&&ensure_runtime_features()&&g_runtime_features.closed_size&&!g_slots[kFolderClosedSizeSlot].address) {
+        const auto& f=*g_runtime_features.closed_size;
+        uintptr_t address=0;nhk::CodeSource source{};Words words{};
+        if(bind_dart_target(f.owner+f.site,address,source,words)) {
+            hc_folder_closed_shape=f;
+            g_slots[kFolderClosedSizeSlot]={address,reinterpret_cast<void*>(hc_folder_closed_size_entry),
+                &hc_folder_closed_size_original,source,words};
+        }
+    }
     if(!g_dart)return scale_bind_failure(2,1,"Dart image not available yet");
     if(g_slots[kFolderIconScaleSlot].address)return true;
-    if(!ensure_runtime_features()||!g_runtime_features.folders)
+    if(!ensure_runtime_features()||(!g_runtime_features.folders&&!g_runtime_features.medium_folders))
         return scale_bind_failure(2,30,"unique executable small/large folder producers, padding and rectangle-list consumers unavailable");
+    if(g_runtime_features.medium_folders) {
+        const auto& feature=*g_runtime_features.medium_folders;
+        uintptr_t address=0;nhk::CodeSource source{};Words words{};
+        std::array<Slot,2> spans{};
+        void* entries[]={reinterpret_cast<void*>(hc_medium_folder_begin_entry),reinterpret_cast<void*>(hc_medium_folder_capture_entry)};
+        const uint32_t sites[]={feature.producer,feature.producer+feature.span_site};
+        for(unsigned i=0;i<2;++i) {
+            if(!bind_dart_target(sites[i],spans[i].address,spans[i].source,spans[i].original_words))return false;
+            for(auto word:spans[i].original_words)if((word&0xfc000000u)==0x94000000u)return false;
+            spans[i].replacement=entries[i];spans[i].original=&hc_medium_folder_originals[i];
+        }
+        if(!bind_dart_target(feature.base,address,source,words))return false;
+        hc_folder_icon_scale_big_caller=g_dart->load_base+feature.producer+feature.geometry.caller_return;
+        for(unsigned i=0;i<13;++i)hc_folder_icon_scale_big_fields[i]=feature.geometry.dimensions[i];
+        if(g_runtime_features.folders&&g_runtime_features.folders->base==feature.base) {
+            const auto& old=*g_runtime_features.folders;
+            hc_folder_icon_scale_caller=g_dart->load_base+old.small+old.small_site.caller_return;
+            for(unsigned i=0;i<4;++i)hc_folder_icon_scale_fields[i]=old.small_site.dimensions[i];
+        }
+        for(unsigned i=0;i<2;++i)g_slots[kMediumFolderSlotBase+i]=spans[i];
+        g_slots[kFolderIconScaleSlot]={address,reinterpret_cast<void*>(hc_medium_folder_geometry_entry),
+            &hc_folder_icon_scale_original,source,words};
+        __android_log_print(ANDROID_LOG_INFO,kTag,"medium folder span/preview geometry resolved producer=%#x capture=%#x padding=%#x",feature.producer,feature.span_site,feature.base);
+        return true;
+    }
     const auto& feature=*g_runtime_features.folders;
     const uint32_t small=feature.small,base=feature.base,big=feature.big;
     const auto& shape=feature.small_site;const auto& big_shape=feature.big_site;
@@ -4153,15 +4313,13 @@ bool sync_hotseat_capacity(bool enabled) {
     if (!g_dart) return capacity_refusal(0,"Dart image not mapped");
     if (!g_capacity_bound) {
         std::array<nhk::SourceWordPatch,home_layout::kCapacitySiteCount> candidate{};
-        uint32_t max_count=0,fixed_count=0,root_size=0;
-        if(!home_layout_engine::HomeLayoutEngineFindSymbol("DeviceConfig.hotSeatMaxCount",&max_count,&root_size)
-          ||!home_layout_engine::HomeLayoutEngineFindSymbol("HotSeatsConstants2.hotseatMaxFixedCount",&fixed_count,&root_size))return capacity_refusal(1,"capacity roots not uniquely resolved in current image");
+        if(!ensure_runtime_features()||!g_runtime_features.capacity)
+            return capacity_refusal(1,"linked executable load/reset/drag/spacing capacity graph unavailable or ambiguous");
+        const auto& feature=*g_runtime_features.capacity;
         for (int i = 0; i < home_layout::kCapacitySiteCount; ++i) {
-            const auto &site = home_layout::kCapacitySites[i];
-            uint32_t va = 0, size = 0;std::vector<uint32_t> body;home_layout::CapacityResolved resolved;
-            if (!home_layout_engine::HomeLayoutEngineFindSymbol(site.symbol, &va, &size)
-              ||!dart_words(va,size/4,body)
-              ||!home_layout::capacity_site(body,va,i,max_count,fixed_count,resolved))return capacity_refusal(2+i,"owned capacity consumer failed instruction/dataflow validation");
+            const auto& site=feature.sites[i];
+            const uint32_t va=site.owner;
+            const auto& resolved=site.word;
             const uint32_t offset=resolved.offset;
             if (g_dart->load_base > UINTPTR_MAX - va - offset) return capacity_refusal(10,"capacity address overflow");
             const uintptr_t address = g_dart->load_base + va + offset;
@@ -4961,6 +5119,7 @@ bool bind_recents_haptic() {
         reinterpret_cast<void*>(hc_recentshaptic_5_entry),reinterpret_cast<void*>(hc_recentshaptic_6_entry)};
     std::array<Slot,7> prepared{};
     for(size_t i=0;i<prepared.size();++i){auto& slot=prepared[i];
+        if(!(p.site_mask&(1u<<i)))continue;
         if(!bind_dart_target(p.sites[i],slot.address,slot.source,slot.original_words))return declined(10+unsigned(i),"verified no-call window unavailable");
         for(auto w:slot.original_words)if((w&0xfc000000u)==0x94000000u)return declined(20+unsigned(i),"managed call in replay window");
         slot.replacement=entries[i];slot.original=&hc_recentshaptic_originals[i];
@@ -4968,7 +5127,7 @@ bool bind_recents_haptic() {
     std::atomic_store_explicit(&g_recents_haptic_routing,std::make_shared<const home_layout::haptic::Plan>(p),std::memory_order_release);
     for(size_t i=0;i<prepared.size();++i)g_slots[kRecentsHapticSlotBase+i]=prepared[i];
     g_recents_haptic_bind_failure.store(0,std::memory_order_relaxed);
-    __android_log_print(ANDROID_LOG_INFO,kTag,"recents card haptic executable graph bound sites=7 notification_cids=%u/%u/%u; grid/linear/stack extents decoded, no fixed addresses or private symbols",p.start_cid,p.update_cid,p.end_cid);
+    __android_log_print(ANDROID_LOG_INFO,kTag,"recents card haptic executable graph bound mask=%#x notification_cids=%u/%u/%u; independently proven notification/extent families, no fixed addresses or private symbols",p.site_mask,p.start_cid,p.update_cid,p.end_cid);
     return true;
 }
 
@@ -5187,20 +5346,27 @@ bool bind_infinite_scroll() {
     if(!g_dart||!ensure_runtime_features())return declined(1,"executable inventory unavailable");
     if(!g_runtime_features.infinite)return declined(2,"workspace physics/drag/spring graph missing or ambiguous");
     const auto& p=*g_runtime_features.infinite;
-    if(p.spring_returns.empty()||p.spring_returns.size()>8)return declined(3,"spring caller bank exceeds bounded dispatch");
-    std::array<Slot,2> prepared{};
-    const uint32_t targets[]={p.entry,p.spring};
-    void* entries[]={reinterpret_cast<void*>(hc_infinite_0_entry),reinterpret_cast<void*>(hc_infinite_1_entry)};
-    for(unsigned i=0;i<2;++i){auto& slot=prepared[i];
+    if(p.spring_returns.empty()||p.spring_returns.size()>8||p.wrapped_spring_returns.size()>8
+        ||((p.wrapped_spring==0)!=p.wrapped_spring_returns.empty()))
+        return declined(3,"invalid spring caller bank");
+    std::array<Slot,kInfiniteSlotCount> prepared{};
+    const uint32_t targets[]={p.entry,p.spring,p.wrapped_spring};
+    void* entries[]={reinterpret_cast<void*>(hc_infinite_0_entry),reinterpret_cast<void*>(hc_infinite_1_entry),
+        reinterpret_cast<void*>(hc_infinite_2_entry)};
+    const unsigned target_count=p.wrapped_spring?kInfiniteSlotCount:2;
+    for(unsigned i=0;i<target_count;++i){auto& slot=prepared[i];
         if(!bind_dart_target(targets[i],slot.address,slot.source,slot.original_words))return declined(4,"entry could not be bound");
         for(auto word:slot.original_words)if((word&0xfc000000u)==0x94000000u)return declined(5,"displaced managed call");
         slot.replacement=entries[i];slot.original=&hc_infinite_originals[i];
     }
     g_infinite_routing={g_dart->load_base,p};
-    for(unsigned i=0;i<8;++i)hc_infinite_spring_callers[i]=i<p.spring_returns.size()?g_dart->load_base+p.spring_returns[i]:0;
-    for(unsigned i=0;i<2;++i)g_slots[kInfiniteSlotBase+i]=prepared[i];
+    for(unsigned bank=0;bank<2;++bank) {
+        const auto& returns=bank?p.wrapped_spring_returns:p.spring_returns;
+        for(unsigned i=0;i<8;++i)hc_infinite_spring_callers[bank][i]=i<returns.size()?g_dart->load_base+returns[i]:0;
+    }
+    for(unsigned i=0;i<target_count;++i)g_slots[kInfiniteSlotBase+i]=prepared[i];
     g_infinite_bind_failure.store(0,std::memory_order_relaxed);
-    __android_log_print(ANDROID_LOG_INFO,kTag,"infinite scroll executable graph bound spring_callers=%zu parent_forwarders=%zu drag=%d owner=%d metrics=%d/%d/%d/%d live_root=%d/%d; no private symbols, no native Dart allocation",p.spring_returns.size(),p.forward_returns.size(),p.drag_field,p.drag_owner,p.minimum,p.maximum,p.pixels,p.viewport,p.metrics_frame,p.metrics_field);
+    __android_log_print(ANDROID_LOG_INFO,kTag,"infinite scroll executable graph bound spring_callers=%zu wrapped_spring_callers=%zu parent_forwarders=%zu drag=%d owner=%d metrics=%d/%d/%d/%d live_root=%d/%d; no private symbols, no native Dart allocation",p.spring_returns.size(),p.wrapped_spring_returns.size(),p.forward_returns.size(),p.drag_field,p.drag_owner,p.minimum,p.maximum,p.pixels,p.viewport,p.metrics_frame,p.metrics_field);
     return true;
 }
 
@@ -5306,6 +5472,8 @@ size_t arm_hooks(std::vector<size_t> &order) {
         (void) bind_gadget_bridge();
     }
     size_t added = 0;
+    for(size_t i=kMediumFolderSlotBase;i<kSlotCount;++i)
+        if(g_slots[i].address&&std::find(order.begin(),order.end(),i)==order.end()){order.push_back(i);++added;}
     for(size_t i=kRecentsHapticSlotBase;i<kRecentsHapticSlotBase+7;++i)
         if(g_slots[i].address&&std::find(order.begin(),order.end(),i)==order.end()){order.push_back(i);++added;}
     if(g_slots[kShortcutManagementSlot].address&&std::find(order.begin(),order.end(),kShortcutManagementSlot)==order.end()){
@@ -5355,7 +5523,7 @@ size_t arm_hooks(std::vector<size_t> &order) {
         if(g_slots[i].address&&std::find(order.begin(),order.end(),i)==order.end()){order.push_back(i);++added;}
     for(size_t i=kDockPositionSlotBase;i<kDockPositionSlotBase+2;++i)
         if(g_slots[i].address&&std::find(order.begin(),order.end(),i)==order.end()){order.push_back(i);++added;}
-    for(size_t i=kInfiniteSlotBase;i<kInfiniteSlotBase+2;++i)
+    for(size_t i=kInfiniteSlotBase;i<kInfiniteSlotBase+kInfiniteSlotCount;++i)
         if(g_slots[i].address&&std::find(order.begin(),order.end(),i)==order.end()){order.push_back(i);++added;}
     // Keep transparent observers installed: switches and action assignments are live snapshots.
     for(size_t i : {kWorkspaceDoublePolicySlot,kWorkspaceDoubleCallbackSlot})
@@ -5385,6 +5553,7 @@ size_t arm_hooks(std::vector<size_t> &order) {
         if (std::find(order.begin(), order.end(), index) == order.end()) { order.push_back(index); ++added; }
     }
     if (g_folder_layout_bound) for (size_t i = 0; i < 8; ++i) {
+        if(!(g_folder_layout_slot_mask&(1u<<i)))continue;
         const size_t index = kFolderLayoutSlotBase + i;
         if (std::find(order.begin(), order.end(), index) == order.end()) { order.push_back(index); ++added; }
     }
@@ -5518,7 +5687,9 @@ static int requested_knob_delta(const home_layout::KnobConfig &config) {
 
 size_t publish_hooks() {
     const bool infinite_ready=nhk::slot_ready(g_slots[kInfiniteSlotBase])&&nhk::slot_ready(g_slots[kInfiniteSlotBase+1])
-        &&hc_infinite_originals[0]&&hc_infinite_originals[1];
+        &&hc_infinite_originals[0]&&hc_infinite_originals[1]
+        &&(!g_infinite_routing.plan.wrapped_spring
+            || (nhk::slot_ready(g_slots[kInfiniteSlotBase+2])&&hc_infinite_originals[2]));
     g_infinite_ready.store(infinite_ready,std::memory_order_release);
     // Once installed, entries clear an old transaction even while disabled.
     // A spring already authorized by its release completes that same snapshot.
@@ -5553,7 +5724,7 @@ size_t publish_hooks() {
     for (size_t i = 0; i < 2; ++i) autofit_ready &= nhk::slot_ready(g_slots[kGridAutofitSlotBase + i]);
     __atomic_store_n(&hc_grid_autofit_ready, autofit_ready ? 1u : 0u, __ATOMIC_RELEASE);
     bool folder_layout_ready = g_folder_layout_bound;
-    for (size_t i = 0; i < 8; ++i) folder_layout_ready &= nhk::slot_ready(g_slots[kFolderLayoutSlotBase + i]);
+    for (size_t i = 0; i < 8; ++i) if(g_folder_layout_slot_mask&(1u<<i))folder_layout_ready &= nhk::slot_ready(g_slots[kFolderLayoutSlotBase + i]);
     __atomic_store_n(&hc_folder_layout_ready, folder_layout_ready ? 1u : 0u, __ATOMIC_RELEASE);
     __atomic_store_n(&hc_gadget_bridge_enabled,
         uint32_t(g_gadget_requested.load(std::memory_order_acquire)
@@ -5626,8 +5797,10 @@ void publish_indicator_dot_delta() {
     g_prestart_ready.store(nhk::slot_ready(g_slots[kPrestartSlot])&&hc_prestart_original,std::memory_order_release);
     g_report_ready.store(nhk::slot_ready(g_slots[kReportSlot])&&hc_report_original,std::memory_order_release);
     g_shortcuts_ready.store(nhk::slot_ready(g_slots[kShortcutManagementSlot])&&hc_shortcuts_original,std::memory_order_release);
-    bool haptic_ready=true;
-    for(size_t i=0;i<7;++i)haptic_ready&=nhk::slot_ready(g_slots[kRecentsHapticSlotBase+i])&&hc_recentshaptic_originals[i];
+    const auto haptic_plan=std::atomic_load_explicit(&g_recents_haptic_routing,std::memory_order_acquire);
+    bool haptic_ready=bool(haptic_plan)&&haptic_plan->site_mask;
+    if(haptic_plan)for(size_t i=0;i<7;++i)if(haptic_plan->site_mask&(1u<<i))
+        haptic_ready&=nhk::slot_ready(g_slots[kRecentsHapticSlotBase+i])&&hc_recentshaptic_originals[i];
     hc_recents_haptic_ready(haptic_ready);
     bool widget_ready=g_runtime_features.widget&& !g_runtime_features.widget->builders.empty();
     if(widget_ready)for(size_t i=0;i<g_runtime_features.widget->builders.size();++i)
@@ -5635,6 +5808,8 @@ void publish_indicator_dot_delta() {
     __atomic_store_n(&hc_widget_scale_enabled,uint32_t(widget_ready),__ATOMIC_RELEASE);
     __atomic_store_n(&hc_folder_icon_scale_enabled,uint32_t(nhk::slot_ready(g_slots[kFolderIconScaleSlot])
         &&hc_folder_icon_scale_original),__ATOMIC_RELEASE);
+    __atomic_store_n(&hc_medium_folder_ready,uint32_t(nhk::slot_ready(g_slots[kMediumFolderSlotBase])
+        &&nhk::slot_ready(g_slots[kMediumFolderSlotBase+1])&&nhk::slot_ready(g_slots[kFolderIconScaleSlot])),__ATOMIC_RELEASE);
     const uint32_t live[]={__atomic_load_n(&hc_folder_anim_scale_enabled,__ATOMIC_ACQUIRE),
         __atomic_load_n(&hc_widget_scale_enabled,__ATOMIC_ACQUIRE),
         __atomic_load_n(&hc_folder_icon_scale_enabled,__ATOMIC_ACQUIRE)};
@@ -5805,6 +5980,19 @@ extern "C" void hc_layout_apply_now(uint64_t config, uintptr_t caller) {
     apply_knob_fields();
 }
 
+void await_grid_first_render(bool requested) {
+    if (!requested) return;
+    // The loader must be able to acquire g_loader_priming while Dart is being
+    // mapped. Holding that lease in locate()/animation discovery used to turn
+    // the synchronous loader callback into a no-op, then install row hooks only
+    // after GridInfo had cached the stock count. Wait only on this worker and
+    // BEFORE acquiring the lease; no loader, property or render thread waits.
+    // Retain the ordinary recovery path if this image has no loader callback.
+    for (unsigned attempt = 0; attempt < 60
+            && !g_first_render_finished.load(std::memory_order_acquire); ++attempt)
+        wait_layout_pass(100);
+}
+
 void *worker(void *) {
     for (unsigned retry = 0; !settle_scalar_pending(); ++retry) {
         // Keep this existing worker alive: exhausting the normal startup-attempt
@@ -5848,6 +6036,9 @@ void *worker(void *) {
         wait_layout_pass(100);
     }
     hc_recents_haptic_refresh();
+    hc_native_context_refresh();
+    hc_native_provider_refresh();
+    hc_recent_cards_refresh();
     if (queried) {
         sync_title_config(config);
         if(!config.dock_show_title)(void)sync_dock_titles(false);
@@ -5856,15 +6047,17 @@ void *worker(void *) {
         && g_dock_title_requested.load(std::memory_order_acquire) != 1
         && g_title_desktop_sp.load(std::memory_order_acquire) == 12
         && g_title_drawer_sp.load(std::memory_order_acquire) == 12
-        && g_title_color.load(std::memory_order_acquire) == -1
+        && g_title_color.load(std::memory_order_acquire) == home_title::kDefaultColor
         && !__atomic_load_n(&hc_title_hide_new_install, __ATOMIC_ACQUIRE)
         && !__atomic_load_n(&hc_title_custom_enabled, __ATOMIC_ACQUIRE)) {
         __android_log_print(ANDROID_LOG_WARN, kTag,
             "layout config unavailable; leaving launcher unmodified");
         return attempt_finished();
     }
-    // Loader notifications only wake this worker; the worker itself owns all
-    // image discovery and hook installation.
+    await_grid_first_render(queried && (config.grid_enabled || config.tweaks.hotseat_unlimited
+        || config.knobs[6].enabled || config.knobs[7].enabled));
+    // General discovery belongs to this worker. The loader's first-use pass
+    // precedes it and uses the same lease without competing with a cold scan.
     // The same lease covers pending cleanup and worker bank setup.
     while (g_loader_priming.test_and_set(std::memory_order_acquire)) delay_ms(25);
     struct SetupLease {
@@ -5929,6 +6122,7 @@ void *worker(void *) {
     const bool any_tweak = config.tweaks.folder_enabled || config.tweaks.pad_enabled
         || config.tweaks.fold_enabled || config.tweaks.icon_scale_enabled
         || config.object_scales[0].enabled || config.object_scales[1].enabled || config.object_scales[2].enabled
+        || config.object_scales[3].enabled || config.object_scales[4].enabled
         || config.recent.requested() || (config.policies&home_layout::kDismissAnimationPolicy) || config.drawer_hide_search || config.dock_horizontal!=0 || config.infinite_scroll
         || shortcut_actions_requested(config)
         || hyperceiler_home_prestart_disabled() || hc_recents_haptic_enabled()
@@ -5942,7 +6136,7 @@ void *worker(void *) {
     if (!kDockEditPolicy && !config.grid_enabled && !any_knob && !top_probe && !any_tweak
         && g_title_desktop_sp.load(std::memory_order_acquire) == 12
         && g_title_drawer_sp.load(std::memory_order_acquire) == 12
-        && g_title_color.load(std::memory_order_acquire) == -1
+        && g_title_color.load(std::memory_order_acquire) == home_title::kDefaultColor
         && !__atomic_load_n(&hc_title_hide_new_install, __ATOMIC_ACQUIRE)
         && !__atomic_load_n(&hc_title_custom_enabled, __ATOMIC_ACQUIRE)) {
         __android_log_print(ANDROID_LOG_INFO, kTag, "layout preferences disabled; no hooks installed");
@@ -5951,6 +6145,7 @@ void *worker(void *) {
     g_cell_x.store(config.cell_x, std::memory_order_relaxed);
     g_cell_y.store(config.cell_y, std::memory_order_relaxed);
     publish_animation_rate(config.tweaks);
+    prime_home_layout_first_render_locked();
     push_tweaks(config);
 
     service_back_regions();
@@ -6200,12 +6395,12 @@ void *worker(void *) {
      */
     uint64_t last_panel_query = 0;
     uint64_t last_generation_check = 0;
+    bool resume_sync = false;
     uint64_t last_back_generation_check = 0;
     uint64_t last_shortcut_generation_check = 0;
     uint64_t last_shortcut_config_query = 0;
     home_layout::BindingRetry layout_bank_retry;
     bool layout_bank_failed = false;
-    bool shortcut_requested = shortcut_actions_requested(config);
     bool share_apk_applied_reported = false;
     bool freeform_shortcut_applied_reported = false;
     bool shortcut_hit_reported = false;
@@ -6229,6 +6424,17 @@ void *worker(void *) {
         if (interval_due(last_panel_query, now, kPanelQueryIntervalMs)) {
             last_panel_query = now;
             if (!layout_panel_refresh_and_check()) {
+                resume_sync = true;
+                if(home_local_config::requested()) {
+                    // The local execution lease is three seconds. Keep its
+                    // socket publication alive without walking hooks or
+                    // querying WMS configuration while home is covered.
+                    home_layout::Config background;
+                    (void)home_layout::query_config(background);
+                    hc_native_provider_refresh();
+                    delay_ms(1000);
+                    continue;
+                }
                 /*
                  * A shorter doze pause than the dock's 30 s. The dock maintains a hook chain that
                  * only matters while a gesture is running, while this one owns on-screen geometry: a
@@ -6240,7 +6446,6 @@ void *worker(void *) {
                 if (!woken) continue;
             }
         }
-        if (!woken) woken = wait_layout_pass(kPassIntervalMs);
         if (woken) {
             if (!g_loader_priming.test_and_set(std::memory_order_acquire)) {
                 service_back_regions();
@@ -6250,6 +6455,7 @@ void *worker(void *) {
         }
         // A late libapp or Rust mapping can still arrive after the first setup.
         // Process its notification under the same lease before admitting slots.
+        const bool config_event = home_layout::wait_for_config_event(kPassIntervalMs);
         if(g_loader_priming.test_and_set(std::memory_order_acquire))continue;
         struct PassLease {~PassLease(){g_loader_priming.clear(std::memory_order_release);}} pass_lease;
         const bool verify_shortcut = interval_due(last_shortcut_generation_check, now, kGenerationCheckMs);
@@ -6278,6 +6484,11 @@ void *worker(void *) {
             shortcut_applied_reported = true;
             __android_log_print(ANDROID_LOG_INFO, kTag, "shortcut menu first limit change 4 to 6");
         }
+        home_layout::refresh_config_observer();
+        hc_recents_haptic_refresh(resume_sync);
+        hc_native_context_refresh();
+        hc_native_provider_refresh();
+        hc_recent_cards_refresh();
         if (layout_bank_failed) {
             if (!layout_bank_retry.due(now)
                 || !nhk::ensure_slots_live(g_slots, slot_host(), order) || !bank_live(order)) continue;
@@ -6355,7 +6566,6 @@ void *worker(void *) {
                     g_dart_ready.store(true, std::memory_order_release);
             }
         }
-        hc_recents_haptic_refresh();
         /*
          * Probe readout: the passthrough stub records every call into these globals, and this is
          * where they get printed. The caller is reported as an image-relative address so it can be
@@ -6378,17 +6588,16 @@ void *worker(void *) {
             }
         }
         /*
-         * Re-read the preference snapshot every second (kPassIntervalMs keeps this loop at
-         * 500 ms). Five seconds used to make a card corner or card height change look dead on
-         * the first entry into recents: the cards are built from whatever revision was live at
-         * that moment, and the next query only landed one build later. The query is a single
-         * synchronous transaction against system_server and stays behind the doze gate, so the
-         * extra four calls per five seconds cost nothing measurable.
+         * Read a new WMS publication at the existing worker cadence. A server without
+         * a working notification channel retains the previous one-second query.
          */
-        if (iterations % 2 == 0) {
-            // Rust may be mapped before Dart. Discover the Dart image on this
-            // worker independently of preference I/O; retain the validated
-            // identity/mapping checks before retrying render bindings.
+        if (resume_sync || config_event || iterations % 2 == 0) {
+            // Rust back-region hooks can make locate() succeed before libapp.so
+            // is mapped. If the one-shot loader callback then misses the setup
+            // lease, no Dart binder below can recover by itself. Discover the
+            // image on this existing worker, independently of preference I/O;
+            // ensure_dart_library retains the validated identity/mapping checks.
+            // Never replace the Rust slots or their container during this handoff.
             if (!g_dart && ensure_dart_library()) {
                 if (!located) located.emplace();
                 located->dart_container_path = g_dart->path;
@@ -6399,9 +6608,8 @@ void *worker(void *) {
                 prime_home_layout_first_render_locked();
             }
             home_layout::Config latest;
-            if (home_layout::query_config(latest)) {
+            if (home_layout::query_config(latest, !resume_sync)) {
                 sync_title_config(latest);
-                shortcut_requested |= shortcut_actions_requested(latest);
                 if (latest.grid_enabled && located && located->x != 0 && located->y != 0
                     && std::find(order.begin(), order.end(), size_t{0}) == order.end()) {
                     if (!g_slots[0].backend_owned) g_slots[0] = {located->x, reinterpret_cast<void *>(cell_x_replacement),
@@ -6440,7 +6648,7 @@ void *worker(void *) {
                 const bool binding_request_changed=cell_changed||knobs_changed||recent_changed||tweaks_changed
                     ||latest.folder!=config.folder||latest.object_scales!=config.object_scales
                     ||latest.title_desktop_sp!=config.title_desktop_sp||latest.title_drawer_sp!=config.title_drawer_sp
-                    ||latest.title_color!=config.title_color||latest.title_hide_new_install!=config.title_hide_new_install
+                    ||latest.title_color!=config.title_color||latest.title_force_white!=config.title_force_white||latest.title_hide_new_install!=config.title_hide_new_install
                     ||latest.title_custom_labels!=config.title_custom_labels||latest.dock_show_title!=config.dock_show_title
                     ||latest.drawer_hide_search!=config.drawer_hide_search||latest.dock_horizontal!=config.dock_horizontal
                     ||latest.infinite_scroll!=config.infinite_scroll||latest.policies!=config.policies
@@ -6465,6 +6673,7 @@ void *worker(void *) {
                 (void) sync_dock_titles(config.dock_show_title);
                 (void) knobs_changed;
             }
+            resume_sync = false;
             any_knob = sync_requested();
             if(g_scale_bind_retry.due(monotonic_ms())) {
                 (void) bind_title_color();
@@ -6739,14 +6948,16 @@ void *worker(void *) {
             g_ready.store(false, std::memory_order_release);
             g_dart_ready.store(false, std::memory_order_release);
             g_captures_armed = false;
+            /*
+             * Stay on this worker and retry with backoff instead of quitting: an intermittent
+             * kernel refusal (one slot's mprotect) once killed the only thread that maintains
+             * patches, and with the environment reclaiming patched pages every still-armed
+             * feature then decayed until the launcher was restarted. BindingRetry backs off, and
+             * the dozing gate above still skips it entirely while home is not drawable.
+             */
             __android_log_print(ANDROID_LOG_ERROR, kTag,
-                "layout hook bank unhealthy; stopped overriding");
-            if (!shortcut_requested && !nhk::slot_has_pending(g_slots[kShortcutMenuSlot])
-                && !nhk::slot_has_pending(g_slots[kShareApkSlot])
-                && !nhk::slot_has_pending(g_slots[kShareApkClickSlot])
-                && !nhk::slot_has_pending(g_slots[kFreeformShortcutClickSlot])
-                && !nhk::slot_has_pending(g_slots[kFreeformShortcutSlot]))
-                return attempt_finished();
+                "layout hook bank unhealthy; stopped overriding; scheduled repair");
+            // Keep the worker alive even when shortcut features are off.
             layout_bank_failed = true;
         }
     }
@@ -6855,6 +7066,9 @@ extern "C" void hc_folder_preview_body(uintptr_t saved, uintptr_t frame, unsigne
         // This Offset was allocated by the original _setGridEndLoc; never a shared constant.
         std::memcpy(reinterpret_cast<void *>(offset + 7), &x, 8);
         std::memcpy(reinterpret_cast<void *>(offset + 15), &y, 8);
+        static std::atomic_uint source_reports{0};
+        if(source_reports.fetch_add(1,std::memory_order_relaxed)<4)
+            __android_log_print(ANDROID_LOG_INFO,kTag,"folder animation source corrected index=%lld delta=%.3f/%.3f ratio=%.4f",static_cast<long long>(index),dx+extra,dy,ratio);
     } else if (kind == 3) {
         // The splice precedes MOV x1,x0 / ADD x2,x1,x0: saved x0 is the UNBOXED
         // getFirstVisibleItemIndex result, and the frame holds the UNBOXED local index.
@@ -7018,7 +7232,15 @@ extern "C" void hc_folder_layout_body(uintptr_t saved, uintptr_t pool, unsigned 
             std::memcpy(&center, reinterpret_cast<const void *>(pool + g_folder_inner.center_pool), 4);
             std::memcpy(&low, reinterpret_cast<const void *>(pool + g_folder_inner.direction_pool[0]), 4);
             std::memcpy(&high, reinterpret_cast<const void *>(pool + g_folder_inner.direction_pool[1]), 4);
-            const bool known = cur == 0 || cur == low || cur == high || cur == center;
+            bool known = cur == 0 || cur == low || cur == high || cur == center;
+            if(!known&&g_folder_title_alignment_axes[0]>0&&g_folder_title_alignment_axes[1]>0
+                &&(cur&7)==1&&(center&7)==1){
+                const auto current=base+cur,root=base+center;
+                if(((read64(current-1)>>12)&0xfffff)==((read64(root-1)>>12)&0xfffff)){
+                    const double x=scalar(current+g_folder_title_alignment_axes[0]),y=scalar(current+g_folder_title_alignment_axes[1]);
+                    known=(x==-1||x==0||x==1)&&y==0;
+                }
+            }
             if (known && center != 0 && (center & 7) == 1 && center != cur) {
                 std::memcpy(reinterpret_cast<void *>(owner + g_folder_inner.alignment), &center, 4);
                 static std::atomic_uint reported{0};
@@ -7158,10 +7380,70 @@ home_layout::FolderPreviewReturnState& folder_preview_state() {
     return local.state;
 }
 }
+namespace {struct MediumSpan {uintptr_t frame=0;uint64_t width=0,height=0;};thread_local MediumSpan medium_span;}
+extern "C" void hc_folder_closed_size_body(uintptr_t saved,uintptr_t frame) {
+    if(!nhk::slot_ready(g_slots[kFolderClosedSizeSlot])||!saved||!frame)return;
+    auto read=[]<class T>(uintptr_t at){T value;std::memcpy(&value,reinterpret_cast<const void*>(at),sizeof(T));return value;};
+    const auto metadata=read.operator()<uintptr_t>(saved+8);
+    if((metadata&7)!=1)return;
+    const auto& f=hc_folder_closed_shape;
+    const auto x=read.operator()<int64_t>(metadata+f.width_span);
+    const auto y=read.operator()<int64_t>(metadata+f.height_span);
+    if(x<1||x>16||y<1||y>16)return;
+    uint64_t bits=0x3ff0000000000000ULL;
+    if(x==1&&y==1)bits=__atomic_load_n(&hc_small_folder_scale_bits,__ATOMIC_ACQUIRE);
+    else if(x==3&&y==1)bits=__atomic_load_n(&hc_medium_folder_scale_bits[0],__ATOMIC_ACQUIRE);
+    else if(x==1&&y==3)bits=__atomic_load_n(&hc_medium_folder_scale_bits[1],__ATOMIC_ACQUIRE);
+    else bits=__atomic_load_n(&hc_big_folder_scale_bits,__ATOMIC_ACQUIRE);
+    double factor;std::memcpy(&factor,&bits,8);
+    const double width=read.operator()<double>(frame+f.width_frame),base=read.operator()<double>(saved+160+2*16);
+    if(!std::isfinite(factor)||factor<.6||factor>1.4||!std::isfinite(width)||!std::isfinite(base)
+        ||width<=0||width>4096||base<=0||base>4096)return;
+    const double scaled_width=width*factor,scaled_base=base*factor;
+    std::memcpy(reinterpret_cast<void*>(frame+f.width_frame),&scaled_width,8);
+    std::memcpy(reinterpret_cast<void*>(saved+160+2*16),&scaled_base,8);
+}
+extern "C" void hc_medium_folder_begin(){medium_span={};}
+extern "C" void hc_medium_folder_capture(uintptr_t frame,uint64_t width,uint64_t height){
+    medium_span={frame,width,height};
+    static unsigned reports=0;
+    if(reports++<8)__android_log_print(ANDROID_LOG_INFO,kTag,"medium folder original spans=%llu/%llu kind=%u frame=%#llx",
+        static_cast<unsigned long long>(width),static_cast<unsigned long long>(height),
+        home_layout::features::medium_folder_kind(width,height),static_cast<unsigned long long>(frame));
+}
+extern "C" void hc_medium_folder_geometry(uintptr_t strategy,uintptr_t caller,uintptr_t frame) {
+    if(!__atomic_load_n(&hc_folder_icon_scale_enabled,__ATOMIC_ACQUIRE))return;
+    const int64_t* fields=nullptr;unsigned count=0,kind=0;uint64_t bits=0x3ff0000000000000ULL;
+    if(caller==hc_folder_icon_scale_caller) {
+        fields=hc_folder_icon_scale_fields;count=4;bits=__atomic_load_n(&hc_small_folder_scale_bits,__ATOMIC_ACQUIRE);
+    } else if(caller==hc_folder_icon_scale_big_caller) {
+        auto span=medium_span;medium_span={};
+        if(!__atomic_load_n(&hc_medium_folder_ready,__ATOMIC_ACQUIRE)||span.frame!=frame)return;
+        if((span.width|span.height)&1||span.width<2||span.height<2||span.width>32||span.height>32)return;
+        kind=home_layout::features::medium_folder_kind(span.width,span.height);
+        if(kind)bits=__atomic_load_n(&hc_medium_folder_scale_bits[kind-1],__ATOMIC_ACQUIRE);
+        else bits=__atomic_load_n(&hc_big_folder_scale_bits,__ATOMIC_ACQUIRE);
+        fields=hc_folder_icon_scale_big_fields;count=13;
+        if(kind)__atomic_fetch_add(&hc_medium_folder_hits[kind-1],uint64_t{1},__ATOMIC_RELAXED);
+    } else return;
+    double factor=1;std::memcpy(&factor,&bits,sizeof(factor));
+    if(!std::isfinite(factor)||factor<.6||factor>1.4)return;
+    if(factor==1)return;
+    double values[13]{};
+    for(unsigned i=0;i<count;++i){
+        std::memcpy(&values[i],reinterpret_cast<const void*>(strategy+fields[i]),8);
+        if(!std::isfinite(values[i])||std::abs(values[i])>4096)return;
+    }
+    for(unsigned i=0;i<count;++i){values[i]*=factor;std::memcpy(reinterpret_cast<void*>(strategy+fields[i]),&values[i],8);}
+    if(kind&&factor!=1)__atomic_fetch_add(&hc_medium_folder_applied[kind-1],uint64_t{1},__ATOMIC_RELAXED);
+}
 extern "C" void hc_folder_preview_capture(uintptr_t frame,uint64_t width,uint64_t height) {
     // Capture even before all three sites are armed: an in-flight invocation
     // without a capture must safely use stock dimensions at both consumers.
-    // Neutral/disabled folder scaling retains the launcher's original result.
+    // This legacy landing override is shared by every folder. Enabling only a
+    // medium-folder switch must not activate it for unscaled small/large
+    // folders: their original animation already applies its preview transform.
+    // Medium geometry is produced in its own strategy, independently of this gate.
     // An invalid capture also discards any aborted invocation at this frame.
     constexpr uint64_t neutral=0x3ff0000000000000ULL;
     if(__atomic_load_n(&hc_small_folder_scale_bits,__ATOMIC_ACQUIRE)==neutral
@@ -7182,6 +7464,10 @@ extern "C" home_layout::FolderPreviewReturnValue hc_folder_preview_take(uintptr_
 }
 
 extern "C" void hc_home_diagnostic_sample() {
+    nhk::android_diagnostics::counter("home.scale.medium_horizontal","横向 3×1 中文件夹缩放",
+        __atomic_load_n(&hc_medium_folder_hits[0],__ATOMIC_RELAXED),__atomic_load_n(&hc_medium_folder_applied[0],__ATOMIC_RELAXED));
+    nhk::android_diagnostics::counter("home.scale.medium_vertical","纵向 3×1 中文件夹缩放",
+        __atomic_load_n(&hc_medium_folder_hits[1],__ATOMIC_RELAXED),__atomic_load_n(&hc_medium_folder_applied[1],__ATOMIC_RELAXED));
     nhk::android_diagnostics::counter("home.title.custom","自定义应用标题",g_title_custom_hits.load(std::memory_order_relaxed),g_title_custom_applied.load(std::memory_order_relaxed));
     const auto reasons=g_title_custom_skip_reasons.load(std::memory_order_relaxed);
     const auto fresh=reasons&~g_title_custom_skip_reported.exchange(reasons,std::memory_order_relaxed);
@@ -7313,7 +7599,7 @@ extern "C" void hc_report_body(home_layout::recent_render::Registers* saved,unsi
 }
 
 extern "C" void hc_infinite_body(home_layout::recent_render::Registers* saved,unsigned action) {
-    if(!saved||action>1)return;
+    if(!saved||action>=kInfiniteSlotCount)return;
     saved->branch=reinterpret_cast<uintptr_t>(hc_infinite_originals[action]);
     if(!g_infinite_ready.load(std::memory_order_acquire)){
         g_infinite_pending={};return;
@@ -7333,7 +7619,7 @@ extern "C" void hc_infinite_body(home_layout::recent_render::Registers* saved,un
                 ||g_infinite_trace.reason<home_layout::infinite_scroll::ReleaseReason::Scalar)g_infinite_trace=trace;
             g_infinite_trace_lock.clear(std::memory_order_release);
         }
-    }else if(home_layout::infinite_scroll::finish(*saved,g_infinite_pending,g_infinite_routing.plan,g_infinite_routing.base,read)){
+    }else if(home_layout::infinite_scroll::finish(*saved,g_infinite_pending,g_infinite_routing.plan,g_infinite_routing.base,read,action==2)){
         g_infinite_applied.fetch_add(1,std::memory_order_relaxed);
     }
 }
@@ -7398,8 +7684,8 @@ extern "C" void hc_recent_body(home_layout::recent_render::Registers* saved,unsi
 }
 
 extern "C" uint64_t hc_title_color_clone(uint64_t color, uint64_t thread) {
-    const auto result = home_title::clone_color(color, thread,
-        g_title_color.load(std::memory_order_acquire), g_title_color_layout);
+    const auto argb = g_title_color.load(std::memory_order_acquire);
+    const auto result = home_title::clone_color(color, thread, argb, g_title_color_layout);
     static std::atomic_bool reported{false};
     if (!reported.load(std::memory_order_relaxed)
         && !reported.exchange(true, std::memory_order_relaxed)) {
@@ -7414,7 +7700,7 @@ extern "C" uint64_t hc_title_color_clone(uint64_t color, uint64_t thread) {
             static_cast<unsigned long long>((header >> 12) & 0xfffffU), result != color ? 1 : 0,
             static_cast<unsigned long long>(top & 15),
             static_cast<unsigned long long>(end > top ? end - top : 0),
-            g_title_color.load(std::memory_order_relaxed));
+            static_cast<unsigned>(argb));
     }
     return result;
 }
@@ -7650,6 +7936,8 @@ bool adopt_layout_state() {
     hc_progress_icon_width_hits=hc_progress_icon_height_hits=0;
     hc_progress_dock_width_hits=hc_progress_dock_height_hits=0;
     hc_folder_icon_scale_enabled=0;hc_folder_icon_scale_original=nullptr;
+    hc_folder_closed_size_original=nullptr;hc_folder_closed_shape={};
+    hc_medium_folder_ready=0;hc_medium_folder_originals[0]=hc_medium_folder_originals[1]=nullptr;
     hc_folder_anim_scale_enabled=0;hc_widget_scale_enabled=0;
     hc_widget_scale_hits=hc_widget_scale_applied=hc_widget_scale_applied_bits=0;
     g_widget_scale_last.store(UINT64_MAX,std::memory_order_relaxed);
@@ -7668,7 +7956,7 @@ bool adopt_layout_state() {
     hc_folder_anim_scale3_original=hc_folder_anim_scale4_original=nullptr;
     std::fill(std::begin(hc_widget_scale_originals),std::end(hc_widget_scale_originals),nullptr);hc_widget_dispatch_entry=0;
     std::atomic_store_explicit(&g_widget_routing,std::shared_ptr<const WidgetRouting>{},std::memory_order_release);
-    for(auto* bits:{&hc_icon_scale_bits,&hc_small_folder_scale_bits,&hc_big_folder_scale_bits,&hc_widget_scale_bits})
+    for(auto* bits:{&hc_icon_scale_bits,&hc_small_folder_scale_bits,&hc_big_folder_scale_bits,&hc_widget_scale_bits,&hc_medium_folder_scale_bits[0],&hc_medium_folder_scale_bits[1]})
         __atomic_store_n(bits,0x3ff0000000000000ULL,__ATOMIC_RELEASE);
     hc_folder_icon_scale_caller=0;
     hc_folder_icon_scale_big_caller=0;
@@ -7807,6 +8095,7 @@ bool adopt_layout_state() {
     hc_drawer_title_caller = 0;
     hc_drawer_title_continue = 0;
     __atomic_store_n(&hc_layout_indicator_mode, uint32_t{0}, __ATOMIC_RELEASE);
+    __atomic_store_n(&hc_layout_indicator_builder_owned, uint32_t{0}, __ATOMIC_RELEASE);
     g_indicator_edge_cid = 0;g_indicator_layout={};
     hc_layout_dart_IndicatorDot_address = 0;
     hc_layout_dart_IndicatorDot_getter = 0;
@@ -7836,6 +8125,7 @@ bool adopt_layout_state() {
     for (size_t i = 0; i < 2; ++i) { hc_grid_autofit_original[i] = nullptr; hc_grid_autofit_resume[i] = 0; }
     g_folder_preview_bound = g_folder_preview_checked = false;
     g_folder_layout_bound = g_folder_layout_checked = false;
+    g_folder_layout_slot_mask=0xff;g_folder_title_alignment_axes={};
     g_folder_layout_attempted = false;
     g_folder_layout_retry_at_ms = 0; g_folder_layout_retry_failures = 0;
     __atomic_store_n(&hc_folder_layout_ready, 0u, __ATOMIC_RELEASE);
@@ -7859,8 +8149,9 @@ bool adopt_layout_state() {
     g_infinite_requested.store(false,std::memory_order_release);g_infinite_ready.store(false,std::memory_order_release);
     g_infinite_bind_failure.store(0,std::memory_order_relaxed);g_infinite_routing={};g_infinite_pending={};
     g_infinite_hits.store(0,std::memory_order_relaxed);g_infinite_armed.store(0,std::memory_order_relaxed);g_infinite_applied.store(0,std::memory_order_relaxed);
-    hc_infinite_originals[0]=hc_infinite_originals[1]=nullptr;__atomic_store_n(&hc_infinite_enabled,uint8_t{0},__ATOMIC_RELEASE);
-    for(auto& caller:hc_infinite_spring_callers)caller=0;
+    for(auto& original:hc_infinite_originals)original=nullptr;
+    __atomic_store_n(&hc_infinite_enabled,uint8_t{0},__ATOMIC_RELEASE);
+    for(auto& bank:hc_infinite_spring_callers)for(auto& caller:bank)caller=0;
     g_report_requested.store(false,std::memory_order_release);g_report_ready.store(false,std::memory_order_release);
     g_report_bind_failure.store(0,std::memory_order_relaxed);
     g_report_hits.store(0,std::memory_order_relaxed);g_report_applied.store(0,std::memory_order_relaxed);
@@ -8060,9 +8351,10 @@ void home_layout_set_drawer_title_size(int sp) {
         __ATOMIC_RELEASE);
 }
 
-void home_layout_set_title_color(int argb) {
-    g_title_color.store(argb, std::memory_order_release);
-    __atomic_store_n(&hc_title_color_enabled, argb != -1 ? 1U : 0U, __ATOMIC_RELEASE);
+void home_layout_set_title_color(int argb, bool force_white) {
+    const auto color = home_title::title_color_value(argb, force_white);
+    g_title_color.store(color, std::memory_order_release);
+    __atomic_store_n(&hc_title_color_enabled, color != home_title::kDefaultColor ? 1U : 0U, __ATOMIC_RELEASE);
 }
 
 /*
@@ -8079,6 +8371,38 @@ void prime_home_layout_engine() {
     const bool ready=home_layout_engine::PrimeLayoutConfig(make_layout_engine_config(config));
     __android_log_print(ANDROID_LOG_INFO,kTag,"layout engine bootstrap ready=%d icon=%d code=%d",
         ready,config.tweaks.icon_scale_enabled,config.tweaks.icon_scale_code);
+}
+
+// These three original-code banks jointly own indicator visibility. Install
+// them before the reactive builder caches its first child, without resolving
+// unrelated knobs or entering the symbol-index builder on the loader thread.
+void bind_indicator_first_render() {
+    if(!g_knobs[6].requested.load(std::memory_order_relaxed)
+        &&!g_knobs[7].requested.load(std::memory_order_relaxed))return;
+    if(!g_runtime_features.indicator_policy||!g_runtime_features.indicator_slide)return;
+    if(g_knobs[6].hook_address||g_knobs[7].hook_address)return;
+    bind_indicator_dot_target();
+    if(!hc_layout_dart_IndicatorDot_address)return;
+    const auto& policy=*g_runtime_features.indicator_policy;
+    const auto& slide=*g_runtime_features.indicator_slide;
+    std::array<Slot,2> prepared{};
+    const uint32_t targets[]={policy.owner+policy.gate,slide.owner+slide.patch};
+    void* entries[]={reinterpret_cast<void*>(hc_layout_indicator_policy_entry),reinterpret_cast<void*>(hc_layout_indicator_slide_only_entry)};
+    for(unsigned i=0;i<2;++i) {
+        auto& slot=prepared[i];
+        if(!bind_dart_target(targets[i],slot.address,slot.source,slot.original_words))return;
+        slot.replacement=entries[i];slot.original=g_knobs[6+i].hook_original;
+    }
+    hc_layout_indicator_idle_caller=g_dart->load_base+slide.idle_caller;
+    for(unsigned i=0;i<2;++i) {
+        auto& knob=g_knobs[6+i];const auto& slot=prepared[i];
+        knob.symbol=kKnobHookSymbols[6+i];knob.hook_mode=true;knob.hook_entry=entries[i];
+        knob.hook_address=slot.address;knob.hook_source=slot.source;knob.hook_words=slot.original_words;
+        knob.getter=i?slide.owner:policy.owner;knob.getter_size=i?slide.size:policy.size;
+        g_slots[kKnobHookSlotBase+6+i]=slot;
+    }
+    g_slots[kIndicatorDotSlot]={hc_layout_dart_IndicatorDot_address,reinterpret_cast<void*>(hc_layout_indicator_edit_result_entry),
+        &hc_layout_dart_IndicatorDot_original,hc_layout_dart_IndicatorDot_source,hc_layout_dart_IndicatorDot_words};
 }
 
 void prime_home_layout_first_render_locked() {
@@ -8112,10 +8436,15 @@ void prime_home_layout_first_render_locked() {
     discovery_scope.attempted=true;
     g_first_render_discovery=true;
     if(!ensure_runtime_features())return;
+    // List restoration truncates to the stock maximum before the worker bank
+    // exists. Publish the COMPLETE load/reset/drag/spacing bank in this loader
+    // window, with page protection, before any Hotseat controller consumes it.
+    if(config.tweaks.hotseat_unlimited)(void)sync_hotseat_capacity(true);
     // Counts are cached by the first GridInfo calculation. Installing these
     // only on the worker leaves a correctly configured but already-built stock
     // grid unchanged. Include the persistence guards in this same early bank.
     if(config.grid_enabled){(void)bind_dart_columns();(void)bind_grid_autofit();}
+    bind_indicator_first_render();
     const bool workspace_requested=config.knobs[2].enabled||config.knobs[3].enabled||config.knobs[4].enabled;
     if(workspace_requested)bind_workspace_geometry_first_render();
     (void)bind_icon_render();(void)bind_desktop_icon_render();(void)bind_progress_icon_render();
@@ -8143,15 +8472,24 @@ void prime_home_layout_first_render_locked() {
         for(size_t i=kGridAutofitSlotBase;i<kGridAutofitSlotBase+2;++i)
             if(g_slots[i].address)order.push_back(i);
     }
-    for(size_t i=kIconRenderSlotBase;i<kIconRenderSlotBase+6;++i)if(g_slots[i].address)order.push_back(i);
-    for(size_t i=kProgressIconSlotBase;i<kProgressIconSlotBase+4;++i)if(g_slots[i].address)order.push_back(i);
+    for(size_t i:{kKnobHookSlotBase+6,kKnobHookSlotBase+7,kIndicatorDotSlot})
+        if(g_slots[i].address)order.push_back(i);
+    // Only requested scale families need installation before dimensions cache.
+    // Installing disabled widget/icon banks here needlessly delays first frame;
+    // the worker can adopt those optional slots through its existing path.
+    if(config.tweaks.icon_scale_enabled){
+        for(size_t i=kIconRenderSlotBase;i<kIconRenderSlotBase+6;++i)if(g_slots[i].address)order.push_back(i);
+        for(size_t i=kProgressIconSlotBase;i<kProgressIconSlotBase+4;++i)if(g_slots[i].address)order.push_back(i);
+    }
+    for(size_t i=kMediumFolderSlotBase;i<kSlotCount;++i)if(g_slots[i].address)order.push_back(i);
     if(g_slots[kFolderIconScaleSlot].address)order.push_back(kFolderIconScaleSlot);
     for(size_t i=kFolderAnimScaleSlotBase;i<kFolderAnimScaleSlotBase+kFolderAnimScaleSlotCount;++i)
         if(g_slots[i].address)order.push_back(i);
     for(size_t i=kFolderReturnScaleSlotBase;i<kFolderReturnScaleSlotBase+2;++i)
         if(g_slots[i].address)order.push_back(i);
-    for(size_t i=kWidgetScaleSlot;i<kWidgetScaleSlot+kWidgetScaleSlotCount;++i)
-        if(g_slots[i].address)order.push_back(i);
+    if(config.object_scales[2].enabled)
+        for(size_t i=kWidgetScaleSlot;i<kWidgetScaleSlot+kWidgetScaleSlotCount;++i)
+            if(g_slots[i].address)order.push_back(i);
     for(size_t i=kDockPositionSlotBase;i<kDockPositionSlotBase+2;++i)
         if(g_slots[i].address)order.push_back(i);
     if(g_slots[kTitleCustomSlot].address)order.push_back(kTitleCustomSlot);
@@ -8160,9 +8498,18 @@ void prime_home_layout_first_render_locked() {
     if(workspace_requested)for(size_t i=2;i<=3;++i)
         if(g_slots[kKnobHookSlotBase+i].address)order.push_back(kKnobHookSlotBase+i);
     for(size_t i=kDrawerSearchSlot;i<kDrawerSearchSlot+2;++i)if(g_slots[i].address)order.push_back(i);
+#ifdef HYPERCEILER_DOCK_NATIVE_MOTION
+    const bool guard_ready=order.empty()||home_madvise_prepare_first_render();
+    const bool order_valid=nhk::valid_slot_order(g_slots,order);
+    const bool installed=guard_ready&&!order.empty()&&nhk::ensure_slots_live(g_slots,slot_host(),order);
+    __android_log_print(ANDROID_LOG_INFO,kTag,"first-render bank slots=%zu valid=%d guard=%d installed=%d",order.size(),order_valid,guard_ready,installed);
+#else
     if(!order.empty())(void)nhk::ensure_slots_live(g_slots,slot_host(),order);
+#endif
     knob.hook_armed=nhk::slot_ready(g_slots[kKnobHookSlotBase]);
     for(size_t i=2;i<=3;++i)g_knobs[i].hook_armed=nhk::slot_ready(g_slots[kKnobHookSlotBase+i]);
+    for(unsigned i=6;i<=7;++i)g_knobs[i].hook_armed=nhk::slot_ready(g_slots[kKnobHookSlotBase+i]);
+    hc_layout_dart_IndicatorDot_armed=nhk::slot_ready(g_slots[kIndicatorDotSlot]);
     (void)publish_hooks();
     // The normal worker adopts these slots. Never wait for it while the first
     // icon/Hotseat controller is about to cache its dimensions.

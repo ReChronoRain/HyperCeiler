@@ -59,6 +59,22 @@ public class WeatherBridgeTest {
   run("provider wrong authority cannot access weather route",()->{SharedPrefsProvider p=new SharedPrefsProvider();p.onCreate();Cursor c=p.query(Uri.parse("content://other/weather_config"),null,null,null,null);check(c==null||c.getCount()==0);eq(ContentResolver.reads.get(),0);});
   run("existing Home schema4 still 90 columns and unchanged route",()->{SharedPrefsProvider p=new SharedPrefsProvider();p.onCreate();Cursor c=p.query(Uri.parse("content://com.sevtinge.hyperceiler.provider.sharedprefs/home_layout"),null,null,null,null);check(c.moveToFirst());eq(c.getInt(0),4);eq(c.getColumnCount(),90);eq(c.getColumnName(0),"schema");eq(c.getColumnName(1),"home_drawer_hide_search");});
   run("installed route needs verified demand to start worker",()->{var e=endpoint();new WeatherNativeBridgeOS4(e).init();Binder.setCallingIdentityForTest(10101,42);inactive(read(e),0);Binder.setCallingIdentityForTest(10100,42);inactive(e.receive(new Parcel(DESC),IBinder.FLAG_ONEWAY),0);inactive(e.receive(new Parcel(DESC,8),0),0);inactive(e.readSnapshot(Binder.getCallingPid()),0);eq(get(null,"worker"),null);eq(ContentResolver.queries.get(),0);});
+  run("observed Weather lease does not poll and waits for demand after an edit",()->{
+   var e=endpoint(); ContentResolver.observeWeather=true;
+   try {
+    e.activate(); ContentResolver.values=prefs("allow_hook",true,"weather_device_level","0");
+    read(e); parked(e); eq(e.readSnapshot(Binder.getCallingPid()).deviceLevel(),0);
+    now.addAndGet(5_000_000_000L); eq(read(e).flags(),1); parked(e);
+    eq(ContentResolver.queries.get(),1);
+    ContentResolver.values=prefs("allow_hook",true,"weather_device_level","2");
+    ContentResolver.signalChange("content://com.sevtinge.hyperceiler.provider.sharedprefs/pref/int/prefs_key_unrelated");
+    eq(read(e).deviceLevel(),0); parked(e); eq(ContentResolver.queries.get(),1);
+    ContentResolver.signalChange("content://com.sevtinge.hyperceiler.provider.sharedprefs/pref/int/prefs_key_weather_device_level");
+    parked(e); eq(ContentResolver.queries.get(),1);
+    inactive(read(e),0); parked(e); eq(e.readSnapshot(Binder.getCallingPid()).deviceLevel(),2);
+    eq(ContentResolver.queries.get(),2);
+   } finally { ContentResolver.observeWeather=false; }
+  });
   run("interactive refresh needs a new request and picks up changed settings",()->{var e=endpoint();e.activate();ContentResolver.values=prefs("allow_hook",true,"weather_device_level","0");read(e);parked(e);eq(e.readSnapshot(Binder.getCallingPid()).deviceLevel(),0);ContentResolver.values=prefs("allow_hook",true,"weather_device_level","2");now.addAndGet(1_499_999_999L);eq(read(e).deviceLevel(),0);eq(ContentResolver.queries.get(),1);now.incrementAndGet();parked(e);eq(ContentResolver.queries.get(),1);read(e);parked(e);eq(e.readSnapshot(Binder.getCallingPid()).deviceLevel(),2);eq(ContentResolver.queries.get(),2);});
   run("requested failures back off without scheduling their own retries",()->{var e=endpoint();e.activate();ContentResolver.failure="query";read(e);parked(e);eq(ContentResolver.queries.get(),1);for(long delay:new long[]{250,3000,6000,12000,24000,30000,30000}){int before=ContentResolver.queries.get();now.addAndGet(delay*1_000_000L-1);inactive(read(e),0);eq(ContentResolver.queries.get(),before);now.incrementAndGet();parked(e);eq(ContentResolver.queries.get(),before);read(e);parked(e);eq(ContentResolver.queries.get(),before+1);}});
   run("first provider failure can recover within the cold request budget",()->{var e=endpoint();e.activate();ContentResolver.failure="query";read(e);parked(e);inactive(e.readSnapshot(Binder.getCallingPid()),0);ContentResolver.failure="";ContentResolver.values=prefs("allow_hook",true,"weather_device_level","2");now.addAndGet(250_000_000L);read(e);parked(e);eq(e.readSnapshot(Binder.getCallingPid()).deviceLevel(),2);eq(ContentResolver.queries.get(),2);});
