@@ -39,5 +39,14 @@ public class AllowDisableProtectedPackage extends BaseHook {
                 return chain.proceed();
             }
         }, int.class, String.class);
+
+        // HyperOS (miui-services.jar) 冻结拦截本体：放行受保护应用的 pm disable / disable-user
+        findAndChainMethod("com.android.server.pm.PackageManagerServiceImpl",
+            "shouldRestrictEnabledSettingsChange", new XposedInterface.Hooker() {
+                @Override
+                public Object intercept(@NonNull XposedInterface.Chain chain) {
+                    return null;
+                }
+            }, String.class, int.class, int.class);
     }
 }
