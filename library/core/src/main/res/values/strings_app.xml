@@ -1532,6 +1532,8 @@
     <string name="powerkeeper_disable_get_display_ctrl_code">Disable fetching display control code</string>
     <string name="powerkeeper_gms_doze_fix">Allow GMS to connect to network at any time</string>
     <string name="powerkeeper_gms_doze_fix_desc">You need to enable the System Framework and Battery and performance scopes</string>
+    <string name="powerkeeper_unlock_cloud_control">Unlock PowerKeeper cloud control page</string>
+    <string name="powerkeeper_unlock_cloud_control_desc">Allow opening the hidden cloud control update page via *#*#76937#*#* on stable ROMs</string>
     <!--Screen Recorder-->
     <string name="screenrecorder">Screen Recorder</string>
     <string name="screen_recorder_force_support_playback_capture">Force enable AOSP screen recording support</string>
