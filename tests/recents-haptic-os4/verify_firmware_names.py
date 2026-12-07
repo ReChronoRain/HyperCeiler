@@ -4,8 +4,14 @@ import os, subprocess, tempfile, xml.etree.ElementTree as ET, re
 here=Path(__file__).resolve().parent
 root=here.parents[1]
 resources=root/'library/core/src/main/res'
-arrays={n.attrib['name']:[x.text for x in n] for n in ET.parse(resources/'values/home_haptic_effect_names.xml').getroot()}
-chinese=ET.parse(resources/'values-zh-rCN/home_haptic_effect_names.xml').getroot()[0]
+arrays = {}
+for name in ('home_haptic_effect_names.xml', 'strings_app.xml'):
+    for array in ET.parse(resources / 'values' / name).findall('string-array'):
+        key = array.attrib['name']
+        if key.startswith('home_haptic_firmware_'):
+            arrays[key] = [item.text for item in array]
+chinese = ET.parse(resources / 'values-zh-rCN/strings_app.xml').find(
+    "string-array[@name='home_haptic_firmware_names']")
 keys=arrays['home_haptic_firmware_keys']
 assert len(keys)==len(set(keys))==len(arrays['home_haptic_firmware_groups'])==len(arrays['home_haptic_firmware_names'])==len(chinese)
 fixture=here/'firmware-names-24129PN74C.txt'

@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="home_dock_bg_opacity">不透明度</string>
-    <string name="home_dock_os4_window_hint">需勾选系统框架作用域，并在更新后重启手机</string>
-    <string name="home_dock_os4_style_glass">柔光玻璃</string>
-</resources>
