@@ -929,6 +929,8 @@
     <string name="theme_manager_diable_ads_desc">將 \"猜你喜歡\" 的廣告替換為空白卡片，其餘位置的廣告將完全移除</string>
     <string name="theme_manager_allow_download_more">允許在未登錄的情况下下載更多内容</string>
     <string name="theme_manager_allow_download_more_desc">允許在未登錄的情况下下載超過 10 個内容</string>
+    <string name="theme_manager_force_video_wallpaper_loop">影片桌布強制循環</string>
+    <string name="theme_manager_force_video_wallpaper_loop_desc">強制影片桌布循環播放，不受檔案名標記限制（適用於平板等裝置）</string>
     <!--remotecontroller-->
     <string name="remotecontroller">萬能遥控</string>
     <string name="remotecontroller_disable_ad">禁用推廣</string>
