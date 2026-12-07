@@ -47,12 +47,11 @@ std::atomic_bool keyguard_probe_requested{false};
 std::atomic_bool input_probe_requested{false};
 std::atomic_bool input_receive_requested{false};
 std::atomic_bool extra_probe_requested{false},extra_resident_requested{false};
-std::atomic_bool capsule_probe_requested{false},capsule_probe_started{false};
 std::atomic_bool glass_probe_requested{false},glass_probe_started{false},glass_hold_requested{false},glass_visible_requested{false},glass_native_requested{false};
 std::atomic<int64_t> due{0};
 int wake=-1;
 bool last_enabled=false,last_connected=false;
-bool last_capsule_probe=false,last_probe=false,last_hold=false,last_visible=false,last_keyguard=false,last_native=false;
+bool last_probe=false,last_hold=false,last_visible=false,last_keyguard=false,last_native=false;
 bool last_input=false;
 bool last_receive=false;
 bool last_extra=false,last_resident=false;
@@ -182,11 +181,6 @@ void* work(void*) {
             if(auto* context=hc_native_context_get();context&&home_layout::local_dock_config(appearance)
                 &&!glass_probe_started.exchange(true,std::memory_order_acq_rel))hc_native_glass_probe(context,appearance);
         }
-        if(capsule_probe_requested.load(std::memory_order_acquire)) {
-            home_dock::Config appearance;
-            if(auto* context=hc_native_context_get();context&&home_layout::local_dock_config(appearance)
-                &&!capsule_probe_started.exchange(true,std::memory_order_acq_rel))hc_native_capsule_probe(context,appearance);
-        }
         const bool hold=glass_hold_requested.load(std::memory_order_acquire);
         if(!hold)hc_native_glass_hold_refresh(nullptr,nullptr,hc_native_provider_notify);
         hc_native_unlock_refresh(hold||hc_native_glass_release_pending(),unlock_wake);
@@ -225,8 +219,6 @@ void hc_native_provider_refresh() {
     const bool resident=hc_native_extra_resident_selected();
     __system_property_get("debug.hyperceiler.home_glass_backend",renderer);
     const bool probe=wanted&&!glass_probe_started.load(std::memory_order_acquire)&&std::strcmp(renderer,"app-probe")==0;
-    const bool capsule_probe=wanted&&!capsule_probe_started.load(std::memory_order_acquire)
-        &&std::strcmp(renderer,"app-capsule-probe")==0;
     const bool visible=wanted&&std::strcmp(renderer,"app-visible-probe")==0;
     const bool native=wanted&&std::strcmp(renderer,"app-native")==0;
     const bool hold=wanted&&(visible||native||std::strcmp(renderer,"app-hold-probe")==0);
@@ -261,20 +253,18 @@ void hc_native_provider_refresh() {
     extra_probe_requested.store(extra,std::memory_order_release);
     extra_resident_requested.store(resident,std::memory_order_release);
     glass_probe_requested.store(probe,std::memory_order_release);
-    capsule_probe_requested.store(capsule_probe,std::memory_order_release);
     glass_hold_requested.store(hold,std::memory_order_release);
     glass_visible_requested.store(visible,std::memory_order_release);
     glass_native_requested.store(native,std::memory_order_release);
-    const bool changed=capsule_probe!=last_capsule_probe||resident!=last_resident||extra!=last_extra||receive!=last_receive||input!=last_input||keyguard!=last_keyguard||wanted!=last_enabled||live!=last_connected||probe!=last_probe
+    const bool changed=resident!=last_resident||extra!=last_extra||receive!=last_receive||input!=last_input||keyguard!=last_keyguard||wanted!=last_enabled||live!=last_connected||probe!=last_probe
         ||hold!=last_hold||visible!=last_visible||native!=last_native||(hold&&appearance!=last_appearance);
-    last_capsule_probe=capsule_probe;
     last_enabled=wanted;last_connected=live;
     last_input=input;
     last_receive=receive;
     last_extra=extra;last_resident=resident;
     last_keyguard=keyguard;last_probe=probe;last_hold=hold;last_visible=visible;last_native=native;last_appearance=appearance;
     if(!changed&&(working.load(std::memory_order_acquire)
-        ||(!capsule_probe&&!probe&&!hc_native_extra_snapshot_due()&&!hc_native_input_receive_due()&&!(hc_native_glass_release_pending()&&hc_native_glass_hold_due())&&!(keyguard&&hc_native_keyguard_due())&&!(hold&&(hc_native_glass_hold_due()||hc_native_unlock_due()))
+        ||(!probe&&!hc_native_extra_snapshot_due()&&!hc_native_input_receive_due()&&!(hc_native_glass_release_pending()&&hc_native_glass_hold_due())&&!(keyguard&&hc_native_keyguard_due())&&!(hold&&(hc_native_glass_hold_due()||hc_native_unlock_due()))
             &&(!wanted||live||unsupported.load(std::memory_order_acquire)||now()<due.load(std::memory_order_acquire)))))return;
     hc_native_provider_notify();
 }

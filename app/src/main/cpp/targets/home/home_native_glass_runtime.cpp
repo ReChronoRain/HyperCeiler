@@ -199,11 +199,6 @@ struct Runtime {
         // Root-only visible probe requires the original feature off; the test
         // additionally verifies the legacy SF layers have retired first.
         if(!context||!requested||!requested->available||((exclusive||!visible)?!requested->enabled:requested->enabled)){stop();return;}
-        if(exclusive&&(!requested->capsule_known||requested->capsule_enabled)) {
-            // The capsule still runs in legacy traversal. Detach and wait for
-            // the compositor commit before releasing that traversal's lease.
-            stop();admission_blocked=false;return;
-        }
         if(layer&&appearance!=*requested){stop();if(release_pending.load(std::memory_order_acquire))return;admission_blocked=false;}
         if(native_blocked||admission_blocked)return;
         const auto window_visibility=hc_native_home_visibility();

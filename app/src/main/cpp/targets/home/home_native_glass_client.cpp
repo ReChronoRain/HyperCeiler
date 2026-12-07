@@ -161,14 +161,13 @@ struct Client::Window::State {
 struct Client::Host::State {
     std::shared_ptr<Client::State> session;
     std::string id;
-    HostKind kind=HostKind::glass;
     Owned control,parent;
     Binder lifetime{nullptr,AIBinder_decStrong};
     ~State(){
         // A dead lifetime Binder cannot revive. The renderer already lost its
         // resources, so do not issue a synchronous release to that dead process.
         if(session&&!id.empty()&&(!lifetime||AIBinder_isAlive(lifetime.get()))) {
-            std::string ignored;session->invoke(kind==HostKind::capsule?"xiaoheizi_native_release":"dock_glass_release",id,nullptr,ignored);
+            std::string ignored;session->invoke("dock_glass_release",id,nullptr,ignored);
         }
     }
 };
@@ -291,17 +290,16 @@ std::optional<Viewport> Client::viewport(std::string& reason) {
     if(result.width<=0||result.height<=0||!std::isfinite(result.density)||result.density<=0){reason="Context metrics invalid";return {};}
     return result;
 }
-std::unique_ptr<Client::Host> Client::create(const home_dock::Bounds& bounds,bool dark,std::string& reason,HostKind kind) {
+std::unique_ptr<Client::Host> Client::create(const home_dock::Bounds& bounds,bool dark,std::string& reason) {
     const auto& api=*state_->api;
-    const bool capsule=kind==HostKind::capsule;
     if(bounds.width<=0||bounds.height<=0||!std::isfinite(bounds.radius)||bounds.radius<0){reason="Invalid glass bounds";return {};}
     Parcel parcel(AParcel_create(),AParcel_delete);if(!parcel){reason="Native Parcel unavailable";return {};}
     enum Kind:int32_t {Integer=1,Float=7,Boolean=9,BinderValue=15};
     struct Field {std::string_view key;Kind kind;uint32_t value;};
     std::array<Field,5> fields={{{"width",Integer,static_cast<uint32_t>(bounds.width)},
-        {capsule?"capsuleHeight":"height",Integer,static_cast<uint32_t>(bounds.height)},{"owner",BinderValue,0},
+        {"height",Integer,static_cast<uint32_t>(bounds.height)},{"owner",BinderValue,0},
         {"radius",Float,std::bit_cast<uint32_t>(bounds.radius)},{"dark",Boolean,dark?1u:0u}}};
-    auto configuration=std::span(fields).first(capsule?3:fields.size());
+    auto configuration=std::span(fields);
     const auto hash=[](std::string_view key){uint32_t value=0;for(unsigned char c:key)value=value*31+c;return std::bit_cast<int32_t>(value);};
     std::sort(configuration.begin(),configuration.end(),[&](const auto& a,const auto& b){return hash(a.key)<hash(b.key);});
     bool written=AParcel_writeInt32(parcel.get(),-1)==STATUS_OK&&AParcel_writeInt32(parcel.get(),0x4c444e42)==STATUS_OK;
@@ -322,12 +320,11 @@ std::unique_ptr<Client::Host> Client::create(const home_dock::Bounds& bounds,boo
     Owned input{reinterpret_cast<void*(*)(AParcel* const*)>(api.address(api.parcel.bundle_from))(&borrowed),api.drop(api.bundle.drop)};
     if(!input.value){reason="SDK rejected typed glass configuration";return {};}
     auto host=std::make_unique<Host::State>();host->session=state_;
-    host->kind=kind;
-    host->id=(capsule?"xc-native-":"native-glass-")+std::to_string(getpid())+"-"+std::to_string(++state_->sequence);
-    auto response=state_->invoke(capsule?"xiaoheizi_native_create":"dock_glass_native_surface_create",host->id,input.value,reason);
+    host->id="native-glass-"+std::to_string(getpid())+"-"+std::to_string(++state_->sequence);
+    auto response=state_->invoke("dock_glass_native_surface_create",host->id,input.value,reason);
     if(!response.value)return {};
-    if(api.boolean(response.value,capsule?"surfaceReady":"frameCommitted")!=std::optional<bool>{true}){
-        reason=capsule?"Capsule surface unavailable":"Glass frame unavailable";return {};
+    if(api.boolean(response.value,"frameCommitted")!=std::optional<bool>{true}){
+        reason="Glass frame unavailable";return {};
     }
     constexpr std::string_view key="surfaceControl",life="lifetime";
     Parcel payload(reinterpret_cast<AParcel*(*)(void*,StringRef)>(api.address(api.parcelable.get))(
@@ -378,11 +375,6 @@ bool Client::Host::unlock(int64_t epoch,int32_t style,std::string& reason) {
     Owned input{reinterpret_cast<void*(*)(AParcel* const*)>(api.address(api.parcel.bundle_from))(&borrowed),api.drop(api.bundle.drop)};
     if(!input.value){reason="Unlock epoch/style Bundle unavailable";return false;}
     return state_->session->invoke("dock_glass_unlock",state_->id,input.value,reason).value!=nullptr;
-}
-bool Client::Host::play_capsule(std::string& reason) {
-    if(state_->kind!=HostKind::capsule)return false;
-    auto response=state_->session->invoke("xiaoheizi_native_play",state_->id,nullptr,reason);
-    return response.value&&state_->session->api->boolean(response.value,"playing")==std::optional<bool>{true};
 }
 bool Client::Host::notify(Command command) {
     constexpr std::array<std::string_view,5> names={"dock_glass_pause_capture","dock_glass_resume_capture",

@@ -94,7 +94,7 @@ public final class LocalWireTest {
         var values = new HashMap<String,Object>();
         // Schema 4 is frozen for already-running WMS clients. New feature data is optional extras.
         check(HomeLayoutPrefsSnapshot.specs().length == 89);
-        values.put("prefs_key_" + HomeLayoutPrefsSnapshot.XIAOHEIZI_KEY, true);
+        values.put("prefs_key_home_layout_xiaoheizi_enable", true);
         values.put("prefs_key_home_layout_unlock_grids_new", true);
         values.put("prefs_key_home_layout_unlock_grids_cell_x", 7);
         values.put("prefs_key_home_layout_unlock_grids_cell_y", 8);
@@ -131,7 +131,7 @@ public final class LocalWireTest {
         values.put("prefs_key_home_other_home_mode","2");
         values.put("prefs_key_home_dock_unlock_style","elastic_burst");
         var dock=HomeDockPrefs.profile(values);
-        check(dock!=null&&dock.enabled()&&dock.mode()==3&&dock.color()==0x8844aaff&&dock.style()==7&&dock.capsule());
+        check(dock!=null&&dock.enabled()&&dock.mode()==3&&dock.color()==0x8844aaff&&dock.style()==7);
         check(HomeDockPrefs.profile(java.util.Map.of("prefs_key_home_dock_bg_height",301)).height()==300);
         check(HomeDockPrefs.profile(java.util.Map.of("prefs_key_home_dock_bg_margin_bottom",-1)).bottom()==0);
         check(HomeDockPrefs.profile(java.util.Map.of("prefs_key_home_dock_bg_height",false))==null);
@@ -153,17 +153,14 @@ public final class LocalWireTest {
         ContentResolver.values = values;
         try (var cursor = HomeLayoutPrefsSnapshot.cursor(() -> values)) {
             check(cursor.getColumnCount() == 90);
-            check(cursor.getExtras().getInt(HomeLayoutPrefsSnapshot.XIAOHEIZI_VERSION, 0) == 1);
-            check(cursor.getExtras().getInt(HomeLayoutPrefsSnapshot.XIAOHEIZI_KEY, 0) == 1);
+            check(cursor.getExtras().getInt("hc_xiaoheizi_version", -1) == -1);
+            check(cursor.getExtras().getInt("home_layout_xiaoheizi_enable", -1) == -1);
         }
         write(out, "enabled");
         check(ContentResolver.reads.get() == 1);
         ContentResolver.values = java.util.Map.of();
         write(out, "reset");
         check(ContentResolver.reads.get() == 2);
-        values.remove("prefs_key_" + HomeLayoutPrefsSnapshot.XIAOHEIZI_KEY);
-        ContentResolver.values=values;
-        write(out,"dock-without-capsule");
         ContentResolver.values=java.util.Map.of("prefs_key_home_dock_bg_height",false);
         write(out,"dock-unavailable");
         check(HomeRecentCardsPrefs.selection(java.util.Map.of()).isEmpty());

@@ -21,21 +21,27 @@ static class Cursor {String[] columns;List<Object> row=new ArrayList<>();}
 static class MatrixCursor extends Cursor {MatrixCursor(String[] c){columns=c;}
  class RowBuilder {void add(Object v){row.add(v);}} RowBuilder newRow(){return new RowBuilder();}}
 FakePrefs prefs=new FakePrefs();
-'''+keys+block('private Cursor dockGeometryCursor(')+block('private int dockBoolean(')+'''
+'''+keys+block('private Cursor dockGeometryCursor(')+'''
 static void check(boolean b){if(!b)throw new AssertionError();}
 public static void main(String[] args){var p=new OpacityProviderTest();
- String[] extended={"xiaoheizi_enabled","xiaoheizi_rage","bg_opacity"};
+ String[] extended={"bg_opacity"};
+ String[] legacy={"xiaoheizi_enabled","xiaoheizi_rage","bg_opacity"};
+ p.prefs.put("prefs_key_home_layout_xiaoheizi_enable",true);
+ p.prefs.put("prefs_key_home_layout_xiaoheizi_rage",true);
+ var legacyCursor=p.dockGeometryCursor(legacy);
+ check(legacyCursor.columns.length==11&&legacyCursor.columns[10].equals("bg_opacity"));
+ check(legacyCursor.row.get(8).equals(0)&&legacyCursor.row.get(9).equals(0)&&legacyCursor.row.get(10).equals(100));
  check(p.dockGeometryCursor(null).columns.length==8);
  check(p.dockGeometryCursor(new String[]{"xiaoheizi_enabled"}).columns.length==9);
  check(p.dockGeometryCursor(new String[]{"xiaoheizi_enabled","xiaoheizi_rage"}).columns.length==10);
- check(p.dockGeometryCursor(extended).row.get(10).equals(100));
+ check(p.dockGeometryCursor(extended).row.get(8).equals(100));
  for(int n:new int[]{0,50,100,-5,105}){
   p.prefs.put("prefs_key_home_dock_bg_opacity",n);var c=p.dockGeometryCursor(extended);
-  check(c.columns.length==11&&c.row.size()==11&&c.columns[10].equals("bg_opacity"));
-  check(c.row.get(10).equals(Math.clamp(n,0,100)));
+  check(c.columns.length==9&&c.row.size()==9&&c.columns[8].equals("bg_opacity"));
+  check(c.row.get(8).equals(Math.clamp(n,0,100)));
  }
- p.prefs.put("prefs_key_home_dock_bg_opacity","bad");check(p.dockGeometryCursor(extended).row.get(10).equals(100));
- p.prefs.clear();check(p.dockGeometryCursor(extended).row.get(10).equals(100));
+ p.prefs.put("prefs_key_home_dock_bg_opacity","bad");check(p.dockGeometryCursor(extended).row.get(8).equals(100));
+ p.prefs.clear();check(p.dockGeometryCursor(extended).row.get(8).equals(100));
  System.out.println("DOCK_OPACITY PASS: legacy cursor shapes, default/reset, bounds, malformed preferences");
 }}
 '''
