@@ -300,6 +300,13 @@
                 android:data="https://github.com/Howard20181/Mi_AOSP_IME" />
         </Preference>
         <Preference
+            android:summary="wxxsfxyzm | Apache-2.0"
+            android:title="MiuiBackGestureHook">
+            <intent
+                android:action="android.intent.action.VIEW"
+                android:data="https://github.com/wxxsfxyzm/MiuiBackGestureHook" />
+        </Preference>
+        <Preference
             android:summary="parallelcc | GPL-3.0"
             android:title="MiCTS">
             <intent

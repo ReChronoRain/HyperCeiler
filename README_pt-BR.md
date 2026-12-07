@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="\imgs\icon.webp" width="160" height="160" style="display: block; margin: 0 auto;" alt="icon" />
+<img src="imgs/icon.webp" width="160" height="160" style="display: block; margin: 0 auto;" alt="icon" />
 
 # HyperCeiler
 
@@ -22,35 +22,30 @@
 
 </div>
 
-## Versões atualmente suportadas
 
-HyperOS para Android 15-16
+## Instruções de uso
 
-## Instruções de pré-uso
+Ative o HyperCeiler no [LSPosed](https://github.com/LSPosed/LSPosed/releases), habilite os recursos desejados dentro do app HyperCeiler e reinicie o escopo correspondente (acesso root necessário).
 
-Por favor, ative o HyperCeiler no [LSPosed](https://github.com/LSPosed/LSPosed/releases), em seguida, ative o recurso correspondente no app HyperCeiler e reinicie o escopo (necessário root).
+Este módulo <b>não oferece suporte</b> a `ROMs Xiaomi HyperOS de terceiros muito modificadas`, `aplicativos de sistema muito modificados` e `algumas ROMs globais do Xiaomi HyperOS`.
 
-Este módulo <b>não suporta</b> `ROM Xiaomi HyperOS de terceiros com muitas modificações`, `software de sistema com muitas modificações` e algumas `ROM Xiaomi HyperOS internacionais`.
+Atualmente, o HyperCeiler é adaptado para smartphones com HyperOS 3.0 (Android 16), podendo haver cobertura incompleta de recursos.
 
-Atualmente, o HyperCeiler está adaptado para dispositivos móveis Xiaomi HyperOS 3.0 baseados em Android 16. A cobertura não é muito abrangente e requer testes e melhorias contínuas.
+Antes de enviar feedback, verifique se já existe um relato semelhante para evitar retrabalho aos desenvolvedores.
 
-Antes de enviar feedback, preste atenção se já existe o mesmo feedback para evitar problemas aos desenvolvedores. Gastar a mesma energia lendo o mesmo feedback é uma perda de tempo.
-
-O HyperCeiler deixou de ser mantido em ROM MIUI para o Android 11-13 e ROM HyperOS 1.0/2.0 para Android 13/14.
-
-> Para ROM MIUI no Android 11-12, use [esta versão](https://github.com/ReChronoRain/Cemiuiler/releases/tag/1.3.130).
+> Para dispositivos com MIUI 12/12.5/12.5E/13/14 (Android 11/12/12L), use a versão [1.3.130](https://github.com/ReChronoRain/Cemiuiler/releases/tag/1.3.130).
 >
-> Para ROM MIUI no Android 13 e ROM HyperOS 1.0, use [esta versão](https://github.com/Xposed-Modules-Repo/com.sevtinge.hyperceiler/releases/download/3866-2.5.156_20250118/HyperCeiler_2.5.156_20250118_3866_release_miui.apk).
+> Para dispositivos com MIUI 14/HyperOS 1.0 (Android 13), use a versão [2.5.156](https://github.com/ReChronoRain/HyperCeiler/releases/tag/2.5.156).
 >
-> O HyperOS 1.0/2.0 do Android 14 foi arquivado e o suporte para o Android 14 será removido a partir da versão 2.6.162.
+> Para dispositivos com HyperOS 1.0/2.0 (Android 14), use a versão [2.6.161](https://github.com/ReChronoRain/HyperCeiler/releases/tag/2.6.161).
+>
+> Para HyperOS 2.0 (Android 15), compile a partir da branch [os2](https://github.com/ReChronoRain/HyperCeiler/tree/os2) ou use a versão [2.10.166](https://github.com/ReChronoRain/HyperCeiler/releases/tag/2.10.166).
 
-## Planejamento do projeto
 
-O Xiaomi HyperOS 3 ou 4 será o ponto final deste projeto. Por enquanto, a Xiaomi incorporou seletivamente algumas das funções do Xposed em seus próprios dispositivos (pouco intuitivos), e as capacidades do módulo têm sido gradualmente reduzidas à medida que o sistema é atualizado.
+## Apoie-nos
 
-Também acompanhei o Xiaomi HyperOS evoluir, passo a passo, de algo completamente inutilizável sem root para algo quase utilizável (exceto Xiaomi Pad).
+Você pode fazer uma doação [aqui](https://www.sevtinge.com/donation) para apoiar o nosso desenvolvimento.
 
-No futuro, este módulo será amplamente adaptado ao Xiaomi HyperOS 3.0 e versões posteriores, embora não haja garantia de que todas as funcionalidades estarão disponíveis. O Xiaomi HyperOS 2 será descontinuado em futuras manutenções, devido às grandes diferenças em relação às versões mais recentes.
 
 ## Apps suportados
 
@@ -119,6 +114,21 @@ No futuro, este módulo será amplamente adaptado ao Xiaomi HyperOS 3.0 e versõ
 | Gravador                                       | com.android.soundrecorder          |
 | LPA                                            | com.miui.euicc                     |
 | Serviço de ativação do SIM Xiaomi              | com.xiaomi.simactivate.service     |
+| Mi Wallet                                      | com.mipay.wallet                        |
+| Xiaomi AI Engine                               | com.xiaomi.aicr                         |
+| Serviço de interconexão                        | com.xiaomi.mirror                       |
+| Contatos e discador                            | com.android.contacts                    |
+| Fotos e vídeos                                 | com.android.photopicker                 |
+| Pesquisa global                                | com.android.quicksearchbox              |
+| MI FIDO                                        | com.fido.asm                            |
+| Google                                         | com.google.android.googlequicksearchbox |
+| Mi Fitness                                     | com.mi.health                           |
+| Senhas                                         | com.miui.passwords                      |
+| Área de transferência e frases frequentes      | com.miui.phrase                         |
+| CarWith                                        | com.miui.carlink                        |
+| Xiaomi Hyper XiaoAi                            | com.miui.voiceassist                    |
+| Plug-in da IU do sistema                       | miui.systemui.plugin                    |
+| Xiaomi Service Framework                       | com.xiaomi.xmsf                         |
 
 </details>
 
@@ -150,54 +160,76 @@ Você pode fornecer traduções para o projeto [aqui](https://hosted.weblate.org
 - [「Android」 por Android Open Source Project, Google Inc.](https://source.android.google.cn/license)
 - [「AndroidHiddenApiBypass」 por LSPosed](https://github.com/LSPosed/AndroidHiddenApiBypass)
 - [「AndroidX」 por Android Open Source Project, Google Inc.](https://github.com/androidx/androidx)
-- [「AutoSEffSwitch」 por HChenX](https://github.com/HChenX/AutoSEffSwitch)
 - [「AntiAntiDefraud」 por MinaMichita](https://github.com/MinaMichita/AntiAntiDefraud)
+- [「AOSP Package Installer」 por tehcneko](https://github.com/Xposed-Modules-Repo/io.github.tehcneko.hyperos.aospinstaller)
+- [「AppIconLoader」 por zhanghai](https://github.com/zhanghai/AppIconLoader)
 - [「AutoNFC」 por GSWXXN](https://github.com/GSWXXN/AutoNFC)
+- [「AutoSEffSwitch」 por HChenX](https://github.com/HChenX/AutoSEffSwitch)
 - [「BypassSignCheck」 por Weverses](https://github.com/Weverses/BypassSignCheck)
+- [「ClipboardList」 por HChenX](https://github.com/HChenX/ClipboardList)
 - [「CorePatch」 por LSPosed](https://github.com/LSPosed/CorePatch)
 - [「CustoMIUIzer」 por MonwF](https://github.com/MonwF/customiuizer)
 - [「CustoMIUIzerMod」 por liyafe1997](https://github.com/liyafe1997/CustoMIUIzerMod)
-- [「ClipboardList」 por HChenX](https://github.com/HChenX/ClipboardList)
 - [「DexKit」 por LuckyPray](https://github.com/LuckyPray/DexKit)
 - [「Disable app link verify」 por tehcneko](https://github.com/Xposed-Modules-Repo/io.github.tehcneko.applinkverify)
 - [「DisableFlagSecure」 por LSPosed](https://github.com/LSPosed/DisableFlagSecure)
 - [「DisableLogRequest」 por QueallyTech](https://github.com/QueallyTech/DisableLogRequest)
-- [「EzXHelper」 por KyuubiRan](https://github.com/KyuubiRan/EzXHelper)
 - [「EzHookTool」 por lingqiqi5211](https://github.com/lingqiqi5211/EzHookTool)
+- [「EzXHelper」 por KyuubiRan](https://github.com/KyuubiRan/EzXHelper)
+- [「fcmfix」 por kooritea](https://github.com/kooritea/fcmfix)
 - [「FixMiuiMediaControlPanel」 por qqlittleice](https://github.com/qqlittleice/FixMiuiMediaControlPanel)
 - [「FocusNotifLyric」 por wuyou-123](https://github.com/wuyou-123/FocusNotifLyric)
 - [「ForegroundPin」 por HChenX](https://github.com/HChenX/ForegroundPin)
 - [「FuckNFC」 por xiaowine](https://github.com/xiaowine/FuckNFC)
+- [「FuckUnknownSourcesRestrictions」 por weixiansen574](https://github.com/weixiansen574/FuckUnknownSourcesRestrictions)
 - [「Gson」 por Android Open Source Project, Google Inc.](https://github.com/google/gson)
-- [「XiaomiHelper」 por HowieHChen](https://github.com/HowieHChen/XiaomiHelper)
+- [「HiddenApiRefinePlugin」 por RikkaApps](https://github.com/RikkaApps/HiddenApiRefinePlugin)
 - [「HideMiuiClipboardDialog」 por zerorooot](https://github.com/zerorooot/HideMiuiClipboardDialog)
+- [「HookTool」 por HChenX](https://github.com/HChenX/HookTool)
 - [「HyperFocusApi」 por ghhccghk](https://github.com/ghhccghk/HyperFocusApi)
+- [「HyperOS_FCM_Live」 por Howard20181](https://github.com/Howard20181/HyperOS_FCM_Live)
+- [「HyperOSXXL」 por YuKongA](https://github.com/YuKongA/HyperOS_XXL)
 - [「HyperSmartCharge」 por buffcow](https://github.com/buffcow/HyperSmartCharge)
 - [「HyperStar」 por YunZiA](https://github.com/YunZiA/HyperStar)
+- [「HyperStar2.0」 por YunZiA](https://github.com/YunZiA/HyperStar2.0)
 - [「Kotlin」 por JetBrains](https://github.com/JetBrains/kotlin)
+- [「libsu」 por topjohnwu](https://github.com/topjohnwu/libsu)
+- [「libxposed」 por libxposed](https://github.com/libxposed/api)
+- [「LSParanoid」 por LSPosed](https://github.com/LSPosed/LSParanoid)
+- [「LunarCalendar」 por wolfhong](https://github.com/wolfhong/LunarCalendar)
 - [「MaxFreeForm」 por YifePlayte](https://github.com/YifePlayte/MaxFreeForm)
+- [「MediaControl-BlurBg」 por YuKongA](https://github.com/YuKongA/MediaControl-BlurBg)
 - [「MediaControlOpt」 por YuKongA](https://github.com/YuKongA/MediaControlOpt)
+- [「Mi_AOSP_IME」 por Howard20181](https://github.com/Howard20181/Mi_AOSP_IME)
+- [「MiCTS」 por parallelcc](https://github.com/parallelcc/MiCTS)
+- [「MIUI Extra」 por Art-Chen](https://github.com/Art-Chen/MIUI-Extra-YukiAPI)
+- [「MIUI IME Unlock」 por RC1844](https://github.com/RC1844/MIUI_IME_Unlock)
+- [「MIUI NoGuard」 por gykkuo](https://github.com/gykkuo/MIUI_NoGuard)
+- [「MIUI 通知修复」 por tehcneko](https://github.com/Xposed-Modules-Repo/io.github.tehcneko.miuinotificationfix)
+- [「MiuiBackGestureHook」 por wxxsfxyzm](https://github.com/wxxsfxyzm/MiuiBackGestureHook)
 - [「MiuiFeature」 por MoralNorm](https://github.com/moralnorm/miui_feature)
 - [「MiuiHomeR」 por qqlittleice](https://github.com/qqlittleice/MiuiHome_R)
-- [「MIUI IME Unlock」 por RC1844](https://github.com/RC1844/MIUI_IME_Unlock)
 - [「MIUIQOL」 por chsbuffer](https://github.com/chsbuffer/MIUIQOL)
 - [「MiuiXXL」 por Wine-Network](https://github.com/Wine-Network/Miui_XXL)
-- [「HyperOSXXL」 por YuKongA](https://github.com/YuKongA/HyperOS_XXL)
-- [「MIUI 通知修复」 por tehcneko](https://github.com/Xposed-Modules-Repo/io.github.tehcneko.miuinotificationfix)
 - [「ModemPro」 por Weverse](https://github.com/Weverses/ModemPro)
 - [「NoStorageRestrict」 por DanGLES3](https://github.com/Xposed-Modules-Repo/com.github.dan.nostoragerestrict)
-- [「PortalHook」 por Haocen2004](https://github.com/Haocen2004/PortalHook)
 - [「PinningApp」 por HChenX](https://github.com/HChenX/PinningApp)
+- [「PortalHook」 por Haocen2004](https://github.com/Haocen2004/PortalHook)
+- [「QAuxiliary」 por cinit](https://github.com/cinit/QAuxiliary)
 - [「RemoveMiuiSystemSelfProtection」 por gfbjngjibn](https://github.com/gfbjngjibn/RemoveMiuiSystemSelfProtection)
+- [「SetoHook」 por SetoSkins](https://github.com/SetoSkins/SetoHook)
 - [「SettingsDontThroughTheList」 por weixiansen574](https://github.com/weixiansen574/settingsdontthroughthelist)
 - [「StarVoyager」 por hosizoraru](https://github.com/hosizoraru/StarVoyager)
 - [「SuperLyric」 por HChenX](https://github.com/HChenX/SuperLyric)
+- [「SuperLyricApi」 por HChenX](https://github.com/HChenX/SuperLyricApi)
 - [「WINI」 por ouhoukyo](https://github.com/ouhoukyo/WINI)
 - [「WOMMO」 por YifePlayte](https://github.com/YifePlayte/WOMMO)
 - [「Woobox For MIUI」 por hosizoraru](https://github.com/hosizoraru/WooBoxForMIUI)
 - [「Woobox For MIUI」 por Simplicity-Team](https://github.com/Simplicity-Team/WooBoxForMIUI)
+- [「XiaomiHelper」 por HowieHChen](https://github.com/HowieHChen/XiaomiHelper)
 - [「Xposed」 por rovo89, Tungstwenty](https://github.com/rovo89/XposedBridge)
 - [「XposedBridge」 por rovo89](https://github.com/rovo89/XposedBridge)
+- [「ZygiskNext」 por LSPosed](https://github.com/LSPosed/ZygiskNext)
 - [「.xlDownload」 por Kr328](https://github.com/Kr328/.xlDownload)
 
 [trguild_url]: https://t.me/cemiuiler_release
