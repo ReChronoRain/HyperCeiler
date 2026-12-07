@@ -1051,7 +1051,7 @@
     <string name="theme_manager_allow_download_more">允许在未登录的情况下下载更多内容</string>
     <string name="theme_manager_allow_download_more_desc">允许在未登录的情况下下载超过 10 个内容</string>
     <string name="theme_manager_force_video_wallpaper_loop">视频壁纸强制循环</string>
-    <string name="theme_manager_force_video_wallpaper_loop_desc">强制视频壁纸循环播放，不受文件名标记限制（适用于平板等设备）</string>
+    <string name="theme_manager_force_video_wallpaper_loop_desc">强制视频壁纸循环播放，不受文件名标记限制 (适用于平板等设备)</string>
     <!--万能遥控-->
     <string name="remotecontroller">万能遥控</string>
     <string name="remotecontroller_disable_ad">禁用推广</string>

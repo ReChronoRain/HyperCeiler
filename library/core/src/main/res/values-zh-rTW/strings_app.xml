@@ -972,7 +972,7 @@
     <string name="theme_manager_allow_download_more">無需登入即可允許更多下載</string>
     <string name="theme_manager_allow_download_more_desc">無需登入即可下載超過 10 個項目</string>
     <string name="theme_manager_force_video_wallpaper_loop">影片桌布強制循環</string>
-    <string name="theme_manager_force_video_wallpaper_loop_desc">強制影片桌布循環播放，不受檔案名稱標記限制（適用於平板等裝置）</string>
+    <string name="theme_manager_force_video_wallpaper_loop_desc">強制影片桌布循環播放，不受檔案名稱標記限制 (適用於平板等裝置)</string>
     <!--remotecontroller-->
     <string name="remotecontroller">萬能遙控</string>
     <string name="remotecontroller_disable_ad">停用廣告</string>
