@@ -41,6 +41,7 @@ import com.sevtinge.hyperceiler.libhook.utils.hookapi.dexkit.IDexKitList;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
@@ -1026,6 +1027,7 @@ public abstract class BaseHook {
     public static Set<XposedInterface.HookHandle> chainAllMethods(Class<?> clazz, String methodName, XposedInterface.Hooker hooker) {
         Set<XposedInterface.HookHandle> handles = new LinkedHashSet<>();
         for (Method method : Methods.find(clazz).filterByName(methodName).toList()) {
+            if (Modifier.isAbstract(method.getModifiers())) continue;
             handles.add(Hooks.intercept(method, hooker));
         }
         return handles;

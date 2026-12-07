@@ -68,14 +68,27 @@ public class UiLockApp extends BaseHook {
     private static final String[] TASKBAR_DELEGATE_CLASS_CANDIDATES = new String[] {
         "com.android.systemui.navigationbar.TaskbarDelegate"
     };
+    private static final String[] WINDOW_DECORATION_CLASS_CANDIDATES = new String[] {
+        "com.android.wm.shell.multitasking.miuimultiwinswitch.miuiwindowdecor.MiuiWindowDecoration",
+        "com.android.wm.shell.multitasking.miuimultiwinswitch.miuiwindowdecor.MiuiBaseWindowDecoration"
+    };
+    private static final String[] DOT_VIEW_CLASS_CANDIDATES = new String[] {
+        "com.android.wm.shell.multitasking.miuimultiwinswitch.miuiwindowdecor.decoration.MiuiDecorationDotView",
+        "com.android.wm.shell.multitasking.miuimultiwinswitch.miuiwindowdecor.MiuiDotView",
+        "com.android.wm.shell.multitasking.miuimultiwinswitch.miuiwindowdecor.MiuiDecorationRootView"
+    };
+    private static final String[] DECORATION_DOT_CLASS_CANDIDATES = new String[] {
+        "com.android.wm.shell.multitasking.miuimultiwinswitch.miuiwindowdecor.decoration.MiuiDecorationDot"
+    };
 
     private boolean mObserverRegistered = false;
     private View mStatusBarView;
-    private Boolean mLastLockedState = null;
+    private volatile Boolean mLastLockedState = null;
 
     private final List<WeakReference<View>> mGestureHandleViews = new ArrayList<>();
     private final List<WeakReference<Object>> mNavigationBars = new ArrayList<>();
     private final List<WeakReference<Object>> mTaskbarDelegates = new ArrayList<>();
+    private final List<WeakReference<Object>> mWindowDecorations = new ArrayList<>();
     private final Map<View, Integer> mHandleVisibilityBackup = new WeakHashMap<>();
     private final Map<View, Float> mHandleAlphaBackup = new WeakHashMap<>();
 
@@ -104,6 +117,15 @@ public class UiLockApp extends BaseHook {
         }
         for (String className : TASKBAR_DELEGATE_CLASS_CANDIDATES) {
             hookTaskbarDelegateClass(className);
+        }
+        for (String className : WINDOW_DECORATION_CLASS_CANDIDATES) {
+            hookWindowDecorationClass(className);
+        }
+        for (String className : DOT_VIEW_CLASS_CANDIDATES) {
+            hookDotViewClass(className);
+        }
+        for (String className : DECORATION_DOT_CLASS_CANDIDATES) {
+            hookDecorationDotClass(className);
         }
         if (isPad()) {
             hookLauncherProxyStopScreenPinning();
@@ -152,7 +174,9 @@ public class UiLockApp extends BaseHook {
                         putHotReloadRuntimeState(STATE_STATUS_BAR_VIEW, mStatusBarView);
                     }
                     registerObserverIfNeeded(context);
-                    updateStatusBarVisibility(context);
+                    if (Boolean.TRUE.equals(mLastLockedState)) {
+                        updateStatusBarVisibility(context);
+                    }
                 } catch (Throwable e) {
                     XposedLog.w(TAG, "StatusBarWindowController hook E: " + e);
                 }
@@ -180,8 +204,7 @@ public class UiLockApp extends BaseHook {
             @Override
             public Object intercept(XposedInterface.Chain chain) throws Throwable {
                 if (!(chain.getThisObject() instanceof View handleView)) return chain.proceed();
-                Context context = handleView.getContext();
-                if (context == null || getLockApp(context) == -1) return chain.proceed();
+                if (!isLocked(handleView)) return chain.proceed();
                 Object[] args = chain.getArgs().toArray();
                 args[0] = View.GONE;
                 return chain.proceed(args);
@@ -192,8 +215,7 @@ public class UiLockApp extends BaseHook {
             @Override
             public Object intercept(XposedInterface.Chain chain) throws Throwable {
                 if (!(chain.getThisObject() instanceof View handleView)) return chain.proceed();
-                Context context = handleView.getContext();
-                if (context == null || getLockApp(context) == -1) return chain.proceed();
+                if (!isLocked(handleView)) return chain.proceed();
                 Object[] args = chain.getArgs().toArray();
                 args[0] = 0f;
                 return chain.proceed(args);
@@ -204,8 +226,7 @@ public class UiLockApp extends BaseHook {
             @Override
             public Object intercept(XposedInterface.Chain chain) throws Throwable {
                 if (!(chain.getThisObject() instanceof View handleView)) return chain.proceed();
-                Context context = handleView.getContext();
-                if (context == null || getLockApp(context) == -1) return chain.proceed();
+                if (!isLocked(handleView)) return chain.proceed();
                 return null;
             }
         });
@@ -298,11 +319,152 @@ public class UiLockApp extends BaseHook {
         });
     }
 
+    private void hookWindowDecorationClass(String className) {
+        Class<?> decorClass = findClassIfExists(className);
+        if (decorClass == null) return;
+
+        chainAllConstructors(decorClass, new XposedInterface.Hooker() {
+            @Override
+            public Object intercept(XposedInterface.Chain chain) throws Throwable {
+                Object result = chain.proceed();
+                try {
+                    registerWindowDecoration(chain.getThisObject());
+                } catch (Throwable e) {
+                    XposedLog.w(TAG, "registerWindowDecoration E: " + e);
+                }
+                return result;
+            }
+        });
+
+        chainAllMethods(decorClass, "shouldHideCaption", new XposedInterface.Hooker() {
+            @Override
+            public Object intercept(XposedInterface.Chain chain) throws Throwable {
+                if (isLocked(chain.getThisObject())) {
+                    return true;
+                }
+                return chain.proceed();
+            }
+        });
+
+        chainAllMethods(decorClass, "relayout", new XposedInterface.Hooker() {
+            @Override
+            public Object intercept(XposedInterface.Chain chain) throws Throwable {
+                if (isLocked(chain.getThisObject())) {
+                    try {
+                        setObjectField(chain.getThisObject(), "mCaptionVisible", false);
+                    } catch (Throwable ignored) {
+                    }
+                }
+                return chain.proceed();
+            }
+        });
+
+        chainAllMethods(decorClass, "updateVisibility", new XposedInterface.Hooker() {
+            @Override
+            public Object intercept(XposedInterface.Chain chain) throws Throwable {
+                if (!chain.getArgs().isEmpty() && chain.getArgs().get(0) instanceof Boolean
+                    && isLocked(chain.getThisObject())) {
+                    Object[] args = chain.getArgs().toArray();
+                    args[0] = false;
+                    return chain.proceed(args);
+                }
+                return chain.proceed();
+            }
+        });
+
+        chainAllMethods(decorClass, "pointInView", new XposedInterface.Hooker() {
+            @Override
+            public Object intercept(XposedInterface.Chain chain) throws Throwable {
+                if (isLocked(chain.getThisObject())) {
+                    return false;
+                }
+                return chain.proceed();
+            }
+        });
+    }
+
+    private void registerWindowDecoration(Object decor) {
+        if (decor == null) return;
+        for (WeakReference<Object> reference : mWindowDecorations) {
+            if (reference.get() == decor) return;
+        }
+        mWindowDecorations.add(new WeakReference<>(decor));
+    }
+
+    private void hookDotViewClass(String className) {
+        Class<?> dotViewClass = findClassIfExists(className);
+        if (dotViewClass == null) return;
+
+        chainAllMethods(dotViewClass, "setVisibility", new XposedInterface.Hooker() {
+            @Override
+            public Object intercept(XposedInterface.Chain chain) throws Throwable {
+                if (chain.getThisObject() instanceof View view && isLocked(view)) {
+                    Object[] args = chain.getArgs().toArray();
+                    args[0] = View.GONE;
+                    return chain.proceed(args);
+                }
+                return chain.proceed();
+            }
+        });
+
+        chainAllMethods(dotViewClass, "onAttachedToWindow", new XposedInterface.Hooker() {
+            @Override
+            public Object intercept(XposedInterface.Chain chain) throws Throwable {
+                if (chain.getThisObject() instanceof View view && isLocked(view)) {
+                    view.setVisibility(View.GONE);
+                }
+                return chain.proceed();
+            }
+        });
+
+        chainAllMethods(dotViewClass, "onDraw", new XposedInterface.Hooker() {
+            @Override
+            public Object intercept(XposedInterface.Chain chain) throws Throwable {
+                if (chain.getThisObject() instanceof View view && isLocked(view)) {
+                    return null;
+                }
+                return chain.proceed();
+            }
+        });
+    }
+
+    private void hookDecorationDotClass(String className) {
+        Class<?> dotClass = findClassIfExists(className);
+        if (dotClass == null) return;
+
+        chainAllMethods(dotClass, "createHandleMenu", new XposedInterface.Hooker() {
+            @Override
+            public Object intercept(XposedInterface.Chain chain) throws Throwable {
+                if (isLocked(chain.getThisObject())) {
+                    return null;
+                }
+                return chain.proceed();
+            }
+        });
+    }
+
+    private void updateWindowDecorVisibility(boolean isLocked) {
+        Iterator<WeakReference<Object>> iterator = mWindowDecorations.iterator();
+        while (iterator.hasNext()) {
+            Object decor = iterator.next().get();
+            if (decor == null) {
+                iterator.remove();
+                continue;
+            }
+            try {
+                callMethod(decor, "setCaptionVisibility", !isLocked);
+            } catch (Throwable e) {
+                XposedLog.w(TAG, "updateWindowDecorVisibility error: " + e);
+            }
+        }
+    }
+
     private void updateStatusBarVisibility(Context context) {
         boolean isLocked = getLockApp(context) != -1;
+        boolean wasLocked = Boolean.TRUE.equals(mLastLockedState);
         boolean stateChanged = mLastLockedState == null || mLastLockedState != isLocked;
+        mLastLockedState = isLocked;
         if (stateChanged) {
-            mLastLockedState = isLocked;
             XposedLog.d(TAG, "lockState locked=" + isLocked);
         }
 
@@ -311,14 +473,13 @@ public class UiLockApp extends BaseHook {
         }
 
         updateGestureHandleVisibility(isLocked);
+        updateWindowDecorVisibility(isLocked);
 
-        if (!isLocked) {
+        if (stateChanged && wasLocked && !isLocked) {
             refreshNavigationBarPinningState();
             refreshTaskbarPinningState();
             refreshNavigationTransientState();
             refreshTaskbarTransientState();
-        }
-        if (stateChanged && !isLocked) {
             refreshStatusBarDisableFlags(context);
         }
     }
@@ -540,10 +701,25 @@ public class UiLockApp extends BaseHook {
         return null;
     }
 
+    private boolean isLocked(Object target) {
+        Boolean cached = mLastLockedState;
+        if (cached != null) {
+            return cached;
+        }
+        try {
+            Context context = resolveContext(target);
+            if (context == null) return false;
+            registerObserverIfNeeded(context);
+            return Boolean.TRUE.equals(mLastLockedState);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     public static int getLockApp(Context context) {
         try {
-            return Settings.Global.getInt(context.getContentResolver(), SETTING_KEY_LOCK_APP);
-        } catch (Settings.SettingNotFoundException e) {
+            return Settings.Global.getInt(context.getContentResolver(), SETTING_KEY_LOCK_APP, -1);
+        } catch (Throwable e) {
             XposedLog.w("LockApp", "getInt hyceiler_lock_app e: " + e);
         }
         return -1;
@@ -551,6 +727,9 @@ public class UiLockApp extends BaseHook {
 
     private synchronized void registerObserverIfNeeded(Context context) {
         if (context == null || mObserverRegistered) return;
+        if (mLastLockedState == null) {
+            mLastLockedState = getLockApp(context) != -1;
+        }
         ContentObserver contentObserver = new ContentObserver(new Handler(context.getMainLooper())) {
             @Override
             public void onChange(boolean selfChange) {
