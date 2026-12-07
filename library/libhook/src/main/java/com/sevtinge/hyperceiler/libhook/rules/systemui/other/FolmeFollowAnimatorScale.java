@@ -87,12 +87,9 @@ public class FolmeFollowAnimatorScale extends BaseHook {
         synchronized (sHookedEngines) {
             if (!sHookedEngines.add(engine)) return;
         }
-        final Field averageDelta;
-        try {
-            averageDelta = engine.getDeclaredField("mAverageDeltaNanos");
-            averageDelta.setAccessible(true);
-        } catch (NoSuchFieldException e) {
-            XposedLog.w(TAG, "FolmeEngine.mAverageDeltaNanos not found, skip: " + e);
+        final Field averageDelta = findFieldIfExists(engine, "mAverageDeltaNanos");
+        if (averageDelta == null) {
+            XposedLog.w(TAG, "FolmeEngine.mAverageDeltaNanos not found, skip");
             return;
         }
 
@@ -105,7 +102,7 @@ public class FolmeFollowAnimatorScale extends BaseHook {
                 try {
                     averageDelta.setLong(engineObj, (long) (averageDelta.getLong(engineObj) / (double) scale));
                 } catch (IllegalAccessException ignored) {
-                    // setAccessible(true) above.
+                    // findFieldIfExists returns an accessible field.
                 }
             }
         });
