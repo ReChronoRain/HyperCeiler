@@ -80,8 +80,8 @@ public final class HomeLocalWire {
             output.writeInt(dock==null?0:1);
             if(dock==null)for(int i=0;i<9;i++)output.writeInt(0);
             else {
-                // V6 adds the capsule flag without changing the Dock block length.
-                output.writeInt((dock.enabled()?1:0)|(version>=6&&dock.capsule()?2:0));
+                // The retired Dock flag stays clear for older readers.
+                output.writeInt(dock.enabled()?1:0);
                 output.writeInt(dock.mode());output.writeInt(dock.color());
                 output.writeInt(dock.height());output.writeInt(dock.margin());output.writeInt(dock.bottom());
                 output.writeInt(dock.radius());output.writeInt(dock.night());output.writeInt(dock.style());

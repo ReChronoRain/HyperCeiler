@@ -9,7 +9,7 @@
 #include "home_dock_config.h"
 
 namespace home_local_config {
-// V7 adds optional in-memory haptic waveforms. V6 adds the capsule gate to the V5 Dock flags, before unchanged HCL4. V4 added
+// V7 adds optional in-memory haptic waveforms. V6 reserved a second Dock flag bit for a retired feature. V4 added
 // native-card acknowledgement flags; V2/3/4 decode without Dock availability.
 constexpr uint32_t kMagic = 0x48435043;
 constexpr uint32_t kAck = 0x48434143;
@@ -83,7 +83,7 @@ inline bool read_snapshot(uint32_t version,std::span<const uint8_t> bytes,Snapsh
             if(flags>(version>=6?3u:1u)||(mode!=1&&mode!=3)||height>300||margin>150||bottom>150||radius>60||night>2||style>7)return false;
             next.dock={true,(flags&1)!=0,static_cast<int32_t>(mode),word(bytes.data()+12),static_cast<int32_t>(height),
                 static_cast<int32_t>(margin),static_cast<int32_t>(bottom),static_cast<int32_t>(radius),
-                static_cast<int32_t>(night),static_cast<int32_t>(style),version>=6,(flags&2)!=0};
+                static_cast<int32_t>(night),static_cast<int32_t>(style)};
         }
         bytes=bytes.subspan(kDockSize);
     }

@@ -228,7 +228,6 @@ public final class HomeLayoutNativeEndpointOS4 {
             ? segment.substring("prefs_key_".length()) : segment;
         if (key.equals("pref") || key.startsWith("home_recent_card_haptic")
             || key.equals("home_recent_card_close_haptic")
-            || HomeLayoutPrefsSnapshot.XIAOHEIZI_KEY.equals(key)
             || HomeLayoutPrefsSnapshot.DISMISS_KEY.equals(key)
             || HomeLayoutPrefsSnapshot.FREEFORM_SHORTCUT_KEY.equals(key)
             || HomeLayoutPrefsSnapshot.SHARE_APK_KEY.equals(key)
@@ -622,10 +621,6 @@ public final class HomeLayoutNativeEndpointOS4 {
                 values.put("home_recent_card_haptic_custom",custom);
                 values.put("home_recent_card_haptic_effect_id",id);
             }
-        }
-        if (extras != null && extras.getInt(HomeLayoutPrefsSnapshot.XIAOHEIZI_VERSION, 0) == 1) {
-            int enabled = extras.getInt(HomeLayoutPrefsSnapshot.XIAOHEIZI_KEY, -1);
-            if (enabled == 0 || enabled == 1) values.put(HomeLayoutPrefsSnapshot.XIAOHEIZI_KEY, enabled);
         }
         if (extras != null && extras.getInt(HomeLayoutPrefsSnapshot.DISMISS_VERSION, 0) == 1) {
             int dismiss = extras.getInt(HomeLayoutPrefsSnapshot.DISMISS_KEY, -1);

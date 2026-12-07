@@ -60,9 +60,6 @@ class HomeDockWindow : BaseHook() {
         const val METHOD_CLOSE = "close"
         const val METHOD_RELEASE = "release"
         const val WM_HANDLER = "mH"
-        /** Preference key owned by Layout -> Desktop search, not by the Dock block. */
-        const val XIAOHEIZI_KEY = "prefs_key_home_layout_xiaoheizi_enable"
-        const val XIAOHEIZI_RAGE_KEY = "prefs_key_home_layout_xiaoheizi_rage"
         const val WM_LOCK = "mGlobalLock"
         const val IS_VALID = "isValid"
         const val SET_POSITION = "setPosition"
@@ -340,16 +337,6 @@ class HomeDockWindow : BaseHook() {
         glassClient::record)
     private val nativeMotionReply = ThreadLocal<Int>()
     private val recentsStatusBar = HomeRecentsStatusBarOS4({ screenInteractive(fallback = false) }, glassClient::record)
-    /**
-     * Ask-XiaoAi capsule performance layer ("Xiaoheizi mode").
-     *
-     * <p>Idle unless the user turns it on. It is kept off every Dock path: it renders nothing
-     * itself, owns its own worker, and only borrows the launcher's SurfaceControl as a parent.
-     */
-    private val xiaoheiziLayer = XiaoheiziLayer(
-        { runCatching { service?.getObjectFieldAs<Context>("mContext") }.getOrNull() },
-        glassClient::record,
-    )
     private val layoutEndpoint = HomeLayoutNativeEndpointOS4()
     private val layoutReply = ThreadLocal<HomeLayoutNativeEndpointOS4.Snapshot>()
     private val combinedReply = ThreadLocal<HomeLayoutNativeEndpointOS4.CombinedSnapshot>()
@@ -460,19 +447,8 @@ class HomeDockWindow : BaseHook() {
         glassClient.record("glass rotation return=retained-capture-v3 pause=before-wallpaper-zoom resume=pose-committed")
         glassClient.record("glass renderer=SystemUI appLifetimeIndependent=true noFreezerExemption=true")
         val prefs = PrefsBridge.getSharedPreferences()
-        xiaoheiziLayer.enabled = prefs?.getBoolean(XIAOHEIZI_KEY, false) == true
-        xiaoheiziLayer.rage = prefs?.getBoolean(XIAOHEIZI_RAGE_KEY, false) == true
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == null || key == XIAOHEIZI_KEY || key == XIAOHEIZI_RAGE_KEY) {
-                if (glassClient.liveGeometry()?.xiaoheiziRage == null) {
-                    xiaoheiziLayer.rage = prefs?.getBoolean(XIAOHEIZI_RAGE_KEY, false) == true
-                }
-                if (glassClient.liveGeometry()?.xiaoheiziEnabled == null) {
-                    xiaoheiziLayer.enabled = prefs?.getBoolean(XIAOHEIZI_KEY, false) == true
-                }
-                glassClient.refreshGeometry(force = true)
-            }
-            if (key == null || key == XIAOHEIZI_KEY || key == XIAOHEIZI_RAGE_KEY || key.contains("home_dock_") || key.endsWith("home_other_home_mode")) {
+            if (key == null || key.contains("home_dock_") || key.endsWith("home_other_home_mode")) {
                 // Advisory only. The callback now tells us when it is worth redrawing, it is no
                 // longer what makes a value visible: the sweep and every traversal read the
                 // preferences themselves. Refresh first so the requested traversal cannot see the
@@ -487,7 +463,6 @@ class HomeDockWindow : BaseHook() {
             stopped = true
             HomeDockBackendOS4.INSTANCE.uninstall(backendController)
             recentsStatusBar.close()
-            xiaoheiziLayer.close()
             prefs?.unregisterOnSharedPreferenceChangeListener(listener)
             synchronized(layers) { layers.keys.toList().forEach { removeLayer(it) } }
             glassClient.close()
@@ -550,18 +525,6 @@ class HomeDockWindow : BaseHook() {
                 nightMode = liveGeometry.homeMode ?: resolved.nightMode
             )
         }
-        liveGeometry?.xiaoheiziRage?.let { rage ->
-            if (xiaoheiziLayer.rage != rage) {
-                xiaoheiziLayer.rage = rage
-                glassClient.record("xiaoheizi rage enabled=$rage source=provider")
-            }
-        }
-        liveGeometry?.xiaoheiziEnabled?.let { enabled ->
-            if (xiaoheiziLayer.enabled != enabled) {
-                xiaoheiziLayer.enabled = enabled
-                glassClient.record("xiaoheizi enabled=$enabled source=provider")
-            }
-        }
         if (resolved == settings) return false
         val previousStyle = settings.revealStyle
         settings = resolved
@@ -581,16 +544,6 @@ class HomeDockWindow : BaseHook() {
     /** Keeps optional scene-hook failures separate from the background's lifecycle. */
     private inner class WindowHooks(private val windowClass: Class<*>) {
         private val attrsField = windowClass.getDeclaredField("mAttrs").apply { isAccessible = true }
-        private val obscuredField = runCatching {
-            windowClass.getDeclaredField("mObscured")
-                .takeIf { it.type == Boolean::class.javaPrimitiveType }?.apply { isAccessible = true }
-        }.getOrNull()
-
-        private val capsuleEntry = XiaoheiziEntryGate()
-        private val displayFocusField = runCatching {
-            loadClass("com.android.server.wm.DisplayContent").getDeclaredField("mCurrentFocus")
-                .takeIf { windowClass.isAssignableFrom(it.type) }?.apply { isAccessible = true }
-        }.getOrNull()
 
         fun install() {
             recentsStatusBar.install(windowClass)
@@ -600,10 +553,6 @@ class HomeDockWindow : BaseHook() {
                 .createBeforeHook { param ->
                     recentsStatusBar.removed(param.thisObject)
                     synchronized(layers) {
-                        if (revealStyleWindow.get() === param.thisObject) {
-                            capsuleEntry.reset()
-                            xiaoheiziLayer.hide()
-                        }
                         removeLayer(param.thisObject)
                     }
                 }
@@ -789,8 +738,6 @@ class HomeDockWindow : BaseHook() {
                 // object reference and nothing else.
                 glassClient.bindDiagnostics(service!!.getObjectFieldAs<Context>("mContext"))
                 if (revealStyleWindow.get() !== window) {
-                    capsuleEntry.reset()
-                    xiaoheiziLayer.hide()
                     revealStyleWindow = WeakReference(window)
                     // system_server survives a launcher restart. Bypass its old 30 s style limit
                     // once per new window, asynchronously, never query under WMS/layers locks.
@@ -798,40 +745,9 @@ class HomeDockWindow : BaseHook() {
                     glassClient.refreshGeometry(force = true)
                 }
                 registerDisplayListener()
-                updateCapsule(window)
                 updateLayer(window)
                 scheduleNativeBindSweep()
             }
-        }
-
-        private fun updateCapsule(window: Any) {
-            // A cached wallpaper-backed launcher can stay visible behind a fully opaque app.
-            // WMS updates mObscured during traversal before prepareSurfaces.
-            if (!xiaoheiziLayer.enabled) {
-                capsuleEntry.reset()
-                xiaoheiziLayer.hide()
-                return
-            }
-            if (!screenInteractive() || window.callMethod("isVisible") != true
-                || obscuredField?.getBoolean(window) == true) {
-                xiaoheiziLayer.hide()
-                return
-            }
-            xiaoheiziLayer.retireChangedMode()
-            if (xiaoheiziLayer.hasEntry || !capsuleEntry.ready(SystemClock.uptimeMillis())) return
-            if (displayFocusField?.let { it.get(window.callMethod("getDisplayContent")) !== window } == true) return
-            val parent = window.callMethod("getSurfaceControl") as? SurfaceControl
-            val frame = window.callMethod("getFrame") as Rect
-            val config = settings
-            val density = (window.callMethod("getConfiguration") as Configuration).densityDpi / 160f
-            val dock = DockWindowPolicy.layout(frame.width(), frame.height(), density,
-                config.height, config.margin, config.bottom, config.radius)
-            if (parent == null || !parent.isValid || dock == null) {
-                xiaoheiziLayer.hide()
-                return
-            }
-            capsuleEntry.reset()
-            xiaoheiziLayer.show(parent, frame.width(), dock.y(), density)
         }
 
         private fun isLauncher(window: Any, attrs: WindowManager.LayoutParams): Boolean =
@@ -861,22 +777,17 @@ class HomeDockWindow : BaseHook() {
 
         private fun wallpaperCommand(endpoint: DockWallpaperEndpoint.Endpoint, param: HookParam,
             captureOnly: Boolean = false) {
-            if (stopped || (!settings.enabled && !xiaoheiziLayer.enabled)) return
+            if (stopped || !settings.enabled) return
             val wm = service ?: return
             // Session callbacks may run after WMS releases its lock. Preserve WM -> layer lock order.
             synchronized(wm.getObjectFieldAs<Any>(WM_LOCK)) {
                 synchronized(layers) {
-                    if (stopped || (!settings.enabled && !xiaoheiziLayer.enabled)) return
+                    if (stopped || !settings.enabled) return
                     val window = if (endpoint.sessionScoped()) {
                         layers.entries.firstOrNull { (_, layer) ->
                             DockWallpaperEndpoint.ownsWindow(layer.motionSession, layer.motionClient,
                                 param.thisObject, param.args[0])
-                        }?.key ?: revealStyleWindow.get()?.takeIf { target ->
-                            xiaoheiziLayer.enabled && DockWallpaperEndpoint.ownsWindow(
-                                target.getObjectFieldAs<Any>("mSession"),
-                                target.getObjectFieldAs<Any>("mClient").callMethod("asBinder"),
-                                param.thisObject, param.args[0])
-                        } ?: return
+                        }?.key ?: return
                     } else param.args[0] ?: return
                     val attrs = attrsField.get(window) as WindowManager.LayoutParams
                     if (!isLauncher(window, attrs)) return
@@ -889,16 +800,6 @@ class HomeDockWindow : BaseHook() {
                     val scale = (extras.get("scale_to") as? Number)?.toDouble() ?: return
                     val sceneAction = extras.getString("action")
                     val command = param.args[1] as String
-                    if (!captureOnly && xiaoheiziLayer.enabled && revealStyleWindow.get() === window) {
-                        when (capsuleEntry.onCommand(command, sceneAction, scale, SystemClock.uptimeMillis())) {
-                            XiaoheiziEntryGate.Decision.ARM ->
-                                wm.getObjectFieldAs<Handler>(WM_HANDLER)
-                                    .postDelayed(::requestTraversal, XiaoheiziEntryGate.SETTLE_MS)
-                            XiaoheiziEntryGate.Decision.CANCEL -> xiaoheiziLayer.hide()
-                            XiaoheiziEntryGate.Decision.IGNORE -> Unit
-                        }
-                    }
-                    if (!settings.enabled) return
                     val isSetTo = sceneAction == "setTo"
                     val overview = DockRecentsMotion.overviewTarget(command, sceneAction, scale) ?: return
                     if (captureOnly) {
@@ -1510,9 +1411,6 @@ class HomeDockWindow : BaseHook() {
                 override fun onDisplayRemoved(displayId: Int) = Unit
                 override fun onDisplayChanged(displayId: Int) {
                     if (displayId != Display.DEFAULT_DISPLAY) return
-                    if (xiaoheiziLayer.rage && !screenInteractive()) {
-                        synchronized(layers) { xiaoheiziLayer.hide() }
-                    }
                     if (layerUpdate.refreshRotationGate()) requestTraversal()
                 }
             }, handler)
@@ -1524,19 +1422,12 @@ class HomeDockWindow : BaseHook() {
 
     private val backendController = object : HomeDockBackendOS4.Legacy {
         override fun retire(window: Any, committed: java.util.function.Consumer<Boolean>) {
-            // The capsule is still driven by legacy traversal. Keep its
-            // execution backend until that feature has its native controller.
-            if (xiaoheiziLayer.enabled) { committed.accept(false); return }
             val wm = window.getObjectFieldAs<Any>("mWmService")
             val handler = wm.getObjectFieldAs<Handler>(WM_HANDLER)
             if (!handler.post {
                 runCatching {
                     synchronized(wm.getObjectFieldAs<Any>(WM_LOCK)) {
                         synchronized(layers) {
-                            if (xiaoheiziLayer.enabled) {
-                                committed.accept(false)
-                                return@post
-                            }
                             service = wm
                             recentsStatusBar.bind(window, wm)
                             cancelScheduledFrame()

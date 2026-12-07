@@ -215,12 +215,16 @@ int main(int argc,char** argv) {
     assert(decoded.local_recent_cards&&decoded.local_recent_cards->packages==std::vector<std::string>({"a.app","z.app"}));
     home_dock::Config dock;
     assert(local_dock_config(dock)&&dock==decoded.local_dock);
-    assert((dock==home_dock::Config{true,true,3,0x8844aaffu,113,31,22,45,2,7,true,true}));
+    assert((dock==home_dock::Config{true,true,3,0x8844aaffu,113,31,22,45,2,7}));
     auto corrupt=root.bytes;home_local_config::Snapshot dock_frame;
     assert(home_local_config::read_snapshot(home_local_config::kVersion,{corrupt.data()+home_local_config::kHeaderSize,
         corrupt.size()-home_local_config::kHeaderSize},dock_frame));
     const auto dock_at=dock_frame.layout.data()-corrupt.data()-4-home_local_config::kDockSize;
     assert(!dock_frame.haptic_waves);
+    assert(home_local_config::word(corrupt.data()+dock_at+4)==1);
+    home_local_config::put_word(corrupt.data()+dock_at+4,3); // Older sender set the retired flag.
+    assert(home_local_config::read_snapshot(home_local_config::kVersion,{corrupt.data()+home_local_config::kHeaderSize,
+        corrupt.size()-home_local_config::kHeaderSize},dock_frame)&&dock_frame.dock==dock);
     auto waves=load(std::string(argv[1])+"/root-wave-enabled.bin").bytes;
     auto read_waves=[&](const auto& data,home_local_config::Snapshot& packet) {
         return home_local_config::read_snapshot(home_local_config::kVersion,{data.data()+home_local_config::kHeaderSize,
@@ -313,12 +317,9 @@ int main(int argc,char** argv) {
     assert(query_config(decoded)&&!decoded.grid_enabled&&decoded.local_haptic.available&&!decoded.local_haptic.enabled&&!decoded.local_haptic.close);
     assert(local_recent_cards()&&local_recent_cards()->packages.empty());
     assert(local_dock_config(dock)&&!dock.enabled&&dock.height==150&&dock.margin==25&&dock.bottom==15&&dock.radius==30);
-    auto capsule_off=load(std::string(argv[1])+"/root-dock-without-capsule.bin");channel.reset();
-    assert(channel.feed(capsule_off.bytes.data(),capsule_off.bytes.size(),root_publish));
-    assert(local_dock_config(dock)&&dock.enabled&&dock.capsule_known&&!dock.capsule_enabled);
     auto v5=load(std::string(argv[1])+"/root-v5-enabled.bin");channel.reset();
     assert(channel.feed(v5.bytes.data(),v5.bytes.size(),root_publish));
-    assert(local_dock_config(dock)&&dock.enabled&&!dock.capsule_known&&!dock.capsule_enabled);
+    assert(local_dock_config(dock)&&dock.enabled);
     auto unavailable_dock=load(std::string(argv[1])+"/root-dock-unavailable.bin");channel.reset();
     assert(channel.feed(unavailable_dock.bytes.data(),unavailable_dock.bytes.size(),root_publish));
     assert(query_config(decoded)&&!decoded.grid_enabled&&!local_dock_config(dock)&&!dock.available);

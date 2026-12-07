@@ -13,7 +13,6 @@ struct Viewport {int32_t width,height;float density;uint32_t ui_mode;};
 enum class Command {pause,resume,fresh,refresh,sync_geometry};
 enum class Failure {temporary,unsupported};
 enum class Destination {glass,preferences};
-enum class HostKind {glass,capsule};
 struct KeyguardProtocol {uint32_t add,remove,changed;};
 struct FrameEffects {
     void*(*corner)(void*,void*,float,float)=nullptr;
@@ -47,7 +46,6 @@ public:
         AIBinder* lifetime()const; // Borrowed until Host destruction.
         bool valid()const;
         bool notify(Command command);
-        bool play_capsule(std::string& reason);
         bool unlock(int64_t epoch_ms,int32_t style,std::string& reason);
         std::optional<bool> ready(std::string& reason);
     };
@@ -59,6 +57,6 @@ public:
     bool set_effect(ASurfaceTransaction* transaction,ASurfaceControl* layer,float radius,int32_t blur);
     FrameEffects frame_effects()const;
     std::optional<Viewport> viewport(std::string& reason);
-    std::unique_ptr<Host> create(const home_dock::Bounds& bounds,bool dark,std::string& reason,HostKind kind=HostKind::glass);
+    std::unique_ptr<Host> create(const home_dock::Bounds& bounds,bool dark,std::string& reason);
 };
 }
