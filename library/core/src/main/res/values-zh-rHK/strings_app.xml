@@ -907,6 +907,8 @@
     <string name="system_settings_permission_show_app_up">顯示在其他應用程式上層權限直達</string>
     <string name="system_settings_permission_show_app_up_desc">還原舊版行為，直接跳轉對應應用程式 \"顯示在其他應用程式上層\" 的權限開關</string>
     <string name="system_settings_permission_accessibility">無障碍服務權限直達</string>
+    <string name="system_settings_permission_accessibility_whitelist">無障礙權限自動授予白名單</string>
+    <string name="system_settings_permission_accessibility_whitelist_desc">名單內的應用程式請求無障礙權限時自動開啟並關閉設定頁面</string>
     <string name="system_settings_develop_title">開發者選項</string>
     <string name="system_settings_apps_freezer">強制顯示暫停執行已緩存的應用程式</string>
     <string name="system_settings_apps_freezer_more">開啟後可在 \"開發者選項\" 中找到此功能，為強制顯示，不保證可用</string>

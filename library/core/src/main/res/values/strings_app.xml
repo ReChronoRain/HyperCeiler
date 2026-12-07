@@ -1069,6 +1069,8 @@
     <string name="system_settings_permission_show_app_up">Direct display over other apps permission</string>
     <string name="system_settings_permission_show_app_up_desc">Restore the old behavior, enter directly to the corresponding app permission of display over other apps.</string>
     <string name="system_settings_permission_accessibility">Direct accessibility service permissions</string>
+    <string name="system_settings_permission_accessibility_whitelist">Auto-grant accessibility whitelist</string>
+    <string name="system_settings_permission_accessibility_whitelist_desc">Automatically enable accessibility service and close Settings for selected apps</string>
     <string name="system_settings_develop_title">Developer options</string>
     <string name="system_settings_apps_freezer">Force showing freeze cached apps</string>
     <string name="system_settings_apps_freezer_more">Once enabled, this feature can be found in Developer options, but its functionality isn\'t guaranteed.</string>

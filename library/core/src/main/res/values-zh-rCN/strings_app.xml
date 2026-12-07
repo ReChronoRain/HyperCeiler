@@ -1030,6 +1030,8 @@
     <string name="system_settings_permission_show_app_up">显示在其他应用上层权限直达</string>
     <string name="system_settings_permission_show_app_up_desc">恢复旧版行为，直接跳转对应应用 \"显示在其他应用上层\" 的权限开关</string>
     <string name="system_settings_permission_accessibility">无障碍服务权限直达</string>
+    <string name="system_settings_permission_accessibility_whitelist">无障碍权限自动授予白名单</string>
+    <string name="system_settings_permission_accessibility_whitelist_desc">名单内的应用请求无障碍权限时自动开启并关闭设置页面</string>
     <string name="system_settings_develop_title">开发者选项</string>
     <string name="system_settings_apps_freezer">强制显示暂停执行已缓存的应用</string>
     <string name="system_settings_apps_freezer_more">开启后可在 \"开发者选项\" 中找到此功能，为强制显示，不保证可用</string>

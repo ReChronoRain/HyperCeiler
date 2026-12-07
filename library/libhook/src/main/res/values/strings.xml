@@ -174,4 +174,5 @@
     <string name="home_share_apk_preparing_split">Packaging split APKs (%1$d files)…</string>
     <string name="home_share_apk_failed">Share failed</string>
     <string name="home_share_apk_prepare_failed">Failed to prepare file</string>
+    <string name="accessibility_direct_granted">Accessibility granted: %1$s</string>
 </resources>

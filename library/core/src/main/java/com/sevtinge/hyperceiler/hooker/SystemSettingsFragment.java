@@ -19,10 +19,13 @@
 package com.sevtinge.hyperceiler.hooker;
 
 import static com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.Miui.isPad;
+import static com.sevtinge.hyperceiler.sub.SubPickerActivity.ALL_APPS_MODE;
 
+import android.content.Intent;
 import android.os.Bundle;
 import android.widget.SeekBar;
 
+import androidx.preference.Preference;
 import androidx.preference.SwitchPreference;
 
 import com.sevtinge.hyperceiler.prefs.RecommendPreference;
@@ -31,6 +34,7 @@ import com.sevtinge.hyperceiler.dashboard.DashboardFragment;
 import com.sevtinge.hyperceiler.libhook.utils.api.ToastHelper;
 import com.sevtinge.hyperceiler.common.log.AndroidLog;
 import com.sevtinge.hyperceiler.common.utils.ShellUtils;
+import com.sevtinge.hyperceiler.sub.SubPickerActivity;
 
 import fan.preference.SeekBarPreferenceCompat;
 
@@ -48,6 +52,17 @@ public class SystemSettingsFragment extends DashboardFragment {
         mUiMode = findPreference("prefs_key_system_settings_unlock_ui_mode");
 
         mUiMode.setVisible(isPad());
+
+        Preference accessibilityWhitelist = findPreference("prefs_key_system_settings_permission_accessibility_whitelist");
+        if (accessibilityWhitelist != null) {
+            accessibilityWhitelist.setOnPreferenceClickListener(preference -> {
+                Intent intent = new Intent(getActivity(), SubPickerActivity.class);
+                intent.putExtra("mode", ALL_APPS_MODE);
+                intent.putExtra("key", preference.getKey());
+                startActivity(intent);
+                return true;
+            });
+        }
 
         Bundle args1 = new Bundle();
         mRecommend = new RecommendPreference(requireContext());
