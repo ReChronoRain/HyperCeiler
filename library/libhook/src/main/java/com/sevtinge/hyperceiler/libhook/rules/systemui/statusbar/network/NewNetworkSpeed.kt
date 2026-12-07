@@ -166,7 +166,7 @@ object NewNetworkSpeed : BaseHook() {
                 resolveNetworkSpeedViewFields(cls)
                 runCatching {
                     cls.declaredMethods.filter {
-                        it.name == "updateNetworkSpeed" && it.parameterCount == 0
+                        (it.name == "updateNetworkSpeed" || it.name.startsWith("updateNetworkSpeed$")) && it.parameterCount == 0
                     }.createBeforeHooks { param ->
                         val meter = param.thisObject as? View ?: return@createBeforeHooks
                         if (SLOT_TEXT_ICON_TAG == meter.tag) return@createBeforeHooks
