@@ -62,6 +62,13 @@
                 android:data="https://github.com/Xposed-Modules-Repo/io.github.tehcneko.hyperos.aospinstaller" />
         </Preference>
         <Preference
+            android:summary="zhanghai | Apache-2.0"
+            android:title="AppIconLoader">
+            <intent
+                android:action="android.intent.action.VIEW"
+                android:data="https://github.com/zhanghai/AppIconLoader" />
+        </Preference>
+        <Preference
             android:summary="HChenX | GPL-3.0"
             android:title="AutoSEffSwitch">
             <intent
@@ -252,6 +259,13 @@
         </Preference>
         <Preference
             android:summary="YunZiA | GPL-3.0"
+            android:title="HyperStar">
+            <intent
+                android:action="android.intent.action.VIEW"
+                android:data="https://github.com/YunZiA/HyperStar" />
+        </Preference>
+        <Preference
+            android:summary="YunZiA | GPL-3.0"
             android:title="HyperStar2.0">
             <intent
                 android:action="android.intent.action.VIEW"
@@ -263,6 +277,20 @@
             <intent
                 android:action="android.intent.action.VIEW"
                 android:data="https://github.com/JetBrains/kotlin" />
+        </Preference>
+        <Preference
+            android:summary="topjohnwu | Apache-2.0"
+            android:title="libsu">
+            <intent
+                android:action="android.intent.action.VIEW"
+                android:data="https://github.com/topjohnwu/libsu" />
+        </Preference>
+        <Preference
+            android:summary="libxposed | Apache-2.0"
+            android:title="libxposed">
+            <intent
+                android:action="android.intent.action.VIEW"
+                android:data="https://github.com/libxposed/api" />
         </Preference>
         <Preference
             android:summary="LSPosed | Apache-2.0"
@@ -291,6 +319,13 @@
             <intent
                 android:action="android.intent.action.VIEW"
                 android:data="https://github.com/YuKongA/MediaControl-BlurBg" />
+        </Preference>
+        <Preference
+            android:summary="YuKongA | MIT"
+            android:title="MediaControlOpt">
+            <intent
+                android:action="android.intent.action.VIEW"
+                android:data="https://github.com/YuKongA/MediaControlOpt" />
         </Preference>
         <Preference
             android:summary="Howard20181 | GPL-3.0"
@@ -433,6 +468,13 @@
                 android:data="https://github.com/HChenX/SuperLyric" />
         </Preference>
         <Preference
+            android:summary="HChenX | GPL-3.0"
+            android:title="SuperLyricApi">
+            <intent
+                android:action="android.intent.action.VIEW"
+                android:data="https://github.com/HChenX/SuperLyricApi" />
+        </Preference>
+        <Preference
             android:summary="ouhoukyo | MIT"
             android:title="WINI">
             <intent
@@ -480,6 +522,13 @@
             <intent
                 android:action="android.intent.action.VIEW"
                 android:data="https://github.com/rovo89/XposedBridge" />
+        </Preference>
+        <Preference
+            android:summary="LSPosed | Proprietary License"
+            android:title="ZygiskNext">
+            <intent
+                android:action="android.intent.action.VIEW"
+                android:data="https://github.com/LSPosed/ZygiskNext" />
         </Preference>
         <Preference
             android:summary="Kr328 | No License"
