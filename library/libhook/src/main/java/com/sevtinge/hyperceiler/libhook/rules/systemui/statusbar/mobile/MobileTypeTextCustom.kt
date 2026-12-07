@@ -18,21 +18,37 @@
 */
 package com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.mobile
 
+import com.sevtinge.hyperceiler.common.log.XposedLog
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
-import io.github.lingqiqi5211.ezhooktool.core.findMethod
-import io.github.lingqiqi5211.ezhooktool.core.loadClass
-import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createHook
+import io.github.lingqiqi5211.ezhooktool.core.findAllMethods
+import io.github.lingqiqi5211.ezhooktool.core.loadClassOrNull
+import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createHooks
 
 object MobileTypeTextCustom : BaseHook() {
     override fun init() {
-        loadClass("com.android.systemui.statusbar.pipeline.mobile.domain.interactor.MiuiMobileIconInteractorImpl")
-            .findMethod { name("getMobileTypeName"); parameterTypes(Int::class.javaPrimitiveType!!) }
-            .createHook {
-                after {
-                    it.result =
-                        PrefsBridge.getString("system_ui_status_bar_mobile_type_custom", "ERR")
+        val interactorClass = loadClassOrNull(
+            "com.android.systemui.statusbar.pipeline.mobile.domain.interactor.MiuiMobileIconInteractorImpl"
+        ) ?: return
+        val methods = interactorClass.findAllMethods {
+            filter {
+                name == "getMobileTypeName" &&
+                    returnType == String::class.java &&
+                    parameterCount > 0 &&
+                    parameterTypes[0] == Int::class.javaPrimitiveType
+            }
+        }
+        if (methods.isEmpty()) {
+            XposedLog.w(TAG, lpparam.packageName, "getMobileTypeName not found in ${interactorClass.name}")
+            return
+        }
+        methods.createHooks {
+            after {
+                val customText = PrefsBridge.getString("system_ui_status_bar_mobile_type_custom", "")
+                if (customText.isNotEmpty()) {
+                    it.result = customText
                 }
             }
+        }
     }
 }
