@@ -1720,4 +1720,6 @@
     <string name="carlink_prefer_phone_map">強制使用手機版地圖</string>
     <string name="carlink_prefer_phone_map_desc">從 CarWith 地圖候選中隱藏已安裝的車機版地圖，優先使用高德地圖、百度地圖和騰訊地圖的手機版。切換後需重新啟動 CarWith。</string>
     <string name="home_os4_framework_label">依賴系統框架</string>
+    <string name="voiceassist_unlock_screen_trans_blacklist">解除螢幕翻譯應用程式黑名單</string>
+    <string name="voiceassist_unlock_screen_trans_blacklist_desc">移除超級小愛螢幕翻譯對微信等應用程式的限制</string>
 </resources>

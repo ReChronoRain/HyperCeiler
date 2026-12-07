@@ -1774,6 +1774,8 @@
     <!--XIAO AI-->
     <string name="voiceassist">Xiaomi Hyper XiaoAi</string>
     <string name="voiceassist_remove_screen_trans_watermark">Remove screen translate AI generated watermark</string>
+    <string name="voiceassist_unlock_screen_trans_blacklist">Unlock screen translation blacklist</string>
+    <string name="voiceassist_unlock_screen_trans_blacklist_desc">Remove app restrictions (such as WeChat) for Super XiaoAi screen translation</string>
     <!--Photos n Videos-->
     <string name="photopicker">Photos &amp; Videos</string>
     <string name="photopicker_disable_reroute">Use native file and photo picker</string>

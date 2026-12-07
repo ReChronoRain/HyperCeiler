@@ -1724,6 +1724,8 @@
     <!--超级小爱-->
     <string name="voiceassist">超级小爱</string>
     <string name="voiceassist_remove_screen_trans_watermark">移除屏幕翻译 \"AI 生成\" 水印</string>
+    <string name="voiceassist_unlock_screen_trans_blacklist">解除屏幕翻译应用黑名单</string>
+    <string name="voiceassist_unlock_screen_trans_blacklist_desc">移除超级小爱屏幕翻译对微信等应用的限制</string>
     <!--照片和视频-->
     <string name="photopicker">照片和视频</string>
     <string name="photopicker_disable_reroute">使用原生照片和文件选择器</string>
