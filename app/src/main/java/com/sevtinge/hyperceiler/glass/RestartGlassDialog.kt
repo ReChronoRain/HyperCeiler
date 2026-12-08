@@ -2,11 +2,13 @@ package com.sevtinge.hyperceiler.glass
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -25,18 +27,19 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 @Composable
 internal fun RestartGlassDialog(show: Boolean, backdrop: Backdrop, title: String, message: String?,
                                choices: Array<out String>, initialSelection: BooleanArray, multiSelect: Boolean, showCancel: Boolean, confirmLabel: String,
-                               dismiss: () -> Unit, confirm: (IntArray) -> Unit) {
+                               dismiss: () -> Unit, onDismissFinished: () -> Unit, confirm: (IntArray) -> Unit) {
     var selected by remember { mutableStateOf(initialSelection.indices.filter { initialSelection[it] }.toSet()) }
     Scaffold(containerColor = Color.Transparent) {
         GlassDialog(show = show, onDismissRequest = { if (showCancel) dismiss() }, backdrop = backdrop,
-            title = title, summary = if (showCancel) message else null) {
+            onDismissFinished = onDismissFinished, title = title, summary = if (showCancel) message else null) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!showCancel && !message.isNullOrEmpty()) {
                     Text(message, Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                         color = MiuixTheme.colorScheme.onSurface)
                 }
                 if (choices.isNotEmpty()) {
-                    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(if (multiSelect) 0.dp else 10.dp)) {
                         if (multiSelect) {
                             val all = selected.size == choices.size
                             ChoiceRow(stringResource(R.string.miuix_appcompat_action_mode_select_all), all) {
@@ -71,7 +74,9 @@ internal fun RestartGlassDialog(show: Boolean, backdrop: Backdrop, title: String
 @Composable
 private fun ChoiceRow(label: String, checked: Boolean, toggle: () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-        .toggleable(checked, role = Role.Checkbox) { toggle() },
+        .clip(RoundedCornerShape(16.dp))
+        .toggleable(checked, role = Role.Checkbox) { toggle() }
+        .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f), color = MiuixTheme.colorScheme.onSurface)
         Checkbox(ToggleableState(checked), onClick = null)

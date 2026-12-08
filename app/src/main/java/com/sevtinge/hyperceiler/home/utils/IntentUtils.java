@@ -18,7 +18,7 @@ public class IntentUtils {
             var glass = com.sevtinge.hyperceiler.glass.GlassPopupHost.of(fragmentActivity);
             if (glass != null) {
                 var view = CustomOrderFragment.createContent(fragmentActivity.getLayoutInflater(), null, glass::dismiss, callBack);
-                if (glass.showSheet(view, () -> {
+                if (glass.showSheet(view, true, () -> {
                     isBottomSheetDismissed = true;
                     callBack.onDismiss();
                 })) return;

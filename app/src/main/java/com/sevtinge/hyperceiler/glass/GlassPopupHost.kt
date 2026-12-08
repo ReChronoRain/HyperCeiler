@@ -118,14 +118,14 @@ class GlassPopupHost private constructor(private val activity: Activity) {
         val items: List<GlassMenuItem>,
     ) : HostPopup()
 
-    private class SheetPopup(val content: View, val onClosed: Runnable) : HostPopup()
+    private class SheetPopup(val content: View, val dismissible: Boolean, val onClosed: Runnable) : HostPopup()
 
-    fun showSheet(view: View, onClosed: Runnable): Boolean {
+    fun showSheet(view: View, dismissible: Boolean, onClosed: Runnable): Boolean {
         // The View-based sheet exposes its nested controls directly to touch exploration.
         if (activity.getSystemService(android.view.accessibility.AccessibilityManager::class.java)
                 ?.isTouchExplorationEnabled == true) return false
         if (activity.isFinishing || activity.isDestroyed || !canHost(activity.window.decorView) || !attach()) return false
-        return present(SheetPopup(view, onClosed))
+        return present(SheetPopup(view, dismissible, onClosed))
     }
 
     private class DialogPopup(val title: String, val message: String?, val choices: Array<out String>,
@@ -171,7 +171,7 @@ class GlassPopupHost private constructor(private val activity: Activity) {
         val popup = state.popup ?: return
         if (!popup.show) return
         popup.show = false
-        // Keep the popup composed until its exit animation has faded out.
+        if (popup is SheetPopup || popup is DialogPopup) return
         overlayView.postDelayed({
             if (state.popup === popup && !popup.show) state.popup = null
         }, POPUP_EXIT_MS)
@@ -234,16 +234,18 @@ class GlassPopupHost private constructor(private val activity: Activity) {
                         onDispose { dispatcher.dispose() }
                     }
                     CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides owner) {
+                        val finish: () -> Unit = { if (state.popup === popup && !popup.show) state.popup = null }
                         if (popup is SheetPopup) {
                             DisposableEffect(popup) { onDispose { popup.onClosed.run() } }
                             Scaffold(containerColor = Color.Transparent) {
                                 GlassBottomSheet(show = popup.show, backdrop = backdrop, onDismissRequest = ::dismiss,
-                                    allowDismiss = false, enableNestedScroll = false, insideMargin = DpSize.Zero) {
+                                    allowDismiss = popup.dismissible, enableNestedScroll = popup.dismissible,
+                                    onDismissFinished = finish, insideMargin = DpSize.Zero) {
                                     AndroidView(factory = { popup.content }, modifier = Modifier.fillMaxWidth())
                                 }
                             }
                         } else if (popup is DialogPopup) RestartGlassDialog(popup.show, backdrop, popup.title, popup.message,
-                            popup.choices, popup.initialSelection, popup.multiSelect, popup.showCancel, popup.confirmLabel, ::dismiss) { indices ->
+                            popup.choices, popup.initialSelection, popup.multiSelect, popup.showCancel, popup.confirmLabel, ::dismiss, finish) { indices ->
                             if (state.popup === popup && popup.show) {
                                 dismiss()
                                 popup.onConfirm.accept(indices)

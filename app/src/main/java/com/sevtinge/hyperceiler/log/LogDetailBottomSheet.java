@@ -140,7 +140,7 @@ public class LogDetailBottomSheet extends BottomSheetModal {
         copyButton.setOnClickListener(v -> copyLogEntry(entry));
 
         var glass = com.sevtinge.hyperceiler.glass.GlassPopupHost.of(mActivity);
-        if (glass != null && glass.showSheet(view, () -> {})) {
+        if (glass != null && glass.showSheet(view, false, () -> {})) {
             cancelButton.setOnClickListener(v -> glass.dismiss());
             return;
         }
