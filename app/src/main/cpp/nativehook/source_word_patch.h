@@ -61,9 +61,10 @@ template<class Ops> bool settle_source_word(SourceWordPatch& site, Ops& ops) {
 }
 
 template<size_t N, class Factory> bool settle_source_words(std::array<SourceWordPatch,N>& sites,
-    Factory factory) {
+    Factory factory, size_t count = N) {
     bool settled = true;
-    for (auto& site : sites) {
+    for (size_t i = 0; i < count && i < N; ++i) {
+        auto& site = sites[i];
         if (!site.pending()) continue;
         auto ops = factory(site);
         if (!settle_source_word(site,ops)) settled = false;
@@ -71,21 +72,24 @@ template<size_t N, class Factory> bool settle_source_words(std::array<SourceWord
     return settled;
 }
 
+// A bank whose length is decided by the installed image occupies the leading
+// `count` entries; the remaining slots stay untouched and unowned.
 template<size_t N, class Factory> bool apply_source_words(std::array<SourceWordPatch,N>& sites,
-    bool enabled, Factory factory) {
+    bool enabled, Factory factory, size_t count = N) {
+    if (count > N) return false;
     // Whole-bank shape preflight precedes any IO, recovery or mutation.
-    for (size_t i = 0; i < N; ++i) {
+    for (size_t i = 0; i < count; ++i) {
         if (!valid_source_word(sites[i])) return false;
         for (size_t j = 0; j < i; ++j) if (sites[i].address == sites[j].address) return false;
     }
-    if (!settle_source_words(sites,factory)) return false;
+    if (!settle_source_words(sites,factory,count)) return false;
     std::array<uint32_t,N> before{};
-    for (size_t i = 0; i < N; ++i) {
+    for (size_t i = 0; i < count; ++i) {
         auto ops = factory(sites[i]);
         if (!ops.Read(sites[i].address,before[i]) || (before[i] != sites[i].original
             && (!sites[i].owned || before[i] != sites[i].ownedWord))) return false;
     }
-    for (size_t i = 0; i < N; ++i) {
+    for (size_t i = 0; i < count; ++i) {
         auto& site = sites[i]; const uint32_t wanted = enabled ? site.replacement : site.original;
         if (before[i] == wanted) continue;
         // Record the previous bank state BEFORE even a potentially failing syscall.
@@ -94,21 +98,24 @@ template<size_t N, class Factory> bool apply_source_words(std::array<SourceWordP
         const auto result = WriteCodeWord(ops,site.address,before[i],wanted,before[i]);
         site.recovery = result.recovery;
         if (!result.complete) {
-            (void)settle_source_words(sites,factory); return false;
+            (void)settle_source_words(sites,factory,count); return false;
         }
         site.ownedWord = wanted; site.owned = true;
     }
-    for (auto& site : sites) {
+    for (size_t i = 0; i < count; ++i) {
+        auto& site = sites[i];
         auto ops = factory(site); uint32_t current = 0;
         if (!ops.Read(site.address,current) || current != (enabled ? site.replacement : site.original)) {
-            (void)settle_source_words(sites,factory); return false;
+            (void)settle_source_words(sites,factory,count); return false;
         }
     }
     for (auto& site : sites) site.rollbackPending = false;
     return true;
 }
-template<size_t N> bool source_words_owned(const std::array<SourceWordPatch,N>& sites) {
-    for (const auto& site : sites) if (site.owned || site.pending()) return true;
+template<size_t N> bool source_words_owned(const std::array<SourceWordPatch,N>& sites,
+    size_t count = N) {
+    for (size_t i = 0; i < count && i < N; ++i)
+        if (sites[i].owned || sites[i].pending()) return true;
     return false;
 }
 } // namespace nhk

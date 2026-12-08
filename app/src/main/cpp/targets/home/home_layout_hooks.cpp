@@ -13,6 +13,7 @@ extern "C" void hc_home_diagnostic_sample();
 #include "home_animation_feature_resolver.h"
 #include "home_widget_feature_resolver.h"
 #include "home_title_feature_resolver.h"
+#include "home_title_text_site.h"
 #include "home_custom_title_feature.h"
 #include "home_grid_feature_resolver.h"
 #include "home_dock_position_feature.h"
@@ -364,6 +365,11 @@ int64_t hc_drawer_font_widget=0,hc_drawer_font_frame=0,hc_drawer_font_field=0;
 int64_t hc_drawer_height_widget=0,hc_drawer_height_frame=0,hc_drawer_height_field=0;
 int64_t hc_desktop_font_field=0,hc_desktop_widget_frame=0,hc_desktop_font_frame=0,hc_desktop_config_field=0,hc_desktop_config_flag=0;
 int64_t hc_desktop_height_text_field=0,hc_desktop_height_field=0,hc_desktop_height_frame=0;
+int64_t hc_desktop_box_height_frame=0,hc_desktop_box_slot=0,hc_desktop_box_field=0;
+void hc_desktop_title_box_entry();
+void *hc_desktop_title_box_original = nullptr;
+uintptr_t hc_desktop_title_box_continue = 0;
+uint64_t hc_desktop_box_hits = 0;
 uint64_t hc_title_empty_pool=0,hc_indicator_empty_pool=0;
 int64_t hc_indicator_slide_widget_frame=0,hc_indicator_slide_state_frame=0,hc_indicator_slide_type_field=0;
 void hc_drawer_title_entry();
@@ -376,12 +382,14 @@ uintptr_t hc_drawer_title_caller = 0;
 uintptr_t hc_drawer_title_continue = 0;
 uint32_t hc_drawer_title_sp = 12;
 uint32_t hc_drawer_title_override = 0;
+uint64_t hc_drawer_title_hits = 0, hc_drawer_title_height_hits = 0;
 void hc_desktop_title_entry();
 void *hc_desktop_title_original = nullptr;
 uintptr_t hc_desktop_title_continue = 0;
 uint32_t hc_desktop_title_sp = 12;
 double hc_shared_drawer_title_baseline = 12.0;
 double hc_desktop_title_baseline = 12.0; // Native scalar only, written by the Dart UI builder.
+uint64_t hc_desktop_title_hits = 0, hc_desktop_title_drawer_hits = 0;
 void hc_desktop_title_height_entry();
 void *hc_desktop_title_height_original = nullptr;
 uintptr_t hc_desktop_title_height_continue = 0;
@@ -1847,9 +1855,13 @@ bool ensure_runtime_features() {
             g_runtime_features.close=home_layout::features::folder_close_feature(*code,icon);
             g_runtime_features.app_return=home_layout::features::folder_return_feature(*code,icon);
         }
-        if(g_runtime_features.icon&&__atomic_load_n(&hc_title_custom_enabled,__ATOMIC_ACQUIRE)) {
+        if(g_runtime_features.icon&&(__atomic_load_n(&hc_title_custom_enabled,__ATOMIC_ACQUIRE)
+            ||g_dock_title_requested.load(std::memory_order_acquire)==1
+            ||g_title_desktop_sp.load(std::memory_order_acquire)!=12
+            ||g_title_drawer_sp.load(std::memory_order_acquire)!=12)) {
             g_runtime_features.dock_title=home_layout::features::dock_title_feature(*code);
-            if(g_runtime_features.dock_title)g_runtime_features.custom_title=home_layout::features::custom_title_feature(*code,*g_runtime_features.icon,*g_runtime_features.dock_title);
+            if(g_runtime_features.dock_title&&__atomic_load_n(&hc_title_custom_enabled,__ATOMIC_ACQUIRE))
+                g_runtime_features.custom_title=home_layout::features::custom_title_feature(*code,*g_runtime_features.icon,*g_runtime_features.dock_title);
         }
         // Folder dimension objects and Observer widgets are cached during the
         // same first layout as ordinary icons. A worker-only hook can install
@@ -4271,6 +4283,10 @@ bool bind_drawer_title() {
         reinterpret_cast<void *>(hc_drawer_title_height_entry), &hc_drawer_title_height_original,
         height_source, height_words};
     g_drawer_title_bound = true;
+    __android_log_print(ANDROID_LOG_INFO,kTag,
+        "drawer title bound owner=%#x font=%#x height=%#x sp=%d override=%u",
+        caller,font_offset,height_offset,g_title_drawer_sp.load(std::memory_order_acquire),
+        __atomic_load_n(&hc_drawer_title_override,__ATOMIC_ACQUIRE));
     return true;
 }
 
@@ -4387,7 +4403,8 @@ bool g_widget_move_checked = false;
 bool g_widget_move_enabled = false;
 bool g_widget_move_known = true;
 std::array<nhk::SourceWordPatch,2> g_widget_move_words{};
-std::array<nhk::SourceWordPatch,4> g_dock_title_words{};
+std::array<nhk::SourceWordPatch,2*home_layout::kMaxDockTitleGates> g_dock_title_words{};
+size_t g_dock_title_word_count = 0;
 std::atomic_flag g_dock_title_busy = ATOMIC_FLAG_INIT;
 bool g_dock_title_generation_valid = false;
 bool g_dock_title_model_bound=false;
@@ -4435,7 +4452,8 @@ void refresh_scalar_generation(const std::vector<nhk::ExecutableMapping>& invent
     if (claim(g_dock_title_busy)) {
         Release release{held == &g_dock_title_busy ? nullptr : &g_dock_title_busy};
         if (g_dock_title_words[0].address)
-            g_dock_title_generation_valid = std::all_of(g_dock_title_words.begin(),g_dock_title_words.end(),
+            g_dock_title_generation_valid = std::all_of(g_dock_title_words.begin(),
+                g_dock_title_words.begin()+g_dock_title_word_count,
                 [&](const auto& site) { return site.address && (site.pending() || matches(site)); });
     }
     if (claim(g_auto_close_busy)) {
@@ -4575,14 +4593,17 @@ bool sync_dock_titles(bool enabled) {
     struct Release {~Release(){g_dock_title_busy.clear(std::memory_order_release);}} release;
     if(!g_dart || (!enabled && !g_dock_title_words[0].address))return !enabled;
     if(!g_dock_title_words[0].address) {
-        std::array<nhk::SourceWordPatch,4> prepared{};size_t next=0;
+        std::array<nhk::SourceWordPatch,2*home_layout::kMaxDockTitleGates> prepared{};size_t next=0;
         bool compatible=ensure_runtime_features()&&g_runtime_features.dock_title.has_value();
+        size_t expected=0;
         for(size_t builder=0;compatible && builder<2;++builder) {
             const auto& feature=g_runtime_features.dock_title->builders[builder];
             const uint32_t va=feature.va;const auto& plan=feature.plan;
+            expected+=plan.gates.size();
             for(size_t i=0;compatible && i<plan.gates.size();++i) {
                 const auto gate=plan.gates[i];
-                if(gate.offset>UINT32_MAX-va || g_dart->load_base>UINTPTR_MAX-va-gate.offset) {
+                if(next==prepared.size() || gate.offset>UINT32_MAX-va
+                    || g_dart->load_base>UINTPTR_MAX-va-gate.offset) {
                     compatible=false;break;
                 }
                 const uint32_t site=va+uint32_t(gate.offset);
@@ -4596,8 +4617,9 @@ bool sync_dock_titles(bool enabled) {
                 prepared[next++]={address,feature.original[i],gate.replacement,*source};
             }
         }
-        if(compatible && next==prepared.size()) {
-            g_dock_title_words=prepared;g_dock_title_generation_valid=true;
+        if(compatible && next && next==expected) {
+            g_dock_title_words=prepared;g_dock_title_word_count=next;
+            g_dock_title_generation_valid=true;
         }
     }
     bool applied=false;
@@ -4608,10 +4630,20 @@ bool sync_dock_titles(bool enabled) {
         }
         const auto factory=[](const nhk::SourceWordPatch& site){return nhk::SourceWordOps{site.address,site.source};};
         bool protected_words=true;
-        if(enabled)for(const auto& site:g_dock_title_words)
-            if(!slot_host().protect_range || !slot_host().protect_range(site.address,4))protected_words=false;
+        if(enabled)for(size_t i=0;i<g_dock_title_word_count;++i)
+            if(!slot_host().protect_range
+                || !slot_host().protect_range(g_dock_title_words[i].address,4))protected_words=false;
         if(g_dock_title_generation_valid && protected_words)
-            applied=nhk::apply_source_words(g_dock_title_words,enabled,factory);
+            applied=nhk::apply_source_words(g_dock_title_words,enabled,factory,g_dock_title_word_count);
+        if(enabled && !applied) {
+            static bool declined=false;
+            if(!declined) {
+                declined=true;
+                __android_log_print(ANDROID_LOG_WARN,kTag,
+                    "dock title publication declined generation=%d protected=%d sites=%zu",
+                    g_dock_title_generation_valid,protected_words,g_dock_title_word_count);
+            }
+        }
     }
     g_dock_title_patches_ready.store(enabled&&applied,std::memory_order_release);
     publish_dock_title_model();
@@ -4619,8 +4651,8 @@ bool sync_dock_titles(bool enabled) {
     if(!g_dock_title_reported || g_dock_title_request!=enabled || g_dock_title_result!=applied) {
         g_dock_title_reported=true;g_dock_title_request=enabled;g_dock_title_result=applied;
         __android_log_print(applied?ANDROID_LOG_INFO:ANDROID_LOG_WARN,kTag,
-            "dock title source-word requested=%d applied=%d compatible=%d sites=4 builders=shortcut/progress alpha=hotseat-only model=unchanged",
-            enabled,applied,g_dock_title_words[0].address!=0);
+            "dock title source-word requested=%d applied=%d compatible=%d sites=%zu builders=shortcut/progress alpha=hotseat-only model=unchanged",
+            enabled,applied,g_dock_title_words[0].address!=0,g_dock_title_word_count);
     }
     static std::array<uint64_t,4> previous{};static unsigned reports=0;
     const std::array<uint64_t,4> hits{__atomic_load_n(&hc_dock_title_model_hits[0],__ATOMIC_RELAXED),
@@ -4701,67 +4733,141 @@ bool settle_scalar_pending() {
     const auto factory = [](const nhk::SourceWordPatch& site) {
         return nhk::SourceWordOps{site.address,site.source};
     };
-    const auto settle = [&](auto& sites, std::atomic_flag& busy) {
+    const auto settle = [&](auto& sites, std::atomic_flag& busy, size_t count) {
         if (busy.test_and_set(std::memory_order_acquire)) return false;
         struct Release {
             std::atomic_flag& flag;
             ~Release() { flag.clear(std::memory_order_release); }
         } release{busy};
-        return nhk::settle_source_words(sites,factory);
+        return nhk::settle_source_words(sites,factory,count);
     };
-    const bool capacity = settle(g_capacity_words,g_capacity_busy);
-    const bool widget = settle(g_widget_move_words,g_widget_move_busy);
-    const bool auto_close = settle(g_auto_close_words,g_auto_close_busy);
-    const bool dock_title = settle(g_dock_title_words,g_dock_title_busy);
+    const bool capacity = settle(g_capacity_words,g_capacity_busy,g_capacity_words.size());
+    const bool widget = settle(g_widget_move_words,g_widget_move_busy,g_widget_move_words.size());
+    const bool auto_close = settle(g_auto_close_words,g_auto_close_busy,g_auto_close_words.size());
+    const bool dock_title = settle(g_dock_title_words,g_dock_title_busy,g_dock_title_word_count);
     return capacity && widget && auto_close && dock_title;
 }
 
-/* Inject the exact inlined load that _buildTextWidget actually uses. It is a different cache
- * from GridController.textSize; changing that getter's field does not change rendered titles.
+bool desktop_title_declined(unsigned stage,unsigned detail) {
+    static unsigned reported = UINT_MAX;
+    const unsigned state = stage * 16 + detail;
+    if (reported != state) {
+        reported = state;
+        __android_log_print(ANDROID_LOG_WARN,kTag,
+            "desktop/drawer text unavailable stage=%u detail=%u; stock text size retained",stage,detail);
+    }
+    return false;
+}
+
+/* Inject the exact inlined load the shortcut text builder actually uses. It is a different
+ * cache from GridController.textSize; changing that getter's field does not change rendered
+ * titles. The builder is the one the Dock-title contract already proved, and every field,
+ * frame slot and branch operand below is read out of the installed instructions.
  * No heap/config mutation, allocation, GC call or background writer is involved. */
 bool bind_desktop_title() {
     if (g_desktop_title_bound) return true;
     if (!g_dart || (g_title_desktop_sp.load(std::memory_order_acquire) == 12
         && g_title_drawer_sp.load(std::memory_order_acquire) == 12)) return false;
-    uint32_t va = 0, size = 0;
-    if (!home_layout_engine::HomeLayoutEngineFindSymbol("ShortcutIconWidget._buildTextWidget", &va, &size)) return false;
-    // Both desktop and modern drawer use this builder. Only the drawer/search creates
-    // customShortcutIconConfig (true at +0xb); preserve independent settings at that branch.
-    uint32_t custom = 0, custom_size = 0;
-    std::vector<uint32_t> custom_code;
-    uint32_t font_offset = 0, height_offset = 0, config_offset = 0;
+    if (!ensure_runtime_features() || !g_runtime_features.dock_title) return desktop_title_declined(0,0);
+    using namespace home_dynamic;
+    namespace site = home_layout::features;
+    // Both desktop and drawer text use this builder. The custom-config branch that
+    // separates them is proved here from its own loads, decompressions and bit test.
+    uint32_t va = 0;
+    size_t font_offset = 0;
     std::vector<uint32_t> body;
-    constexpr uint32_t config_pattern[]={0xb8007001,0x910082c1,0xb800b001};
-    constexpr uint32_t font_pattern[]={0xfc443000,0xf85f83a0,0xfc1a83a0,0xb8417001,0x8b1c8021,0xb840b022,0x8b1c8042};
-    constexpr uint32_t height_pattern[]={0xb846f001,0x8b1c8021,0xfc427020,0xfc1a03a0};
-    if (!home_layout_engine::HomeLayoutEngineFindSymbol("ShortcutIconWidgetConfig.customShortcutIconConfig", &custom, &custom_size)
-        || !dartscan::body(custom, custom_code) || custom_code.empty() || custom_code[0] != kDartPrologue
-        || !home_dynamic::unique(custom_code,config_pattern,3,config_offset)
-        || !dartscan::body(va,body) || !home_dynamic::unique(body,font_pattern,7,font_offset)
-        || !home_dynamic::unique(body,height_pattern,4,height_offset)
-        || home_dynamic::imm9(custom_code[config_offset/4+2])!=home_dynamic::imm9(body[font_offset/4+5])) return false;
+    unsigned producers = 0;
+    for (const auto& builder : g_runtime_features.dock_title->builders) {
+        const std::vector<uint32_t>& candidate = builder.words;
+        if (candidate.empty()) continue;
+        for (size_t i = 1; i + 7 < candidate.size(); ++i) {
+            if (!site::title_font_producer(candidate,builder.va,i)) continue;
+            if (++producers > 1) return desktop_title_declined(1,producers);
+            va = builder.va; font_offset = i * 4; body = candidate;
+        }
+    }
+    if (producers != 1) return desktop_title_declined(1,producers);
+    // The line box either caches a stock height of its own, or derives it from the
+    // selected font. Only the first case needs a second hook.
+    size_t height_offset = 0;
+    unsigned heights = 0;
+    for (size_t i = 0; i + 4 < body.size(); ++i) {
+        if (!site::title_stored_height(body,i)) continue;
+        if (++heights > 1) return desktop_title_declined(2,heights);
+        height_offset = i * 4;
+    }
+    const bool stored_height = heights == 1;
+    size_t box_offset = 0;
+    int32_t box_height_frame = 0, box_slot = 0, box_field = 0;
+    if (!stored_height) {
+        // This builder reloads the selected font before calling the stock height getter.
+        const int32_t font_frame = home_dynamic::imm9(body[font_offset / 4 + 2]);
+        unsigned consumers = 0;
+        size_t consumer_at = 0;
+        for (size_t i = font_offset / 4 + 7; i + 4 < body.size(); ++i) {
+            if (site::title_font_consumer(body,va,i,font_frame)) { ++consumers; consumer_at = i; }
+        }
+        if (consumers != 1) return desktop_title_declined(3,consumers);
+        // That getter returns a line-box height of its own: it never reads the font
+        // argument, so a larger font would be clipped to the stock box. Scale the
+        // frame local it produced, in the first call-free window on the same
+        // straight-line run. The window is the allocation initialiser that follows
+        // the store; its own slot and field are read out of the installed words.
+        box_height_frame = home_dynamic::imm9(body[consumer_at + 4]);
+        unsigned boxes = 0;
+        for (size_t k = consumer_at + 5; k + 4 <= body.size(); ++k) {
+            bool branch = false;
+            for (size_t j = k; j < k + 4; ++j) branch |= site::title_control_transfer(body[j]);
+            if (branch) break;
+            if (site::title_window_calls(body,va,k)) continue;
+            if (!site::title_box_window(body,k)) continue;
+            if (++boxes > 1) return desktop_title_declined(6,boxes);
+            box_offset = k * 4;
+            box_slot = home_dynamic::imm9(body[k+2]);
+            box_field = home_dynamic::imm9(body[k+3]);
+        }
+        if (boxes != 1) return desktop_title_declined(6,boxes);
+    }
     uintptr_t height_address = 0;
     nhk::CodeSource height_source{};
     Words height_words{};
-    if (!bind_dart_target(va + height_offset, height_address, height_source, height_words)
-        || height_address > UINTPTR_MAX - 16) return false;
+    const size_t height_site = stored_height ? height_offset : box_offset;
+    if ((!bind_dart_target(va + height_site, height_address, height_source, height_words)
+        || height_address > UINTPTR_MAX - 16)) return desktop_title_declined(4,0);
     uintptr_t address = 0;
     nhk::CodeSource source{};
     Words words{};
     if (!bind_dart_target(va + font_offset, address, source, words)
-        || address > UINTPTR_MAX - 16) return false;
-    hc_desktop_font_field=home_dynamic::imm9(body[font_offset/4]);hc_desktop_widget_frame=home_dynamic::imm9(body[font_offset/4+1]);
-    hc_desktop_font_frame=home_dynamic::imm9(body[font_offset/4+2]);hc_desktop_config_field=home_dynamic::imm9(body[font_offset/4+3]);
+        || address > UINTPTR_MAX - 16) return desktop_title_declined(5,0);
+    hc_desktop_font_field=home_dynamic::imm9(body[font_offset/4]);
+    hc_desktop_widget_frame=home_dynamic::imm9(body[font_offset/4+1]);
+    hc_desktop_font_frame=home_dynamic::imm9(body[font_offset/4+2]);
+    hc_desktop_config_field=home_dynamic::imm9(body[font_offset/4+3]);
     hc_desktop_config_flag=home_dynamic::imm9(body[font_offset/4+5]);
-    hc_desktop_height_text_field=home_dynamic::imm9(body[height_offset/4]);hc_desktop_height_field=home_dynamic::imm9(body[height_offset/4+2]);
-    hc_desktop_height_frame=home_dynamic::imm9(body[height_offset/4+3]);
     hc_desktop_title_continue = address + 16;
     g_slots[kDesktopTitleSlot] = {address, reinterpret_cast<void *>(hc_desktop_title_entry),
         &hc_desktop_title_original, source, words};
-    hc_desktop_title_height_continue = height_address + 16;
-    g_slots[kDesktopTitleHeightSlot] = {height_address,
-        reinterpret_cast<void *>(hc_desktop_title_height_entry), &hc_desktop_title_height_original,
-        height_source, height_words};
+    if (stored_height) {
+        hc_desktop_height_text_field=home_dynamic::imm9(body[height_offset/4]);
+        hc_desktop_height_field=home_dynamic::imm9(body[height_offset/4+2]);
+        hc_desktop_height_frame=home_dynamic::imm9(body[height_offset/4+3]);
+        hc_desktop_title_height_continue = height_address + 16;
+        g_slots[kDesktopTitleHeightSlot] = {height_address,
+            reinterpret_cast<void *>(hc_desktop_title_height_entry), &hc_desktop_title_height_original,
+            height_source, height_words};
+    } else {
+        hc_desktop_box_height_frame=box_height_frame;
+        hc_desktop_box_slot=box_slot;
+        hc_desktop_box_field=box_field;
+        hc_desktop_title_box_continue = height_address + 16;
+        g_slots[kDesktopTitleHeightSlot] = {height_address,
+            reinterpret_cast<void *>(hc_desktop_title_box_entry), &hc_desktop_title_box_original,
+            height_source, height_words};
+    }
+    __android_log_print(ANDROID_LOG_INFO,kTag,
+        "desktop/drawer text bound owner=%#x font=%#zx stored_height=%d frame=%d flag=%d box=%#zx/%d",
+        va,font_offset,stored_height,int(hc_desktop_font_frame),int(hc_desktop_config_flag),
+        box_offset,int(box_height_frame));
     g_desktop_title_bound = true;
     return true;
 }
@@ -5579,7 +5685,7 @@ size_t arm_hooks(std::vector<size_t> &order) {
     if (g_desktop_title_bound
         && std::find(order.begin(), order.end(), kDesktopTitleSlot) == order.end()) {
         order.push_back(kDesktopTitleSlot);
-        order.push_back(kDesktopTitleHeightSlot);
+        if (g_slots[kDesktopTitleHeightSlot].address) order.push_back(kDesktopTitleHeightSlot);
         ++added;
     }
     if (g_drawer_title_bound
@@ -6751,6 +6857,38 @@ void *worker(void *) {
                     g_drawer_search_requested.load(std::memory_order_acquire),g_drawer_search_ready.load(std::memory_order_acquire),
                     static_cast<unsigned long long>(g_drawer_hits.load(std::memory_order_relaxed)),
                     static_cast<unsigned long long>(g_drawer_applied.load(std::memory_order_relaxed)));
+            if(g_drawer_title_bound||g_title_drawer_sp.load(std::memory_order_acquire)!=12) {
+                static std::array<uint64_t,4> previous_drawer_title{};
+                const std::array<uint64_t,4> drawer_title{
+                    __atomic_load_n(&hc_drawer_title_hits,__ATOMIC_RELAXED),
+                    __atomic_load_n(&hc_drawer_title_height_hits,__ATOMIC_RELAXED),
+                    __atomic_load_n(&hc_drawer_title_override,__ATOMIC_ACQUIRE),
+                    __atomic_load_n(&hc_drawer_title_sp,__ATOMIC_ACQUIRE)};
+                if(drawer_title!=previous_drawer_title){previous_drawer_title=drawer_title;
+                    __android_log_print(ANDROID_LOG_INFO,kTag,
+                        "drawer title runtime hits=%llu/%llu override=%llu sp=%llu ready=%d/%d",
+                        (unsigned long long)drawer_title[0],(unsigned long long)drawer_title[1],
+                        (unsigned long long)drawer_title[2],(unsigned long long)drawer_title[3],
+                        nhk::slot_ready(g_slots[kDrawerTitleSlot]),
+                        nhk::slot_ready(g_slots[kDrawerTitleHeightSlot]));}
+            }
+            if(g_desktop_title_bound) {
+                static std::array<uint64_t,5> previous_desktop_title{};
+                const std::array<uint64_t,5> desktop_title{
+                    __atomic_load_n(&hc_desktop_title_hits,__ATOMIC_RELAXED),
+                    __atomic_load_n(&hc_desktop_title_drawer_hits,__ATOMIC_RELAXED),
+                    __atomic_load_n(&hc_desktop_box_hits,__ATOMIC_RELAXED),
+                    __atomic_load_n(&hc_desktop_title_sp,__ATOMIC_ACQUIRE),
+                    __atomic_load_n(&hc_drawer_title_sp,__ATOMIC_ACQUIRE)};
+                if(desktop_title!=previous_desktop_title){previous_desktop_title=desktop_title;
+                    __android_log_print(ANDROID_LOG_INFO,kTag,
+                        "desktop/drawer text runtime hits=%llu drawer=%llu box=%llu sp=%llu/%llu ready=%d/%d",
+                        (unsigned long long)desktop_title[0],(unsigned long long)desktop_title[1],
+                        (unsigned long long)desktop_title[2],
+                        (unsigned long long)desktop_title[3],(unsigned long long)desktop_title[4],
+                        nhk::slot_ready(g_slots[kDesktopTitleSlot]),
+                        nhk::slot_ready(g_slots[kDesktopTitleHeightSlot]));}
+            }
             if(g_slots[kPrestartSlot].address||hyperceiler_home_prestart_disabled())
                 __android_log_print(ANDROID_LOG_INFO,kTag,
                     "prestart runtime requested=%d ready=%d hits=%llu blocked=%llu; normal launches and transition cleanup unchanged",
@@ -7984,7 +8122,10 @@ bool adopt_layout_state() {
     g_capacity_reported = false;
     g_widget_move_busy.clear(std::memory_order_release);
     g_dock_title_busy.clear(std::memory_order_release);
-    if (!nhk::source_words_owned(g_dock_title_words)) g_dock_title_words = {};
+    if (!nhk::source_words_owned(g_dock_title_words)) {
+        g_dock_title_words = {};
+        g_dock_title_word_count = 0;
+    }
     g_dock_title_generation_valid = false; g_dock_title_reported = false;
     g_dock_title_requested.store(-1,std::memory_order_release);
     g_dock_title_patches_ready.store(false,std::memory_order_release);
@@ -8440,6 +8581,16 @@ void prime_home_layout_first_render_locked() {
     // exists. Publish the COMPLETE load/reset/drag/spacing bank in this loader
     // window, with page protection, before any Hotseat controller consumes it.
     if(config.tweaks.hotseat_unlimited)(void)sync_hotseat_capacity(true);
+    // The hotseat builds its icon widgets in this same first layout. A worker
+    // that publishes the location gates afterwards leaves an already-built
+    // stock Dock unchanged, so install them here alongside the capacity bank.
+    if(config.dock_show_title) {
+        g_dock_title_requested.store(1,std::memory_order_release);
+        (void)bind_dock_title_model();
+        // Source words are only published onto registered pages; prepare the
+        // same guard the slot bank uses below before asking for them.
+        if(home_madvise_prepare_first_render())(void)sync_dock_titles(true);
+    }
     // Counts are cached by the first GridInfo calculation. Installing these
     // only on the worker leaves a correctly configured but already-built stock
     // grid unchanged. Include the persistence guards in this same early bank.
@@ -8453,6 +8604,10 @@ void prime_home_layout_first_render_locked() {
     (void)bind_dock_position();
     (void)bind_drawer_search();
     (void)bind_title_custom();
+    // The caption size and its line box are cached by the same first layout as
+    // the icon dimensions. A worker-only bind leaves already-built pages at the
+    // stock size until something rebuilds them.
+    (void)bind_desktop_title();
     auto& knob=g_knobs[0];
     if(!knob.hook_address&&g_runtime_features.dock_margin) {
         const auto& feature=*g_runtime_features.dock_margin;
@@ -8490,10 +8645,15 @@ void prime_home_layout_first_render_locked() {
     if(config.object_scales[2].enabled)
         for(size_t i=kWidgetScaleSlot;i<kWidgetScaleSlot+kWidgetScaleSlotCount;++i)
             if(g_slots[i].address)order.push_back(i);
+    if(config.dock_show_title)
+        for(size_t i=kDockTitleModelSlotBase;i<kDockTitleModelSlotBase+2;++i)
+            if(g_slots[i].address)order.push_back(i);
     for(size_t i=kDockPositionSlotBase;i<kDockPositionSlotBase+2;++i)
         if(g_slots[i].address)order.push_back(i);
     if(g_slots[kTitleCustomSlot].address)order.push_back(kTitleCustomSlot);
     if(g_slots[kCustomTitleDrawerSlot].address)order.push_back(kCustomTitleDrawerSlot);
+    for(size_t i:{kDesktopTitleSlot,kDesktopTitleHeightSlot})
+        if(g_slots[i].address)order.push_back(i);
     if(knob.hook_address)order.push_back(kKnobHookSlotBase);
     if(workspace_requested)for(size_t i=2;i<=3;++i)
         if(g_slots[kKnobHookSlotBase+i].address)order.push_back(kKnobHookSlotBase+i);

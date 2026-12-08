@@ -412,6 +412,11 @@ hc_folder_title_scale4_entry:
 .p2align 4
 hc_drawer_title_entry:
     dart_save
+    adrp x9, hc_drawer_title_hits
+    add x9, x9, :lo12:hc_drawer_title_hits
+    ldr x10, [x9]
+    add x10, x10, #1
+    str x10, [x9]
     adrp x9, hc_drawer_title_override
     add x9, x9, :lo12:hc_drawer_title_override
     ldar w9, [x9]
@@ -441,6 +446,11 @@ hc_drawer_title_entry:
 hc_desktop_title_entry:
     dynamic_load d0, x0, hc_desktop_font_field
     dart_save
+    adrp x9, hc_desktop_title_hits
+    add x9, x9, :lo12:hc_desktop_title_hits
+    ldr x10, [x9]
+    add x10, x10, #1
+    str x10, [x9]
     // Replay the original custom-config branch, not a global "drawer currently visible" flag.
     dynamic_load x9, x29, hc_desktop_widget_frame
     dynamic_load w17, x9, hc_desktop_config_field
@@ -454,6 +464,11 @@ hc_desktop_title_entry:
     add x10, x10, :lo12:hc_desktop_title_baseline
     b 14f
 13:
+    adrp x9, hc_desktop_title_drawer_hits
+    add x9, x9, :lo12:hc_desktop_title_drawer_hits
+    ldr x10, [x9]
+    add x10, x10, #1
+    str x10, [x9]
     adrp x9, hc_drawer_title_sp
     add x9, x9, :lo12:hc_drawer_title_sp
     adrp x10, hc_shared_drawer_title_baseline
@@ -520,11 +535,73 @@ hc_desktop_title_height_entry:
     ldr x16, [x16]
     br x16
 
+/* Some builds keep no stored line-box height in the text builder: a stock getter returns
+ * one that ignores the supplied font, so a larger font is clipped to the old box. Scale
+ * that frame local in the call-free allocation initialiser that follows the getter, then
+ * replay the four displaced instructions. No call, allocation or heap write is added. */
+.globl hc_desktop_title_box_entry
+.p2align 4
+hc_desktop_title_box_entry:
+    dart_save
+    adrp x9, hc_desktop_box_hits
+    add x9, x9, :lo12:hc_desktop_box_hits
+    ldr x10, [x9]
+    add x10, x10, #1
+    str x10, [x9]
+    dynamic_load x9, x29, hc_desktop_widget_frame
+    dynamic_load w17, x9, hc_desktop_config_field
+    add x17, x17, x28, lsl #32
+    mov x9, x17
+    dynamic_load w17, x9, hc_desktop_config_flag
+    tbz w17, #4, 21f
+    adrp x9, hc_desktop_title_sp
+    add x9, x9, :lo12:hc_desktop_title_sp
+    adrp x10, hc_desktop_title_baseline
+    add x10, x10, :lo12:hc_desktop_title_baseline
+    b 22f
+21:
+    adrp x9, hc_drawer_title_sp
+    add x9, x9, :lo12:hc_drawer_title_sp
+    adrp x10, hc_shared_drawer_title_baseline
+    add x10, x10, :lo12:hc_shared_drawer_title_baseline
+22:
+    ldar w9, [x9]
+    cmp w9, #12
+    b.eq 24f
+    stp d1, d2, [sp, #-16]!
+    stp d3, d4, [sp, #-16]!
+    ldr d2, [x10]
+    fcmp d2, #0.0
+    b.le 23f
+    dynamic_load d1, x29, hc_desktop_box_height_frame
+    scvtf d3, w9
+    fdiv d3, d3, d2
+    fmul d1, d1, d3
+    dynamic_store d1, x29, hc_desktop_box_height_frame
+23:
+    ldp d3, d4, [sp], #16
+    ldp d1, d2, [sp], #16
+24:
+    dart_restore
+    mov x1, x0
+    add x0, x22, #32
+    dynamic_store x1, x29, hc_desktop_box_slot
+    dynamic_store w0, x1, hc_desktop_box_field
+    adrp x16, hc_desktop_title_box_continue
+    add x16, x16, :lo12:hc_desktop_title_box_continue
+    ldr x16, [x16]
+    br x16
+
 /* Drawer line box consumes a fixed titleHeight, not the supplied font-size argument. */
 .globl hc_drawer_title_height_entry
 .p2align 4
 hc_drawer_title_height_entry:
     dart_save
+    adrp x9, hc_drawer_title_height_hits
+    add x9, x9, :lo12:hc_drawer_title_height_hits
+    ldr x10, [x9]
+    add x10, x10, #1
+    str x10, [x9]
     adrp x9, hc_drawer_title_override
     add x9, x9, :lo12:hc_drawer_title_override
     ldar w9, [x9]
