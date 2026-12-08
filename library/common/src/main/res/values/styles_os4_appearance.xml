@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <item type="drawable" name="hc_os4_card_press">@drawable/miuix_recyclerview_card_item_press_fg_light</item>
+
     <style name="HyperCeilerOs4Appearance" parent="">
         <item name="hcOs4Appearance">true</item>
+        <item name="cardGroupItemForegroundEffect">@drawable/hc_os4_card_press</item>
         <item name="android:colorBackground">@color/hc_os4_page</item>
         <item name="actionBarBackground">@drawable/hc_os4_bar</item>
         <item name="miuixColorBottomSurface">@color/hc_os4_floating</item>
@@ -28,6 +31,8 @@
 
     <style name="HyperCeilerOs4PreferenceOverlay" parent="ThemeOverlay.Preference.Light.OS2">
         <item name="recyclerViewCardStyle">@style/HyperCeilerOs4CardGroup</item>
+        <item name="preferenceItemForeground">@drawable/hc_os4_card_press</item>
+        <item name="navigationPreferenceItemForeground">@drawable/hc_os4_card_press</item>
         <item name="preferenceCardPageBackground">@color/hc_os4_page</item>
         <item name="preferenceCardGroupBackground">@drawable/hc_os4_card</item>
         <item name="preferenceCategoryTextColor">@color/hc_os4_section_label</item>
@@ -42,14 +47,14 @@
 
     <style name="HyperCeilerOs4Card" parent="HyperCardView.DayNight">
         <item name="cardBackgroundColor">@color/hc_os4_card</item>
-        <item name="cardCornerRadius">24dp</item>
+        <item name="cardCornerRadius">@dimen/miuix_preference_card_group_radius</item>
         <item name="android:foreground">@drawable/hc_os4_card_press</item>
     </style>
 
     <style name="HyperCeilerOs4CardGroup" parent="RecyclerViewCardStyle.DayNight">
         <item name="cardGroupBackground">@drawable/hc_os4_card</item>
         <item name="cardGroupItemForegroundEffect">@drawable/hc_os4_card_press</item>
-        <item name="cardGroupRadius">24dp</item>
+        <item name="cardGroupRadius">@dimen/miuix_preference_card_group_radius</item>
     </style>
 
     <style name="HyperCeilerOs4AlertDialog" parent="Theme.AppCompat.Dialog.Alert">

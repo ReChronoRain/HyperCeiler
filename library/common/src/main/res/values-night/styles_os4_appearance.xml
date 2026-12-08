@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <item type="drawable" name="hc_os4_card_press">@drawable/miuix_recyclerview_card_item_press_fg_dark</item>
+
     <style name="HyperCeilerOs4PreferenceOverlay" parent="ThemeOverlay.Preference.Dark.OS2">
         <item name="recyclerViewCardStyle">@style/HyperCeilerOs4CardGroup</item>
+        <item name="preferenceItemForeground">@drawable/hc_os4_card_press</item>
+        <item name="navigationPreferenceItemForeground">@drawable/hc_os4_card_press</item>
         <item name="preferenceCardPageBackground">@color/hc_os4_page</item>
         <item name="preferenceCardGroupBackground">@drawable/hc_os4_card</item>
         <item name="preferenceCategoryTextColor">@color/hc_os4_section_label</item>
