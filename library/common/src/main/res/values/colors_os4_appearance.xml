@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="hc_os4_page">#FFF1F4F9</color>
-    <color name="hc_os4_card">#FFFCFDFF</color>
-    <color name="hc_os4_floating">#F5FCFDFF</color>
+    <color name="hc_os4_page">#FFF3F3F3</color>
+    <color name="hc_os4_card">#FFFFFFFF</color>
+    <color name="hc_os4_floating">#F5FFFFFF</color>
     <color name="hc_os4_outline">#2652688B</color>
     <color name="hc_os4_divider">#3352688B</color>
+    <color name="hc_os4_section_label">#FF8F9CAE</color>
     <color name="hc_os4_interaction">#FF3562A1</color>
 </resources>

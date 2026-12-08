@@ -4,9 +4,13 @@
         <item name="recyclerViewCardStyle">@style/HyperCeilerOs4CardGroup</item>
         <item name="preferenceCardPageBackground">@color/hc_os4_page</item>
         <item name="preferenceCardGroupBackground">@drawable/hc_os4_card</item>
+        <item name="preferenceCategoryTextColor">@color/hc_os4_section_label</item>
+        <item name="preferenceCategoryStyle">@style/HyperCeilerOs4PreferenceCategory</item>
+        <item name="preferenceCategoryPaddingStart">25dp</item>
+        <item name="preferenceCategoryPaddingEnd">25dp</item>
     </style>
 
     <style name="HyperCeilerOs4PopupTheme" parent="Internal.MenuWindow.Theme.Dark">
-        <item name="immersionWindowBackground">@drawable/hc_os4_dialog</item>
+        <item name="immersionWindowBackground">@drawable/hc_os4_popup</item>
     </style>
 </resources>

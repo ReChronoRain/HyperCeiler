@@ -5,5 +5,6 @@
     <color name="hc_os4_floating">#F5252D3B</color>
     <color name="hc_os4_outline">#466F89AD</color>
     <color name="hc_os4_divider">#50788BAB</color>
+    <color name="hc_os4_section_label">#FF95A0B2</color>
     <color name="hc_os4_interaction">#FFA1C7FA</color>
 </resources>

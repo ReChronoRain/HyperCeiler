@@ -12,6 +12,8 @@
         <item name="alertDialogTheme">@style/HyperCeilerOs4AlertDialog</item>
         <item name="bottomSheetDialogTheme">@style/HyperCeilerOs4BottomSheetDialog</item>
         <item name="hyperPopupMenuStyle">@style/HyperCeilerOs4PopupMenu</item>
+        <item name="immersionWindowBackground">@drawable/hc_os4_popup</item>
+        <item name="popupWindowDimAmount">0.60</item>
         <item name="hcProvisionPageBackground">@color/hc_os4_page</item>
         <item name="hcProvisionFinishBackground">@color/hc_os4_page</item>
     </style>
@@ -28,6 +30,14 @@
         <item name="recyclerViewCardStyle">@style/HyperCeilerOs4CardGroup</item>
         <item name="preferenceCardPageBackground">@color/hc_os4_page</item>
         <item name="preferenceCardGroupBackground">@drawable/hc_os4_card</item>
+        <item name="preferenceCategoryTextColor">@color/hc_os4_section_label</item>
+        <item name="preferenceCategoryStyle">@style/HyperCeilerOs4PreferenceCategory</item>
+        <item name="preferenceCategoryPaddingStart">25dp</item>
+        <item name="preferenceCategoryPaddingEnd">25dp</item>
+    </style>
+
+    <style name="HyperCeilerOs4PreferenceCategory" parent="Preference.Category">
+        <item name="android:layout">@layout/hc_os4_preference_category</item>
     </style>
 
     <style name="HyperCeilerOs4Card" parent="HyperCardView.DayNight">
@@ -59,6 +69,6 @@
     </style>
 
     <style name="HyperCeilerOs4PopupTheme" parent="Internal.MenuWindow.Theme.Light">
-        <item name="immersionWindowBackground">@drawable/hc_os4_dialog</item>
+        <item name="immersionWindowBackground">@drawable/hc_os4_popup</item>
     </style>
 </resources>

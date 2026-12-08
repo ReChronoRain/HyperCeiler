@@ -1,6 +1,5 @@
 package com.sevtinge.hyperceiler.about;
 
-import static com.sevtinge.hyperceiler.libhook.utils.api.DisplayUtils.dp2px;
 import static com.sevtinge.hyperceiler.provision.utils.NetworkManager.isInternetAvailable;
 import static com.sevtinge.hyperceiler.provision.utils.NetworkManager.isNetworkConnected;
 import static com.sevtinge.hyperceiler.utils.GithubUserContentGetter.getUserAvatar;
@@ -42,9 +41,6 @@ import com.sevtinge.hyperceiler.about.widget.VersionCard;
 import com.sevtinge.hyperceiler.about.widget.VersionNameCard;
 import com.sevtinge.hyperceiler.common.base.BasePreferenceFragment;
 import com.sevtinge.hyperceiler.common.log.AndroidLog;
-import com.sevtinge.hyperceiler.home.widget.SwitchManager;
-import com.sevtinge.hyperceiler.home.widget.SwitchView;
-import com.sevtinge.hyperceiler.ui.HomePageActivity;
 import com.sevtinge.hyperceiler.utils.ActionBarUtils;
 
 import java.lang.reflect.Field;
@@ -55,6 +51,8 @@ import java.util.concurrent.Executors;
 
 import fan.animation.Folme;
 import fan.appcompat.app.ActionBar;
+import fan.appcompat.internal.app.widget.ActionBarContainer;
+import fan.appcompat.internal.app.widget.ActionBarOverlayLayout;
 import fan.device.DeviceUtils;
 import fan.internal.utils.ViewUtils;
 import fan.os.Build;
@@ -145,8 +143,6 @@ public class AboutSettingsFragment extends BasePreferenceFragment
             scrollView = mRootView.findViewById(R.id.scrollview);
             SpringBack = mRootView.findViewById(R.id.springview);
 
-            registerCoordinateScrollView(mRootView);
-
             scrollView.setOnScrollChangeListener(this);
             SpringBack.setOnScrollChangeListener(this);
 
@@ -222,53 +218,6 @@ public class AboutSettingsFragment extends BasePreferenceFragment
             recyclerView.setFocusableInTouchMode(false);
         }
 
-        if (getActivity() instanceof HomePageActivity activity) {
-            SwitchManager switchManager = activity.getSwitchManager();
-            if (switchManager == null) {
-                return;
-            }
-            SwitchView switchView = switchManager.getSwitchView();
-            postIfViewAlive(switchView, () -> {
-                if (mVersionCardClickView == null || mDeviceInfoCardView == null) {
-                    return;
-                }
-                int[] switchLocation = new int[2];
-                int[] versionCardClickLocation = new int[2];
-
-                switchView.getLocationOnScreen(switchLocation);
-                int switchTop = switchLocation[1];
-                //Toast.makeText(requireContext(), "1 " + switchTop, Toast.LENGTH_SHORT).show();
-
-                mVersionCardClickView.getLocationOnScreen(versionCardClickLocation);
-                int versionCardClickTop = versionCardClickLocation[1];
-                //Toast.makeText(requireContext(), "2 " + versionCardClickTop, Toast.LENGTH_SHORT).show();
-
-                int h1 = switchTop - versionCardClickTop;
-
-                postIfViewAlive(mDeviceInfoCardView, () -> {
-                    Context context = getSafeContext();
-                    if (context == null) {
-                        return;
-                    }
-                    int deviceHeight = mDeviceInfoCardView.getHeight();
-
-                    int nav = context.getResources().getDimensionPixelSize(fan.theme.R.dimen.miuix_theme_content_padding_end);
-
-                    int h = h1 - nav - deviceHeight;
-
-                    if (switchManager.isFloatingStyle()) {
-                        h += dp2px(4);
-                    }
-
-                    if (h >= 700) {
-                        ViewGroup.LayoutParams params = mVersionCardClickView.getLayoutParams();
-                        params.height = h;
-                        mVersionCardClickView.setLayoutParams(params);
-                    }
-                });
-            });
-        }
-
     }
 
     @Override
@@ -335,7 +284,6 @@ public class AboutSettingsFragment extends BasePreferenceFragment
             boolean isLayoutRtl = ViewUtils.isLayoutRtl(mRootView);
             relativePadding.start += isLayoutRtl ? rect.right : rect.left;
             relativePadding.end += isLayoutRtl ? rect.left : rect.right;
-            relativePadding.bottom = rect.top;
             relativePadding.applyToView(mRootView);
             setRecyclerViewPadding();
         }
@@ -362,6 +310,15 @@ public class AboutSettingsFragment extends BasePreferenceFragment
         ViewGroup actionBarOverlayLayout = ActionBarUtils.getActionBarOverlayLayout(view);
         if (!Build.IS_TABLET && actionBarOverlayLayout != null) {
             actionBarOverlayLayout.setBackgroundResource(android.R.color.transparent);
+            if (actionBarOverlayLayout instanceof ActionBarOverlayLayout overlayLayout) {
+                overlayLayout.hideContentMask();
+                View actionBarView = overlayLayout.getActionBarView();
+                if (actionBarView != null
+                    && actionBarView.getParent() instanceof ActionBarContainer container) {
+                    container.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+                    container.setPrimaryBackground(null);
+                }
+            }
         }
     }
 
@@ -649,9 +606,6 @@ public class AboutSettingsFragment extends BasePreferenceFragment
         stopRuntimeShader();
         super.onDestroyView();
         mHandler.removeCallbacksAndMessages(null);
-        if (mRootView != null) {
-            unregisterCoordinateScrollView(mRootView);
-        }
         if (mBgEffectView != null) {
             ViewParent parent = mBgEffectView.getParent();
             if (parent instanceof ViewGroup viewGroup) {
