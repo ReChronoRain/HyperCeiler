@@ -42,6 +42,7 @@ import com.sevtinge.hyperceiler.about.widget.VersionNameCard;
 import com.sevtinge.hyperceiler.common.base.BasePreferenceFragment;
 import com.sevtinge.hyperceiler.common.log.AndroidLog;
 import com.sevtinge.hyperceiler.utils.ActionBarUtils;
+import com.sevtinge.hyperceiler.ui.PageBarScrim;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
@@ -147,6 +148,7 @@ public class AboutSettingsFragment extends BasePreferenceFragment
             SpringBack.setOnScrollChangeListener(this);
 
             setShaderBackGround();
+            PageBarScrim.attach(mRootView);
         }
         return mRootView;
     }
