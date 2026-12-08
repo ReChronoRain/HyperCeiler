@@ -13,7 +13,6 @@ import androidx.fragment.app.FragmentManager;
 
 import com.sevtinge.hyperceiler.common.utils.Os4Appearance;
 import com.sevtinge.hyperceiler.R;
-import com.sevtinge.hyperceiler.ui.PageBarScrim;
 
 import fan.appcompat.app.Fragment;
 
@@ -76,7 +75,6 @@ public class SettingsPageFragment extends Fragment {
         if (getActionBar() != null) {
             getActionBar().setTitle(R.string.navigation_settings_title);
         }
-        PageBarScrim.attach(view);
         if (getChildFragmentManager().findFragmentById(R.id.prefs_container) != null) {
             mContentCommitted = true;
             return;

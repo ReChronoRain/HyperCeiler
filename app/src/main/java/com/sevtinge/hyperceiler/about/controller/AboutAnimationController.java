@@ -15,6 +15,7 @@ public class AboutAnimationController {
     private int btnPadding = 0;
     private int actionBarPadding = 0;
     private int logoHeight = 0;
+    private boolean nativeTitle;
     private boolean isNeedUpdate = false;
     private Context context = null;
 
@@ -28,6 +29,7 @@ public class AboutAnimationController {
 
     public void iniData(Context context, boolean z) {
         this.context = context;
+        nativeTitle = com.sevtinge.hyperceiler.common.utils.Os4Appearance.isActive(context);
         this.actionBarPadding = context.getResources().getDimensionPixelSize(R.dimen.app_logo_area_height);
         this.btnPadding = context.getResources().getDimensionPixelSize(R.dimen.app_update_btn_margin_bottom);
         this.startY = context.getResources().getDimensionPixelSize(R.dimen.screen_effect_actionbar_height);
@@ -65,7 +67,7 @@ public class AboutAnimationController {
             } else {
                 hyperCardView.setClickable(false);
             }
-            view3.setAlpha(0.0f);
+            if (!nativeTitle) view3.setAlpha(0.0f);
             return;
         }
         if (i >= this.logoPadding) {
@@ -77,15 +79,15 @@ public class AboutAnimationController {
             view.setPivotX(view.getMeasuredWidth() / 2);
             view.setPivotY(view.getMeasuredHeight() / 2);
             if (min2 == 1.0f) {
-                view3.setAlpha(min2);
+                if (!nativeTitle) view3.setAlpha(min2);
             } else {
-                view3.setAlpha(0.0f);
+                if (!nativeTitle) view3.setAlpha(0.0f);
             }
         } else {
             view.setAlpha(1.0f);
             view.setScaleX(1.0f);
             view.setScaleY(1.0f);
-            view3.setAlpha(0.0f);
+            if (!nativeTitle) view3.setAlpha(0.0f);
         }
         view2.setAlpha(1.0f - (((this.actionBarPadding * 1.0f) / this.logoPadding) * min));
         view2.setScaleX(f);

@@ -42,7 +42,7 @@ import com.sevtinge.hyperceiler.about.widget.VersionNameCard;
 import com.sevtinge.hyperceiler.common.base.BasePreferenceFragment;
 import com.sevtinge.hyperceiler.common.log.AndroidLog;
 import com.sevtinge.hyperceiler.utils.ActionBarUtils;
-import com.sevtinge.hyperceiler.ui.PageBarScrim;
+import com.sevtinge.hyperceiler.common.utils.Os4Appearance;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
@@ -80,6 +80,7 @@ public class AboutSettingsFragment extends BasePreferenceFragment
 
     private View mBgEffectView;
     private BgEffectController mBgEffectController;
+    private boolean mLogoHeader;
 
     private View mVersionCardClickView;
 
@@ -113,7 +114,8 @@ public class AboutSettingsFragment extends BasePreferenceFragment
         if (executor.isShutdown()) {
             executor = Executors.newSingleThreadExecutor();
         }
-        if (container != null) {
+        mLogoHeader = Os4Appearance.isActive(requireActivity());
+        if (container != null && !mLogoHeader) {
             updateFragmentView(container);
         }
         if (mRootView == null) {
@@ -148,7 +150,7 @@ public class AboutSettingsFragment extends BasePreferenceFragment
             SpringBack.setOnScrollChangeListener(this);
 
             setShaderBackGround();
-            PageBarScrim.attach(mRootView);
+
         }
         return mRootView;
     }
@@ -232,11 +234,15 @@ public class AboutSettingsFragment extends BasePreferenceFragment
             actionBar.getExpandTitle().setTitle("");
             actionBar.setExpandState(0);
             actionBar.setResizable(false);
-            actionBar.getActionBarView().requestFocus();
-
-            if (isFirst && mVersionCardView != null) {
-                isFirst = false;
-                mVersionCardView.getAboutAnimationController().setActionBarAlpha(getAppCompatActionBar().getTitleView(0));
+            if (mLogoHeader) {
+                updateLogoHeader(scrollView.getScrollY());
+                postIfViewAlive(mVersionCardView, () -> updateLogoHeader(scrollView.getScrollY()));
+            } else {
+                actionBar.getActionBarView().requestFocus();
+                if (isFirst && mVersionCardView != null) {
+                    isFirst = false;
+                    mVersionCardView.getAboutAnimationController().setActionBarAlpha(actionBar.getTitleView(0));
+                }
             }
         }
         if (mHandler != null && !isReboot) {
@@ -341,6 +347,7 @@ public class AboutSettingsFragment extends BasePreferenceFragment
                 actionBar.getExpandTitle().setTitle("");
                 actionBar.setExpandState(0);
                 actionBar.setResizable(false);
+                if (mLogoHeader) updateLogoHeader(scrollView.getScrollY());
             });
         }
     }
@@ -416,6 +423,22 @@ public class AboutSettingsFragment extends BasePreferenceFragment
                 }
             }
         }
+        if (mLogoHeader) updateLogoHeader(scrollView.getScrollY());
+
+    }
+
+    private void updateLogoHeader(int scrollY) {
+        ActionBar bar = getAppCompatActionBar();
+        if (bar == null || mVersionCardView == null) return;
+        View header = bar.getActionBarView();
+        if (!(header.getParent() instanceof ActionBarContainer container)) return;
+        int barHeight = Math.max(1, header.getHeight());
+        int heroHeight = mVersionCardView.getHeight();
+        float alpha = heroHeight == 0 ? 0f : Math.max(0f, Math.min(1f,
+            (scrollY - heroHeight + 2f * barHeight) / barHeight));
+        container.setAlpha(alpha);
+        container.setImportantForAccessibility(alpha == 0f
+            ? View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS : View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
     }
 
     private void setShaderBackGround() {
