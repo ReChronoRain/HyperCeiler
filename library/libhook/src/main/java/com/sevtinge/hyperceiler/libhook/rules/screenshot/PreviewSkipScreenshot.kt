@@ -85,30 +85,33 @@ object PreviewSkipScreenshot : BaseHook() {
 
         val surfaceControl = findSurfaceControl(viewRootImpl) ?: return
         val txnClass = transactionClass ?: return
-        val transaction = runCatching { HiddenApiBypass.newInstance(txnClass) }.getOrNull() ?: return
+        val transaction = runCatching { HiddenApiBypass.newInstance(txnClass) }
+            .onFailure { XposedLog.w(TAG, packageName, "create transaction failed: $it") }
+            .getOrNull() ?: return
 
-        try {
-            if (markSkipScreenshot(txnClass, transaction, surfaceControl)) {
-                runCatching { HiddenApiBypass.invoke(txnClass, transaction, "apply") }
-                applied.add(viewRootImpl)
-                XposedLog.d(TAG, packageName, "preview window excluded from screenshot")
-            } else {
-                XposedLog.w(TAG, packageName, "setSkipScreenshot unavailable")
-            }
-        } catch (throwable: Throwable) {
-            XposedLog.w(TAG, packageName, "exclude preview failed", throwable)
-        } finally {
-            runCatching { HiddenApiBypass.invoke(txnClass, transaction, "close") }
+        if (markSkipScreenshot(txnClass, transaction, surfaceControl)) {
+            runCatching { HiddenApiBypass.invoke(txnClass, transaction, "apply") }
+                .onFailure { XposedLog.w(TAG, packageName, "apply transaction failed: $it") }
+            applied.add(viewRootImpl)
+            XposedLog.d(TAG, packageName, "preview window excluded from screenshot")
+        } else {
+            XposedLog.w(TAG, packageName, "setSkipScreenshot unavailable")
         }
+
+        runCatching { HiddenApiBypass.invoke(txnClass, transaction, "close") }
+            .onFailure { XposedLog.w(TAG, packageName, "close transaction failed: $it") }
     }
 
     // 新版本按 (SurfaceControl, boolean) 打标记，旧版本只接受 (boolean)，依次尝试
     private fun markSkipScreenshot(txnClass: Class<*>, transaction: Any, surfaceControl: Any): Boolean {
         val withSurface = runCatching {
             HiddenApiBypass.invoke(txnClass, transaction, "setSkipScreenshot", surfaceControl, true)
-        }
+        }.onFailure { XposedLog.d(TAG, packageName, "setSkipScreenshot(SurfaceControl): $it") }
         if (withSurface.isSuccess) return true
-        return runCatching { HiddenApiBypass.invoke(txnClass, transaction, "setSkipScreenshot", true) }.isSuccess
+
+        return runCatching { HiddenApiBypass.invoke(txnClass, transaction, "setSkipScreenshot", true) }
+            .onFailure { XposedLog.w(TAG, packageName, "setSkipScreenshot unsupported: $it") }
+            .isSuccess
     }
 
     // 不同版本里 SurfaceControl 摆放的位置不同，逐个探测可用的那个
@@ -132,6 +135,7 @@ object PreviewSkipScreenshot : BaseHook() {
     private fun isValidSurface(clazz: Class<*>, candidate: Any?): Boolean {
         if (candidate == null || !clazz.isInstance(candidate)) return false
         return runCatching { HiddenApiBypass.invoke(clazz, candidate, "isValid") as Boolean }
+            .onFailure { XposedLog.w(TAG, packageName, "SurfaceControl.isValid failed: $it") }
             .getOrDefault(false)
     }
 
