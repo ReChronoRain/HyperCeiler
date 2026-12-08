@@ -139,6 +139,11 @@ public class LogDetailBottomSheet extends BottomSheetModal {
 
         copyButton.setOnClickListener(v -> copyLogEntry(entry));
 
+        var glass = com.sevtinge.hyperceiler.glass.GlassPopupHost.of(mActivity);
+        if (glass != null && glass.showSheet(view, () -> {})) {
+            cancelButton.setOnClickListener(v -> glass.dismiss());
+            return;
+        }
         setContentView(view);
         Os4Appearance.styleBottomSheet(getBottomSheetView());
         show();
