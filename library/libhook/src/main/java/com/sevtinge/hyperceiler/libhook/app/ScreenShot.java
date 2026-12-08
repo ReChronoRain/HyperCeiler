@@ -32,6 +32,7 @@ import com.sevtinge.hyperceiler.libhook.rules.screenshot.ScreenshotSaveMode;
 import com.sevtinge.hyperceiler.libhook.rules.screenshot.UnlockCopyPicture;
 import com.sevtinge.hyperceiler.libhook.rules.screenshot.UnlockMinimumCropLimit2;
 import com.sevtinge.hyperceiler.libhook.rules.screenshot.UnlockPrivacyMarking;
+import com.sevtinge.hyperceiler.libhook.rules.screenshot.UnlockScreenshotCaptureInterval;
 
 @HookBase(targetPackage = "com.miui.screenshot")
 public class ScreenShot extends BaseLoad {
@@ -47,6 +48,7 @@ public class ScreenShot extends BaseLoad {
         initHook(HideStatusBarWhenShot.INSTANCE, PrefsBridge.getBoolean("system_ui_status_bar_hide_icon"));
         initHook(ScreenshotPreviewGesture.INSTANCE, PrefsBridge.getBoolean("screenshot_preview_gesture"));
         initHook(PreviewSkipScreenshot.INSTANCE, PrefsBridge.getBoolean("screenshot_preview_skip_capture"));
+        initHook(UnlockScreenshotCaptureInterval.INSTANCE, PrefsBridge.getBoolean("screenshot_unlock_capture_interval"));
 
         // DexKit 规则（集中入队，统一并行解析）
         initHook(UnlockMinimumCropLimit2.INSTANCE, PrefsBridge.getBoolean("screenshot_unlock_minimum_crop_limit"));

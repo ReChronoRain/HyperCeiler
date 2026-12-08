@@ -1559,6 +1559,8 @@
     <string name="screenshot_preview_gesture_desc">Hide the share and long screenshot buttons, swipe left on the preview to share and swipe down for a long screenshot</string>
     <string name="screenshot_preview_skip_capture">Exclude preview from screenshot</string>
     <string name="screenshot_preview_skip_capture_desc">Keep the preview card visible but exclude it from screenshots, so back-to-back captures never contain the previous preview</string>
+    <string name="screenshot_unlock_capture_interval">Remove capture interval limit</string>
+    <string name="screenshot_unlock_capture_interval_desc">Allow taking screenshots back to back, MIUI normally discards a new request during the ~1.1 s preview animation</string>
     <!--System Service Plugin-->
     <string name="securityadd">System service plugin</string>
     <string name="securityadd_disable_gb_ads">Disable Game Center ads</string>
