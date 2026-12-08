@@ -15,6 +15,14 @@ public class IntentUtils {
     public static void goToCustomOrderDialog(FragmentActivity fragmentActivity, OnCompleteCallBack callBack) {
         if (fragmentActivity != null && isBottomSheetDismissed) {
             isBottomSheetDismissed = false;
+            var glass = com.sevtinge.hyperceiler.glass.GlassPopupHost.of(fragmentActivity);
+            if (glass != null) {
+                var view = CustomOrderFragment.createContent(fragmentActivity.getLayoutInflater(), null, glass::dismiss, callBack);
+                if (glass.showSheet(view, () -> {
+                    isBottomSheetDismissed = true;
+                    callBack.onDismiss();
+                })) return;
+            }
             CustomOrderBottomSheetModel bottomSheetModel = new CustomOrderBottomSheetModel(fragmentActivity);
             CustomOrderFragment customOrderFragment = new CustomOrderFragment();
             customOrderFragment.setBottomSheetModal(bottomSheetModel);
