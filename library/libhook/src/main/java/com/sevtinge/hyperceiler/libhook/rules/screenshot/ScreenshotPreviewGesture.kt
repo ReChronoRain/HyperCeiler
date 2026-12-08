@@ -68,39 +68,25 @@ object ScreenshotPreviewGesture : BaseHook() {
     private var gesture = GESTURE_NONE
 
     override fun init() {
-        hookAddView()
-        hookSetView()
+        hookWindowCreated()
         hookTouch()
     }
 
-    /** 预览窗通过 WindowManager 添加时，等布局完成再看视图树 */
-    private fun hookAddView() {
-        hookAllMethods("android.view.WindowManagerGlobal", "addView", object : IMethodHook {
+    // 预览窗经 WindowManager 添加（或 ViewRootImpl 挂载）后，等布局完成再看视图树
+    private fun hookWindowCreated() {
+        val onWindowCreated = object : IMethodHook {
             override fun before(param: HookParam) {
                 val root = param.args.getOrNull(0) as? View ?: return
                 val lp = param.args.getOrNull(1) as? WindowManager.LayoutParams ?: return
-                if (!isOverlayWindow(lp)) return
+                if (lp.type !in WINDOW_TYPE_MIN..WINDOW_TYPE_MAX) return
                 root.post { bind(root) }
             }
-        })
+        }
+        hookAllMethods("android.view.WindowManagerGlobal", "addView", onWindowCreated)
+        hookAllMethods("android.view.ViewRootImpl", "setView", onWindowCreated)
     }
 
-    /** 兜底路径：部分版本上 addView 不在被 hook 的链路上，这里再抓一次 */
-    private fun hookSetView() {
-        hookAllMethods("android.view.ViewRootImpl", "setView", object : IMethodHook {
-            override fun before(param: HookParam) {
-                val root = param.args.getOrNull(0) as? View ?: return
-                val lp = param.args.getOrNull(1) as? WindowManager.LayoutParams ?: return
-                if (!isOverlayWindow(lp)) return
-                root.post { bind(root) }
-            }
-        })
-    }
-
-    /**
-     * 手势：只处理落在预览卡片上的触摸。
-     * 卡片用 id 名反查（视图类名会被混淆，id 名在各版本间稳定）。
-     */
+    // 手势：只处理落在预览卡片上的触摸；卡片用 id 名反查，视图类名在 ROM 里是混淆的
     private fun hookTouch() {
         hookAllMethods("android.view.View", "dispatchTouchEvent", object : IMethodHook {
             override fun before(param: HookParam) {
@@ -112,7 +98,7 @@ object ScreenshotPreviewGesture : BaseHook() {
                     downX = event.rawX
                     downY = event.rawY
                     gesture = GESTURE_NONE
-                    ensureButtonsHidden()
+                    hideActionButtons()
                     return
                 }
                 if (view !== touchTargetRef?.get()) return
@@ -152,7 +138,7 @@ object ScreenshotPreviewGesture : BaseHook() {
         return false
     }
 
-    /** 从被触摸的 View 往上找，看是不是落在预览卡片里 */
+    // 从被触摸的 View 往上找，看是不是落在预览卡片里
     private fun isInsideCard(view: View): Boolean {
         var current: View? = view
         var depth = 0
@@ -169,15 +155,18 @@ object ScreenshotPreviewGesture : BaseHook() {
         collect(root, views)
         views[ID_SHARE]?.let {
             shareRef = WeakReference(it)
-            hide(it)
+            it.visibility = View.GONE
         }
         views[ID_LONG_SHOT]?.let { longShotRef = WeakReference(it) }
         views[ID_LONG_SHOT_GROUP]?.let {
             longShotGroupRef = WeakReference(it)
-            hide(it)
+            it.visibility = View.GONE
         }
         if (shareRef != null || longShotRef != null) {
-            XposedLog.d(TAG, packageName, "preview actions hidden: share=${shareRef != null} longShot=${longShotRef != null}")
+            XposedLog.d(
+                TAG, packageName,
+                "preview actions hidden: share=${shareRef != null} longShot=${longShotRef != null}"
+            )
         }
     }
 
@@ -188,13 +177,11 @@ object ScreenshotPreviewGesture : BaseHook() {
         }
     }
 
-    private fun ensureButtonsHidden() {
-        shareRef?.get()?.let { hide(it) }
-        longShotGroupRef?.get()?.let { hide(it) }
-    }
-
-    private fun hide(view: View) {
-        if (view.visibility != View.GONE) view.visibility = View.GONE
+    // 动画可能会把按钮重新显示出来，按下时补一次
+    private fun hideActionButtons() {
+        listOfNotNull(shareRef?.get(), longShotGroupRef?.get()).forEach { view ->
+            if (view.visibility != View.GONE) view.visibility = View.GONE
+        }
     }
 
     private fun click(ref: WeakReference<View>?, action: String) {
@@ -212,9 +199,5 @@ object ScreenshotPreviewGesture : BaseHook() {
         val id = view.id
         if (id == View.NO_ID) return null
         return runCatching { view.resources.getResourceEntryName(id) }.getOrNull()
-    }
-
-    private fun isOverlayWindow(lp: WindowManager.LayoutParams): Boolean {
-        return lp.type in WINDOW_TYPE_MIN..WINDOW_TYPE_MAX
     }
 }

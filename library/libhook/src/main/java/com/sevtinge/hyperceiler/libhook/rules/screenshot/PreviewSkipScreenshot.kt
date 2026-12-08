@@ -85,32 +85,33 @@ object PreviewSkipScreenshot : BaseHook() {
 
         val surfaceControl = findSurfaceControl(viewRootImpl) ?: return
         val txnClass = transactionClass ?: return
+        val transaction = runCatching { HiddenApiBypass.newInstance(txnClass) }.getOrNull() ?: return
 
-        runCatching {
-            val transaction = HiddenApiBypass.newInstance(txnClass)
-            try {
-                val marked = runCatching {
-                    HiddenApiBypass.invoke(txnClass, transaction, "setSkipScreenshot", surfaceControl, true)
-                    true
-                }.getOrDefault(false) || runCatching {
-                    HiddenApiBypass.invoke(txnClass, transaction, "setSkipScreenshot", true)
-                    true
-                }.getOrDefault(false)
-
-                if (!marked) {
-                    XposedLog.w(TAG, packageName, "setSkipScreenshot unavailable")
-                    return@runCatching
-                }
-                HiddenApiBypass.invoke(txnClass, transaction, "apply")
+        try {
+            if (markSkipScreenshot(txnClass, transaction, surfaceControl)) {
+                runCatching { HiddenApiBypass.invoke(txnClass, transaction, "apply") }
                 applied.add(viewRootImpl)
                 XposedLog.d(TAG, packageName, "preview window excluded from screenshot")
-            } finally {
-                runCatching { HiddenApiBypass.invoke(txnClass, transaction, "close") }
+            } else {
+                XposedLog.w(TAG, packageName, "setSkipScreenshot unavailable")
             }
-        }.onFailure { XposedLog.w(TAG, packageName, "exclude preview failed", it) }
+        } catch (throwable: Throwable) {
+            XposedLog.w(TAG, packageName, "exclude preview failed", throwable)
+        } finally {
+            runCatching { HiddenApiBypass.invoke(txnClass, transaction, "close") }
+        }
     }
 
-    /** 不同版本里 SurfaceControl 摆放的位置不同，逐个探测可用的那个 */
+    // 新版本按 (SurfaceControl, boolean) 打标记，旧版本只接受 (boolean)，依次尝试
+    private fun markSkipScreenshot(txnClass: Class<*>, transaction: Any, surfaceControl: Any): Boolean {
+        val withSurface = runCatching {
+            HiddenApiBypass.invoke(txnClass, transaction, "setSkipScreenshot", surfaceControl, true)
+        }
+        if (withSurface.isSuccess) return true
+        return runCatching { HiddenApiBypass.invoke(txnClass, transaction, "setSkipScreenshot", true) }.isSuccess
+    }
+
+    // 不同版本里 SurfaceControl 摆放的位置不同，逐个探测可用的那个
     private fun findSurfaceControl(viewRootImpl: Any): Any? {
         val clazz = surfaceControlClass ?: return null
         surfaceControlField?.let { name ->
