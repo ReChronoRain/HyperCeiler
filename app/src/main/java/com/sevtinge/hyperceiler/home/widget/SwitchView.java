@@ -23,6 +23,7 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 
 import com.sevtinge.hyperceiler.R;
+import com.sevtinge.hyperceiler.common.utils.Os4Appearance;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -43,6 +44,7 @@ public class SwitchView extends HyperCardView {
     // --- 内部视图 ---
     private View mDividerLine;
     private LinearLayout mTabContainer;
+    private GlassNavigationView mGlassNavigation;
     private final List<View> mItemViews = new ArrayList<>();
 
     // --- 状态与数据 ---
@@ -73,6 +75,13 @@ public class SwitchView extends HyperCardView {
         setClickable(true);
         setFocusable(true);
         setCardBackgroundColor(getContext().getColor(R.color.switch_view_background_color));
+        if (Os4Appearance.isActive(getContext())) {
+            mGlassNavigation = new GlassNavigationView(getContext());
+            mGlassNavigation.setVisibility(View.GONE);
+            mGlassNavigation.setOnSelected(index -> setSelectedTab(index, true));
+            addView(mGlassNavigation, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
 
         // 分割线
         mDividerLine = new View(getContext());
@@ -166,7 +175,10 @@ public class SwitchView extends HyperCardView {
 
         boolean isCapsule = (mCurrentStyle == NavigationStyle.CAPSULE_ICON);
 
-        if (isCapsule) {
+        if (isCapsule && mGlassNavigation != null) {
+            setElevation(dpToPx(2));
+            setTranslationZ(0);
+        } else if (isCapsule) {
             setElevation(dpToPx(8));
             setTranslationZ(dpToPx(4)); // 额外增加 Z 轴偏移量
         } else {
@@ -185,8 +197,16 @@ public class SwitchView extends HyperCardView {
         setLayoutParams(selfLp);
 
         setRadius(state.radius);
-        applyShadow(state.enableShadow);
-        applyHyperMaterial(state.materialConfig);
+        if (mGlassNavigation == null) {
+            applyShadow(state.enableShadow);
+            applyHyperMaterial(state.materialConfig);
+        } else {
+            applyShadow(false);
+            setCardBackgroundColor(isCapsule ? Color.TRANSPARENT :
+                getContext().getColor(com.sevtinge.hyperceiler.common.R.color.hc_os4_card));
+            mGlassNavigation.setVisibility(isCapsule ? View.VISIBLE : View.GONE);
+            mTabContainer.setVisibility(isCapsule ? View.GONE : View.VISIBLE);
+        }
 
         // 配置 Tab 容器 (包含 Edge-to-Edge 适配)
         mDividerLine.setVisibility(state.dividerVisibility);
@@ -233,6 +253,10 @@ public class SwitchView extends HyperCardView {
             mTabContainer.addView(tabView);
         }
 
+        if (mGlassNavigation != null) {
+            mGlassNavigation.submitMenu(menu, Math.max(0, mSelectedPosition));
+        }
+
         // 刷新一下状态
         if (mCurrentStyle != null) {
             applyStyleState(mCurrentStyle == NavigationStyle.CAPSULE_ICON ? mCapsuleState : mBottomState);
@@ -246,6 +270,7 @@ public class SwitchView extends HyperCardView {
         itemView.setOrientation(LinearLayout.VERTICAL);
         itemView.setGravity(Gravity.CENTER);
         itemView.setTag(item.getItemId());
+        if (mGlassNavigation != null) itemView.setContentDescription(item.getTitle());
 
         ImageView iv = new ImageView(getContext());
         iv.setImageDrawable(item.getIcon());
@@ -270,7 +295,9 @@ public class SwitchView extends HyperCardView {
 
         for (int i = 0; i < mItemViews.size(); i++) {
             mItemViews.get(i).setAlpha(i == position ? 1.0f : 0.4f);
+            if (mGlassNavigation != null) mItemViews.get(i).setSelected(i == position);
         }
+        if (mGlassNavigation != null) mGlassNavigation.setSelectedIndex(position);
 
         if (notify && mInternalListener != null) {
             mInternalListener.onSwitchChange(position, (int) mItemViews.get(position).getTag());
@@ -325,6 +352,14 @@ public class SwitchView extends HyperCardView {
 
     public int getSelectedPosition() {
         return mSelectedPosition;
+    }
+
+    /** Space the floating bar occupies above the window bottom. */
+    public int getFloatingContentInset() {
+        int height = getHeight() > 0 ? getHeight()
+            : getResources().getDimensionPixelSize(R.dimen.switch_view_height);
+        int margin = getLayoutParams() instanceof FrameLayout.LayoutParams lp ? lp.bottomMargin : 0;
+        return height + margin;
     }
 
     public void setOnSwitchChangeListener(OnSwitchChangeListener l) {

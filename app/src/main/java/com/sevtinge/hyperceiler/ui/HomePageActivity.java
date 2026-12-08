@@ -136,7 +136,12 @@ public class HomePageActivity extends AppCompatActivity
     }
 
     private void setupNavigation() {
-        mSwitchManager = new SwitchManager(findViewById(R.id.container));
+        View container = findViewById(R.id.container);
+        if (Os4Appearance.isActive(this)) {
+            androidx.lifecycle.ViewTreeLifecycleOwner.set(container, this);
+            androidx.savedstate.ViewTreeSavedStateRegistryOwner.set(container, this);
+        }
+        mSwitchManager = new SwitchManager((android.view.ViewGroup) container);
 
         boolean isFloating = AppSettingsStore.isFloatNavEnabled(this);
         mLastFloatNavState = isFloating;
