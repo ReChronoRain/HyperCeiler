@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.foundation.isSystemInDarkTheme
 import android.view.Menu
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
@@ -19,19 +20,25 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.core.widget.NestedScrollView
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager.widget.ViewPager
+import androidx.viewpager.widget.ViewPagerCompat
 import androidx.viewpager2.widget.ViewPager2
 import com.sevtinge.hyperceiler.R
+import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassNavigationBar
@@ -57,10 +64,11 @@ class GlassNavigationView(context: Context) : FrameLayout(context) {
     private var selected by mutableIntStateOf(0)
     private var backdropRevision by mutableIntStateOf(0)
 
-    private var pager: View? = null
+    private var pager: ViewGroup? = null
     private var pageListener: Any? = null
     private var scrollables: List<View> = emptyList()
     private var scrollFingerprint = 0L
+    private var collectedPagerChildCount = 0
     private var observedTree: ViewTreeObserver? = null
 
     private val preDrawListener = ViewTreeObserver.OnPreDrawListener {
@@ -113,7 +121,7 @@ class GlassNavigationView(context: Context) : FrameLayout(context) {
     }
 
     private fun bindPager() {
-        val found = rootView?.findViewById<View>(R.id.vp_fragments) ?: return
+        val found = rootView?.findViewById<ViewGroup>(R.id.vp_fragments) ?: return
         if (found === pager) return
         unbindPager()
         pager = found
@@ -124,6 +132,17 @@ class GlassNavigationView(context: Context) : FrameLayout(context) {
                     override fun onPageSelected(position: Int) = refreshPage()
                     override fun onPageScrollStateChanged(state: Int) {
                         if (state == ViewPager.SCROLL_STATE_IDLE) refreshPage()
+                    }
+                }
+                found.addOnPageChangeListener(listener)
+                pageListener = listener
+            }
+            is ViewPagerCompat -> {
+                val listener = object : ViewPagerCompat.OnPageChangeListener {
+                    override fun onPageScrolled(position: Int, offset: Float, offsetPixels: Int) = bumpBackdrop()
+                    override fun onPageSelected(position: Int) = refreshPage()
+                    override fun onPageScrollStateChanged(state: Int) {
+                        if (state == ViewPagerCompat.SCROLL_STATE_IDLE) refreshPage()
                     }
                 }
                 found.addOnPageChangeListener(listener)
@@ -146,6 +165,7 @@ class GlassNavigationView(context: Context) : FrameLayout(context) {
     private fun unbindPager() {
         when (val current = pager) {
             is ViewPager -> (pageListener as? ViewPager.OnPageChangeListener)?.let(current::removeOnPageChangeListener)
+            is ViewPagerCompat -> (pageListener as? ViewPagerCompat.OnPageChangeListener)?.let(current::removeOnPageChangeListener)
             is ViewPager2 -> (pageListener as? ViewPager2.OnPageChangeCallback)?.let(current::unregisterOnPageChangeCallback)
         }
         pager = null
@@ -171,11 +191,24 @@ class GlassNavigationView(context: Context) : FrameLayout(context) {
         }
         walk(root)
         scrollables = found
+        collectedPagerChildCount = root.childCount
         scrollFingerprint = currentScrollFingerprint()
     }
 
     private fun currentScrollFingerprint(): Long {
-        var hash = 0L
+        var hash = (pager as? HomeViewPage2)?.contentRevision ?: 0L
+        val currentPager = pager
+        if (currentPager != null) {
+            // The pager scrolls itself while swiping between tabs.
+            hash = hash * 31 + currentPager.scrollX
+            hash = hash * 31 + currentPager.childCount
+            for (index in 0 until currentPager.childCount) {
+                val child = currentPager.getChildAt(index)
+                hash = hash * 31 + child.left
+                hash = hash * 31 + child.top
+                hash = hash * 31 + child.translationX.toRawBits()
+            }
+        }
         for (view in scrollables) {
             val vertical: Int
             val horizontal: Int
@@ -195,6 +228,11 @@ class GlassNavigationView(context: Context) : FrameLayout(context) {
     private fun refreshBackdropIfScrolled() {
         val pager = pager ?: return
         if (pager.width == 0) return
+        if (pager.childCount != collectedPagerChildCount) {
+            collectScrollables()
+            bumpBackdrop()
+            return
+        }
         val fingerprint = currentScrollFingerprint()
         if (fingerprint != scrollFingerprint) {
             scrollFingerprint = fingerprint
@@ -227,6 +265,9 @@ class GlassNavigationView(context: Context) : FrameLayout(context) {
         if (snapshot.isEmpty()) return
         val night = isSystemInDarkTheme()
         val backdrop = rememberLayerBackdrop()
+        val revisionBackdrop = remember(backdrop) {
+            RevisionBackdrop(backdrop) { backdropRevision }
+        }
         val barItems = remember(snapshot) {
             snapshot.map { GlassNavigationItem(it.icon, it.label, it.label) }
         }
@@ -236,7 +277,7 @@ class GlassNavigationView(context: Context) : FrameLayout(context) {
                 Modifier.fillMaxSize()
                     .layerBackdrop(backdrop)
                     .drawBehind {
-                        // Reading the revision re-records the layer when the pager moves.
+                        // Re-record the layer when the pager or a page scroller moves.
                         backdropRevision.let { drawPagerContent() }
                     }
             )
@@ -244,7 +285,7 @@ class GlassNavigationView(context: Context) : FrameLayout(context) {
                 items = barItems,
                 selectedIndex = selected,
                 onSelect = { onSelected?.accept(it) },
-                backdrop = backdrop,
+                backdrop = revisionBackdrop,
                 modifier = Modifier.fillMaxSize(),
                 defaultWindowInsetsPadding = false,
                 style = GlassDefaults.style(night),
@@ -257,9 +298,38 @@ class GlassNavigationView(context: Context) : FrameLayout(context) {
         }
     }
 
+    /**
+     * Forwards to the recorded layer while reading [RevisionBackdrop.revision] during the glass
+     * bar's own draw. The miuix glass node opts out of automatic redraws, so this read is what
+     * makes it sample the freshly recorded page behind it after a scroll or a tab switch.
+     */
+    private class RevisionBackdrop(
+        private val inner: LayerBackdrop,
+        val revision: () -> Int,
+    ) : Backdrop {
+
+        override val isCoordinatesDependent: Boolean get() = inner.isCoordinatesDependent
+        override val offsetResidualX: Float get() = inner.offsetResidualX
+        override val offsetResidualY: Float get() = inner.offsetResidualY
+
+        override fun DrawScope.drawBackdrop(
+            density: Density,
+            coordinates: LayoutCoordinates?,
+            layerBlock: (GraphicsLayerScope.() -> Unit)?,
+            downscaleFactor: Float,
+        ) {
+            @Suppress("UNUSED_EXPRESSION")
+            revision()
+            val scope = this
+            with(inner) {
+                scope.drawBackdrop(density, coordinates, layerBlock, downscaleFactor)
+            }
+        }
+    }
+
     /** Records the pager pixels behind the bar so the glass can refract them. */
     private fun DrawScope.drawPagerContent() {
-        val pager = rootView.findViewById<View>(R.id.vp_fragments) ?: return
+        val pager = rootView?.findViewById<View>(R.id.vp_fragments) ?: return
         val origin = IntArray(2)
         getLocationInWindow(origin)
         val pagerOrigin = IntArray(2)
@@ -273,7 +343,11 @@ class GlassNavigationView(context: Context) : FrameLayout(context) {
                     (pagerOrigin[0] - origin[0]).toFloat(),
                     (pagerOrigin[1] - origin[1]).toFloat(),
                 )
-                if (native.clipRect(0, 0, pager.width, pager.height)) pager.draw(native)
+                if (native.clipRect(0, 0, pager.width, pager.height)) {
+                    // Calling draw directly bypasses the parent transform for the pager viewport.
+                    native.translate(-pager.scrollX.toFloat(), -pager.scrollY.toFloat())
+                    pager.draw(native)
+                }
             } finally {
                 native.restoreToCount(checkpoint)
             }
