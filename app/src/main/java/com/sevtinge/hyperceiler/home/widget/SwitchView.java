@@ -193,7 +193,12 @@ public class SwitchView extends HyperCardView {
         selfLp.gravity = state.selfGravity;
 
         // 悬浮药丸要把系统横条高度加到 margin 里避免遮挡；贴地底栏则不留 margin
-        selfLp.bottomMargin = isCapsule ? (state.selfBaseBottomMargin + mSystemBottomInset) : 0;
+        int clearance = mSystemBottomInset;
+        if (isCapsule && Os4Appearance.isActive(getContext())) {
+            int heightId = getResources().getIdentifier("navigation_bar_height", "dimen", "android");
+            if (heightId != 0) clearance = Math.max(clearance, getResources().getDimensionPixelSize(heightId));
+        }
+        selfLp.bottomMargin = isCapsule ? state.selfBaseBottomMargin + clearance : 0;
         setLayoutParams(selfLp);
 
         setRadius(state.radius);

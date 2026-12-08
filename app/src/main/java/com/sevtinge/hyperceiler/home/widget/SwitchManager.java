@@ -41,6 +41,7 @@ public class SwitchManager {
     private final ViewGroup mParent;
     private SwitchView mSwitchView;
     private final Map<View, Integer> mBaseBottomPaddings = new WeakHashMap<>();
+    private final Map<ViewGroup, Boolean> mOriginalClipToPadding = new WeakHashMap<>();
 
     private boolean isFloatingStyle;
     private OnSwitchChangeListener mUserListener;
@@ -159,11 +160,19 @@ public class SwitchManager {
                 base = view.getPaddingBottom();
                 mBaseBottomPaddings.put(view, base);
             }
+            ViewGroup scroller = (ViewGroup) view;
+            if (extra > 0 && scroller.getClipToPadding()) {
+                mOriginalClipToPadding.put(scroller, true);
+                scroller.setClipToPadding(false);
+            } else if (extra == 0 && mOriginalClipToPadding.remove(scroller) != null) {
+                scroller.setClipToPadding(true);
+            }
             int target = base + extra;
             if (view.getPaddingBottom() != target) {
                 view.setPadding(view.getPaddingLeft(), view.getPaddingTop(),
                     view.getPaddingRight(), target);
             }
+            return;
         }
         if (view instanceof ViewGroup group) {
             for (int i = 0; i < group.getChildCount(); i++) {
