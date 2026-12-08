@@ -123,6 +123,10 @@ final class HomeHapticEffectsDialog {
                 panel.setPaddingRelative(dp(themed,16),panel.getPaddingTop(),dp(themed,16),dp(themed,8));
             }
             ListView list=dialog.getListView();list.setDivider(null);
+            if (com.sevtinge.hyperceiler.common.utils.Os4Appearance.isActive(context)) {
+                list.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+                list.setCacheColorHint(android.graphics.Color.TRANSPARENT);
+            }
             var use=dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE);use.setEnabled(adapter.selectionVisible());
             use.setOnClickListener(view->{if(!adapter.selectionVisible())return;apply.accept(adapter.selected);dialog.dismiss();});
             list.setOnItemClickListener((parent,view,position,id)->{

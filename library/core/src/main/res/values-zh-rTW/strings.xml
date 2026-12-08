@@ -31,6 +31,7 @@
     <!--HyperCeiler Settings/About Page-->
     <string name="tip">提示</string>
     <string name="root">沒有Root/Su權限，某些特性不可用</string>
+    <string name="restart_device_title">重新啟動裝置</string>
     <string name="soft_reboot">重啟</string>
     <string name="restart_app_desc">確實要重新啟動%1$s吗？</string>
     <string name="hyperceiler_restart_quick">快速重啟應用程式</string>

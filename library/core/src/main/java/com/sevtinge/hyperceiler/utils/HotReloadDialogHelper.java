@@ -19,6 +19,7 @@
 package com.sevtinge.hyperceiler.utils;
 
 import android.app.Activity;
+import com.sevtinge.hyperceiler.common.utils.GlassPopupBridge;
 import android.content.DialogInterface;
 import android.widget.Toast;
 
@@ -48,6 +49,8 @@ public final class HotReloadDialogHelper {
     public static void showScopedAppPicker(@NonNull Activity activity,
                                            @Nullable String preferredPackage) {
         if (!HotReloadManager.isHotReloadAvailable()) {
+            if (GlassPopupBridge.showNotice(activity, activity.getString(R.string.settings_hot_reload),
+                activity.getString(R.string.settings_hot_reload_unsupported), () -> {})) return;
             new AlertDialog.Builder(activity)
                 .setTitle(R.string.settings_hot_reload)
                 .setMessage(R.string.settings_hot_reload_unsupported)
@@ -68,6 +71,8 @@ public final class HotReloadDialogHelper {
             return;
         }
         if (apps.isEmpty()) {
+            if (GlassPopupBridge.showNotice(activity, activity.getString(R.string.settings_hot_reload),
+                activity.getString(R.string.settings_hot_reload_no_scoped_apps), () -> {})) return;
             new AlertDialog.Builder(activity)
                 .setTitle(R.string.settings_hot_reload)
                 .setMessage(R.string.settings_hot_reload_no_scoped_apps)
@@ -84,6 +89,14 @@ public final class HotReloadDialogHelper {
             labels[i] = app.getDisplayName();
             selected[i] = app.isPreferred();
         }
+
+        if (GlassPopupBridge.showMultiChoice(activity, activity.getString(R.string.settings_hot_reload_pick_apps),
+            activity.getString(R.string.settings_hot_reload_pick_apps_subtitle), labels, selected,
+            activity.getString(R.string.settings_hot_reload_action), indices -> {
+                LinkedHashSet<String> packages = new LinkedHashSet<>();
+                for (int index : indices) packages.add(apps.get(index).getPackageName());
+                reloadSelected(activity, packages);
+            })) return;
 
         AlertDialog picker = new AlertDialog.Builder(activity)
             .setTitle(R.string.settings_hot_reload_pick_apps)
@@ -107,17 +120,21 @@ public final class HotReloadDialogHelper {
                 }
 
                 picker.dismiss();
-                Toast.makeText(activity,
-                    activity.getString(R.string.settings_hot_reload_batch_in_progress, packages.size()),
-                    Toast.LENGTH_SHORT).show();
-                LinkedHashSet<String> requestedPackages = new LinkedHashSet<>(packages);
-                ThreadUtils.postOnBackgroundThread(() ->
-                    HotReloadManager.hotReloadPackages(requestedPackages,
-                        result -> showResultToast(activity, requestedPackages, result))
-                );
+                reloadSelected(activity, packages);
             })
         );
         picker.show();
+    }
+
+    private static void reloadSelected(Activity activity, LinkedHashSet<String> packages) {
+        Toast.makeText(activity,
+            activity.getString(R.string.settings_hot_reload_batch_in_progress, packages.size()),
+            Toast.LENGTH_SHORT).show();
+        LinkedHashSet<String> requestedPackages = new LinkedHashSet<>(packages);
+        ThreadUtils.postOnBackgroundThread(() ->
+            HotReloadManager.hotReloadPackages(requestedPackages,
+                result -> showResultToast(activity, requestedPackages, result))
+        );
     }
 
     private static void showResultToast(@NonNull Activity activity,

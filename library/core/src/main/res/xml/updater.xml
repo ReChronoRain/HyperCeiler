@@ -37,7 +37,7 @@
             android:key="prefs_key_updater_enable_miui_version"
             android:title="@string/updater_enable_miui_version" />
 
-        <fan.preference.DropDownPreference
+        <com.sevtinge.hyperceiler.common.preference.HyperCeilerDropDownPreference
             android:defaultValue="1"
             android:dependency="prefs_key_updater_enable_miui_version"
             android:key="prefs_key_updater_version_mode"

@@ -21,7 +21,7 @@
     app:myLocation="@string/home_layout"
     app:quick_restart="com.miui.home">
     <PreferenceCategory android:title="@string/home_layout_home_title">
-        <fan.preference.DropDownPreference
+        <com.sevtinge.hyperceiler.common.preference.HyperCeilerDropDownPreference
             android:defaultValue="0"
             android:key="prefs_key_home_other_seek_points"
             android:title="@string/home_layout_seek_points"
@@ -207,7 +207,7 @@
     </PreferenceCategory>
 
     <PreferenceCategory android:title="@string/home_folder">
-        <fan.preference.DropDownPreference
+        <com.sevtinge.hyperceiler.common.preference.HyperCeilerDropDownPreference
             android:defaultValue="0"
             android:key="prefs_key_home_folder_title_pos"
             android:title="@string/home_folder_title_pos"

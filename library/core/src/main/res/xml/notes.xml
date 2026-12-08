@@ -26,7 +26,7 @@
             android:key="prefs_key_notes_disable_ai_watermark"
             android:title="@string/notes_disable_ai_watermark" />
 
-        <fan.preference.DropDownPreference
+        <com.sevtinge.hyperceiler.common.preference.HyperCeilerDropDownPreference
             android:defaultValue="0"
             android:key="prefs_key_notes_unlock_ai_mode"
             android:title="@string/unlock_ai"

@@ -41,7 +41,7 @@
             android:summary="@string/misound_bluetooth_remember_device_desc"
             android:title="@string/misound_bluetooth_remember_device" />
 
-        <fan.preference.DropDownPreference
+        <com.sevtinge.hyperceiler.common.preference.HyperCeilerDropDownPreference
             android:defaultValue="none"
             android:dependency="prefs_key_misound_bluetooth"
             android:key="prefs_key_misound_bluetooth_default_effect"

@@ -148,7 +148,7 @@
             android:key="prefs_key_system_settings_usb_mode"
             android:title="@string/system_settings_usb_mode" />
 
-        <fan.preference.DropDownPreference
+        <com.sevtinge.hyperceiler.common.preference.HyperCeilerDropDownPreference
             android:defaultValue="0"
             android:key="prefs_key_system_settings_usb_mode_choose"
             android:title="@string/system_settings_usb_mode_choose"

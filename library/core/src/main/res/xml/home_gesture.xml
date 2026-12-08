@@ -39,7 +39,7 @@
             android:summary="@string/home_navigation_predictive_progress_desc"
             android:title="@string/home_navigation_predictive_progress" />
 
-        <fan.preference.DropDownPreference
+        <com.sevtinge.hyperceiler.common.preference.HyperCeilerDropDownPreference
             android:defaultValue="0"
             android:key="prefs_key_home_gesture_back_haptic"
             android:title="@string/home_gesture_back_haptic"

@@ -47,7 +47,7 @@
             android:summary="@string/various_phrase_clipboardlist_more"
             android:title="@string/add_clipboard_clear" />
 
-        <fan.preference.DropDownPreference
+        <com.sevtinge.hyperceiler.common.preference.HyperCeilerDropDownPreference
             android:key="prefs_key_various_unlock_ime_style"
             android:summary="@string/various_unlock_ime_desc"
             android:title="@string/various_unlock_ime"
@@ -59,14 +59,14 @@
             android:summary="@string/various_unlock_ime_apps_desc"
             android:title="@string/various_unlock_ime_apps" />
 
-        <fan.preference.DropDownPreference
+        <com.sevtinge.hyperceiler.common.preference.HyperCeilerDropDownPreference
             android:defaultValue="back"
             android:key="prefs_key_various_aosp_ime_nav_bar_layout_start"
             android:title="@string/various_aosp_ime_nav_bar_layout_start"
             app:entries="@array/various_aosp_ime_nav_bar_layout_entries"
             app:entryValues="@array/various_aosp_ime_nav_bar_layout_values" />
 
-        <fan.preference.DropDownPreference
+        <com.sevtinge.hyperceiler.common.preference.HyperCeilerDropDownPreference
             android:defaultValue="ime_switcher"
             android:key="prefs_key_various_aosp_ime_nav_bar_layout_end"
             android:title="@string/various_aosp_ime_nav_bar_layout_end"
@@ -98,7 +98,7 @@
             android:key="prefs_key_various_disable_folder_cantuse"
             android:title="@string/various_disable_folder_cantuse" />
 
-        <fan.preference.DropDownPreference
+        <com.sevtinge.hyperceiler.common.preference.HyperCeilerDropDownPreference
             android:defaultValue="0"
             android:key="prefs_key_various_collapse_miui_title"
             android:summary="@string/various_collapse_miui_title_desc"

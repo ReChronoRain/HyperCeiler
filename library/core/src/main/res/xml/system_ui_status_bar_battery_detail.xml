@@ -33,14 +33,14 @@
         android:dependency="prefs_key_system_ui_statusbar_battery_detail_enable"
         android:title="@string/settings">
 
-        <fan.preference.DropDownPreference
+        <com.sevtinge.hyperceiler.common.preference.HyperCeilerDropDownPreference
             android:defaultValue="1"
             android:key="prefs_key_system_ui_statusbar_battery_detail_content"
             android:title="@string/system_ui_statusbar_battery_detail_content_title"
             app:entries="@array/system_ui_statusbar_battery_detail_content_entries"
             app:entryValues="@array/system_ui_statusbar_battery_detail_content_values" />
 
-        <fan.preference.DropDownPreference
+        <com.sevtinge.hyperceiler.common.preference.HyperCeilerDropDownPreference
             android:defaultValue="0"
             android:key="prefs_key_system_ui_statusbar_battery_detail_temp_source"
             android:title="@string/system_ui_statusbar_battery_detail_temp_source_title"
@@ -53,7 +53,7 @@
             android:summary="@string/system_ui_statusbar_battery_detail_custom_temp_path_summary"
             android:title="@string/system_ui_statusbar_battery_detail_custom_temp_path_title" />
 
-        <fan.preference.DropDownPreference
+        <com.sevtinge.hyperceiler.common.preference.HyperCeilerDropDownPreference
             android:defaultValue="0"
             android:key="prefs_key_system_ui_statusbar_battery_detail_hide_unit"
             android:title="@string/system_ui_statusbar_battery_detail_hide_unit_title"
@@ -133,7 +133,7 @@
             android:key="prefs_key_system_ui_statusbar_battery_detail_bold"
             android:title="@string/system_ui_statusbar_battery_detail_bold_title" />
 
-        <fan.preference.DropDownPreference
+        <com.sevtinge.hyperceiler.common.preference.HyperCeilerDropDownPreference
             android:defaultValue="1"
             android:key="prefs_key_system_ui_statusbar_battery_detail_align"
             android:title="@string/system_ui_statusbar_battery_detail_align_title"

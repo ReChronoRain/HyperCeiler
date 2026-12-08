@@ -34,14 +34,14 @@
         android:title="@string/home_is_rust_tips" />
 
     <PreferenceCategory>
-        <fan.preference.DropDownPreference
+        <com.sevtinge.hyperceiler.common.preference.HyperCeilerDropDownPreference
             android:defaultValue="3"
             android:key="prefs_key_weather_device_level"
             android:title="@string/weather_device_level_title"
             app:entries="@array/weather_device_level"
             app:entryValues="@array/weather_device_level_value" />
 
-        <fan.preference.DropDownPreference
+        <com.sevtinge.hyperceiler.common.preference.HyperCeilerDropDownPreference
             android:defaultValue="0"
             android:key="prefs_key_weather_card_display_type"
             android:title="@string/weather_card_display_type_title"

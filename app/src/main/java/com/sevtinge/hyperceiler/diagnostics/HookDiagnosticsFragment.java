@@ -116,27 +116,31 @@ public class HookDiagnosticsFragment extends BasePreferenceFragment {
         if(!report.collectionComplete())text.append("\n部分运行信息尚未读取成功，请先重新诊断，仍不完整时检查框架连接和系统桌面作用域，再导出报告反馈");
         new AlertDialog.Builder(requireContext()).setTitle(R.string.hook_diagnostics_environment)
             .setMessage(DiagnosticPresentation.prose(text.toString())).setPositiveButton(android.R.string.ok,null)
-            .setNeutralButton(R.string.hook_diagnostics_technical,(d,w)->new AlertDialog.Builder(requireContext())
-                .setTitle(R.string.hook_diagnostics_technical).setMessage(report.environment()+"\n\n无法解析的记录："+report.malformed()+"\n来源未通过检查的记录："+report.rejected())
-                .setPositiveButton(android.R.string.ok,null).show()).show();
+            .setNeutralButton(R.string.hook_diagnostics_technical,(d,w)->showText(R.string.hook_diagnostics_technical, report.environment()+"\n\n无法解析的记录："+report.malformed()+"\n来源未通过检查的记录："+report.rejected())).show();
     }
     private static String preparationName(String name){return switch(name){
         case "Java 模块入口","Java 入口待核实"->"模块加载检查";
         case "Native 模块入口","Native 入口"->"桌面运行环境检查";
         default->name;
     };}
+    private void showChoices(int title, String[] names, boolean closeButton, java.util.function.IntConsumer onSelect) {
+        if (names.length > 0 && com.sevtinge.hyperceiler.common.utils.GlassPopupBridge.showDialog(
+            requireContext(), getString(title), null, names, false, "", indices -> onSelect.accept(indices[0]))) return;
+        var builder = new AlertDialog.Builder(requireContext()).setTitle(title)
+            .setItems(names, (dialog, which) -> onSelect.accept(which));
+        if (closeButton) builder.setPositiveButton(android.R.string.ok, null);
+        builder.show();
+    }
     private void history(){
         if(assessment==null)return;
         var saved=assessment.history();
         String[] names=saved.stream().map(f->DiagnosticPresentation.prose(f.feature()+"，上次运行记录")).toArray(String[]::new);
-        new AlertDialog.Builder(requireContext()).setTitle(R.string.hook_diagnostics_history)
-            .setItems(names,(d,which)->detail(new DiagnosticSummary.Feature(saved.get(which).id(),saved.get(which).feature(),saved.get(which).state(),List.of(saved.get(which)))))
-            .setPositiveButton(android.R.string.ok,null).show();
+        showChoices(R.string.hook_diagnostics_history, names, true, which -> detail(new DiagnosticSummary.Feature(saved.get(which).id(),saved.get(which).feature(),saved.get(which).state(),List.of(saved.get(which)))));
     }
     private void logs(List<DiagnosticRules.Finding> findings){
         String[] names=new String[findings.size()+1];names[0]=getString(R.string.hook_diagnostics_technical);
         for(int i=0;i<findings.size();++i)names[i+1]="关联日志，记录 "+(i+1);
-        new AlertDialog.Builder(requireContext()).setTitle(R.string.hook_diagnostics_evidence).setItems(names,(d,which)->{
+        showChoices(R.string.hook_diagnostics_evidence, names, false, which -> {
             if(which>0){evidence(findings.get(which-1));return;}
             StringBuilder text=new StringBuilder();
             for(var f:findings)text.append("功能：").append(f.feature()).append("\n配置记录：").append(f.configuration())
@@ -145,21 +149,27 @@ public class HookDiagnosticsFragment extends BasePreferenceFragment {
                 .append("\n记录来源：").append(f.evidence()).append("\n目标：").append(f.packageName()).append('/').append(f.processName())
                 .append("\nPID：").append(f.pid()).append("\n代际：").append(f.generation()).append("\n运行模块：").append(f.moduleVersion())
                 .append("\n关联记录数：").append(f.occurrences()).append("\n原始说明：").append(f.explanation()).append("\n\n");
-            new AlertDialog.Builder(requireContext()).setTitle(R.string.hook_diagnostics_technical).setMessage(technicalText(text.toString())).setPositiveButton(android.R.string.ok,null).show();
-        }).show();
+            showText(R.string.hook_diagnostics_technical, technicalText(text.toString()));
+        });
+    }
+    private void showText(int title, String message) {
+        if (com.sevtinge.hyperceiler.common.utils.GlassPopupBridge.showNotice(requireContext(),
+            getString(title), message, () -> {})) return;
+        new AlertDialog.Builder(requireContext()).setTitle(title).setMessage(message)
+            .setPositiveButton(android.R.string.ok, null).show();
     }
     private static String technicalText(String text){
         return text.length()>24000?text.substring(0,24000)+"\n\n更多诊断记录请导出报告查看":text;
     }
     private void evidence(DiagnosticRules.Finding f){
         var events=f.events();String[] names=events.stream().map(e->new Date(e.time())+" "+e.code()+"，记录编号 "+e.rawId()).toArray(String[]::new);
-        new AlertDialog.Builder(requireContext()).setTitle(R.string.hook_diagnostics_evidence).setItems(names,(d,which)->{
+        showChoices(R.string.hook_diagnostics_evidence, names, false, which -> {
             long id=events.get(which).rawId();
             LogRepository.getInstance().getIoExecutor().execute(()->{
                 var row=LogRepository.getInstance().getDiagnosticDao().raw(id);
                 String text=row==null?"原始日志已轮转或被清除，结构化证据仍保留在本次快照":row.getFormattedTime()+" "+row.getTag()+"\n"+row.getMessage();
-                runOnUiThreadIfAlive(()->new AlertDialog.Builder(requireContext()).setTitle(R.string.hook_diagnostics_evidence).setMessage(text).setPositiveButton(android.R.string.ok,null).show());
+                runOnUiThreadIfAlive(()->showText(R.string.hook_diagnostics_evidence, text));
             });
-        }).show();
+        });
     }
 }

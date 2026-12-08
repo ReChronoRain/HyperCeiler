@@ -153,7 +153,7 @@
     </PreferenceCategory>
 
     <PreferenceCategory>
-        <fan.preference.DropDownPreference
+        <com.sevtinge.hyperceiler.common.preference.HyperCeilerDropDownPreference
             android:defaultValue="0"
             android:key="prefs_key_home_folder_shade"
             android:summary="@string/home_folder_shade_summary"

@@ -31,6 +31,7 @@ import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
 import java.util.Arrays;
 import java.util.HashSet;
 
+import com.sevtinge.hyperceiler.common.utils.GlassPopupBridge;
 import fan.appcompat.app.AlertDialog;
 
 public class DevelopmentPrefsFragment extends SettingsPreferenceFragment {
@@ -149,6 +150,7 @@ public class DevelopmentPrefsFragment extends SettingsPreferenceFragment {
     }
 
     private void showOutDialog(String show) {
+        if (GlassPopupBridge.showNotice(requireContext(), getString(R.string.edit_out), show, () -> {})) return;
         new AlertDialog.Builder(getActivity())
             .setCancelable(false)
             .setTitle(R.string.edit_out)

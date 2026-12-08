@@ -23,7 +23,14 @@ public final class Os4Appearance {
                 apply(activity, true);
             }
 
-            @Override public void onActivityCreated(Activity activity, Bundle state) {}
+            @Override public void onActivityCreated(Activity activity, Bundle state) {
+                if (GlassPopupBridge.isAvailable() && activity.getWindow() != null) {
+                    activity.getWindow().getDecorView().post(() -> {
+                        GlassPopupBridge.bindBackButton(activity);
+                        GlassPopupBridge.bindToolbarActions(activity);
+                    });
+                }
+            }
             @Override public void onActivityStarted(Activity activity) {}
             @Override public void onActivityResumed(Activity activity) {}
             @Override public void onActivityPaused(Activity activity) {}

@@ -21,7 +21,7 @@
     app:myLocation="@string/security_center_app_title"
     app:quick_restart="com.miui.securitycenter">
     <PreferenceCategory>
-        <fan.preference.DropDownPreference
+        <com.sevtinge.hyperceiler.common.preference.HyperCeilerDropDownPreference
             android:defaultValue="0"
             android:key="prefs_key_security_center_app_default_sort"
             android:summary="@string/security_app_sort_summary"

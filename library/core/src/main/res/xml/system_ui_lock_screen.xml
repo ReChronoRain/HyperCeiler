@@ -21,7 +21,7 @@
     app:myLocation="@string/system_ui_lockscreen_title"
     app:quick_restart="com.android.systemui">
     <PreferenceCategory android:title="@string/system_ui_lockscreen_ui_title">
-        <fan.preference.DropDownPreference
+        <com.sevtinge.hyperceiler.common.preference.HyperCeilerDropDownPreference
             android:defaultValue="0"
             android:key="prefs_key_system_ui_lock_screen_bottom_left_button"
             android:summary="@string/system_ui_lock_screen_default_theme"

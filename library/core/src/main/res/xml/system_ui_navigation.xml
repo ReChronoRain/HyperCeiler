@@ -22,7 +22,7 @@
     app:quick_restart="com.android.systemui">
     <PreferenceCategory android:title="@string/system_ui_navigation_title"
         android:key="prefs_key_system_ui_navigation">
-        <fan.preference.DropDownPreference
+        <com.sevtinge.hyperceiler.common.preference.HyperCeilerDropDownPreference
             android:defaultValue="0"
             android:key="prefs_key_system_framework_other_rotation_button_int"
             android:title="@string/system_framework_other_rotation_button"

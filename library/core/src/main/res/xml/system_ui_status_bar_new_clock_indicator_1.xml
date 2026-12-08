@@ -32,7 +32,7 @@
             android:key="prefs_key_system_ui_statusbar_clock_bold"
             android:title="@string/system_ui_statusbar_indicator_bold" />
 
-        <fan.preference.DropDownPreference
+        <com.sevtinge.hyperceiler.common.preference.HyperCeilerDropDownPreference
             android:defaultValue="0"
             android:key="prefs_key_system_ui_statusbar_clock_double_1"
             android:title="@string/system_ui_statusbar_clock_double_mode_title"
