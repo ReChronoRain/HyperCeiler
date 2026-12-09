@@ -212,7 +212,7 @@ class GlassPopupHost private constructor(private val activity: Activity) {
 
     @Composable
     private fun HostLayer() {
-        val popup = state.popup
+        val popup = state.popup ?: return
         val night = isSystemInDarkTheme()
         val backdrop = rememberLayerBackdrop()
         Box(Modifier.fillMaxSize()) {
@@ -220,11 +220,10 @@ class GlassPopupHost private constructor(private val activity: Activity) {
                 Modifier.fillMaxSize()
                     .layerBackdrop(backdrop)
                     .drawBehind {
-                        if (state.popup != null) drawWindowContent(this)
+                        drawWindowContent(this)
                     }
             )
             when (popup) {
-                null -> Unit
                 is SheetPopup, is DialogPopup -> key(popup) {
                     if (popup.show) BackHandlerEffect(activity) { if (popup !is DialogPopup || popup.showCancel) dismiss() }
                     val dispatcher = remember { NavigationEventDispatcher() }

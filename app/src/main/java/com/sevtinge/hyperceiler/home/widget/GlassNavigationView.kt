@@ -7,8 +7,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.widget.FrameLayout
-import android.widget.HorizontalScrollView
-import android.widget.ScrollView
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -31,8 +29,6 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import androidx.core.widget.NestedScrollView
-import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager.widget.ViewPager
 import androidx.viewpager.widget.ViewPagerCompat
 import androidx.viewpager2.widget.ViewPager2
@@ -66,21 +62,25 @@ class GlassNavigationView(context: Context) : FrameLayout(context) {
 
     private var pager: ViewGroup? = null
     private var pageListener: Any? = null
-    private var scrollables: List<View> = emptyList()
-    private var scrollFingerprint = 0L
-    private var collectedPagerChildCount = 0
+    private var samplePending = true
+    private var lastContentRevision = -1L
     private var observedTree: ViewTreeObserver? = null
 
-    private val preDrawListener = ViewTreeObserver.OnPreDrawListener {
-        if (visibility == View.VISIBLE) refreshBackdropIfScrolled()
-        true
-    }
+    private val scrollListener = ViewTreeObserver.OnScrollChangedListener { samplePending = true }
     private val globalLayoutListener = ViewTreeObserver.OnGlobalLayoutListener {
-        if (visibility == View.VISIBLE) {
+        if (isShown) {
             bindPager()
-            collectScrollables()
-            bumpBackdrop()
+            samplePending = true
         }
+    }
+    private val preDrawListener = ViewTreeObserver.OnPreDrawListener {
+        val revision = (pager as? HomeViewPage2)?.contentRevision ?: 0L
+        if (isShown && (samplePending || revision != lastContentRevision)) {
+            samplePending = false
+            lastContentRevision = revision
+            backdropRevision++
+        }
+        true
     }
 
     private val density = resources.displayMetrics.density
@@ -101,22 +101,21 @@ class GlassNavigationView(context: Context) : FrameLayout(context) {
         observedTree = observer
         observer.addOnPreDrawListener(preDrawListener)
         observer.addOnGlobalLayoutListener(globalLayoutListener)
-        post {
-            bindPager()
-            collectScrollables()
-        }
+        observer.addOnScrollChangedListener(scrollListener)
+        bindPager()
+        samplePending = true
     }
 
     override fun onDetachedFromWindow() {
         observedTree?.let { observer ->
             if (observer.isAlive) {
+                observer.removeOnScrollChangedListener(scrollListener)
                 observer.removeOnPreDrawListener(preDrawListener)
                 observer.removeOnGlobalLayoutListener(globalLayoutListener)
             }
         }
         observedTree = null
         unbindPager()
-        scrollables = emptyList()
         super.onDetachedFromWindow()
     }
 
@@ -128,10 +127,10 @@ class GlassNavigationView(context: Context) : FrameLayout(context) {
         when (found) {
             is ViewPager -> {
                 val listener = object : ViewPager.OnPageChangeListener {
-                    override fun onPageScrolled(position: Int, offset: Float, offsetPixels: Int) = bumpBackdrop()
-                    override fun onPageSelected(position: Int) = refreshPage()
+                    override fun onPageScrolled(position: Int, offset: Float, offsetPixels: Int) = requestSample()
+                    override fun onPageSelected(position: Int) = requestSample()
                     override fun onPageScrollStateChanged(state: Int) {
-                        if (state == ViewPager.SCROLL_STATE_IDLE) refreshPage()
+                        if (state == ViewPager.SCROLL_STATE_IDLE) requestSample()
                     }
                 }
                 found.addOnPageChangeListener(listener)
@@ -139,10 +138,10 @@ class GlassNavigationView(context: Context) : FrameLayout(context) {
             }
             is ViewPagerCompat -> {
                 val listener = object : ViewPagerCompat.OnPageChangeListener {
-                    override fun onPageScrolled(position: Int, offset: Float, offsetPixels: Int) = bumpBackdrop()
-                    override fun onPageSelected(position: Int) = refreshPage()
+                    override fun onPageScrolled(position: Int, offset: Float, offsetPixels: Int) = requestSample()
+                    override fun onPageSelected(position: Int) = requestSample()
                     override fun onPageScrollStateChanged(state: Int) {
-                        if (state == ViewPagerCompat.SCROLL_STATE_IDLE) refreshPage()
+                        if (state == ViewPagerCompat.SCROLL_STATE_IDLE) requestSample()
                     }
                 }
                 found.addOnPageChangeListener(listener)
@@ -150,10 +149,10 @@ class GlassNavigationView(context: Context) : FrameLayout(context) {
             }
             is ViewPager2 -> {
                 val callback = object : ViewPager2.OnPageChangeCallback() {
-                    override fun onPageScrolled(position: Int, offset: Float, offsetPixels: Int) = bumpBackdrop()
-                    override fun onPageSelected(position: Int) = refreshPage()
+                    override fun onPageScrolled(position: Int, offset: Float, offsetPixels: Int) = requestSample()
+                    override fun onPageSelected(position: Int) = requestSample()
                     override fun onPageScrollStateChanged(state: Int) {
-                        if (state == ViewPager2.SCROLL_STATE_IDLE) refreshPage()
+                        if (state == ViewPager2.SCROLL_STATE_IDLE) requestSample()
                     }
                 }
                 found.registerOnPageChangeCallback(callback)
@@ -172,76 +171,8 @@ class GlassNavigationView(context: Context) : FrameLayout(context) {
         pageListener = null
     }
 
-    private fun refreshPage() {
-        collectScrollables()
-        bumpBackdrop()
-    }
-
-    /** Collects the scrollers of the mounted pages so their offsets can drive the sample. */
-    private fun collectScrollables() {
-        val root = pager ?: return
-        val found = ArrayList<View>()
-        fun walk(view: View) {
-            if (view is RecyclerView || view is ScrollView || view is HorizontalScrollView || view is NestedScrollView) {
-                found.add(view)
-            }
-            if (view is android.view.ViewGroup) {
-                for (index in 0 until view.childCount) walk(view.getChildAt(index))
-            }
-        }
-        walk(root)
-        scrollables = found
-        collectedPagerChildCount = root.childCount
-        scrollFingerprint = currentScrollFingerprint()
-    }
-
-    private fun currentScrollFingerprint(): Long {
-        var hash = (pager as? HomeViewPage2)?.contentRevision ?: 0L
-        val currentPager = pager
-        if (currentPager != null) {
-            // The pager scrolls itself while swiping between tabs.
-            hash = hash * 31 + currentPager.scrollX
-            hash = hash * 31 + currentPager.childCount
-            for (index in 0 until currentPager.childCount) {
-                val child = currentPager.getChildAt(index)
-                hash = hash * 31 + child.left
-                hash = hash * 31 + child.top
-                hash = hash * 31 + child.translationX.toRawBits()
-            }
-        }
-        for (view in scrollables) {
-            val vertical: Int
-            val horizontal: Int
-            if (view is RecyclerView) {
-                vertical = view.computeVerticalScrollOffset()
-                horizontal = view.computeHorizontalScrollOffset()
-            } else {
-                vertical = view.scrollY
-                horizontal = view.scrollX
-            }
-            hash = hash * 31 + vertical
-            hash = hash * 31 + horizontal
-        }
-        return hash
-    }
-
-    private fun refreshBackdropIfScrolled() {
-        val pager = pager ?: return
-        if (pager.width == 0) return
-        if (pager.childCount != collectedPagerChildCount) {
-            collectScrollables()
-            bumpBackdrop()
-            return
-        }
-        val fingerprint = currentScrollFingerprint()
-        if (fingerprint != scrollFingerprint) {
-            scrollFingerprint = fingerprint
-            bumpBackdrop()
-        }
-    }
-
-    private fun bumpBackdrop() {
-        backdropRevision++
+    private fun requestSample() {
+        samplePending = true
     }
 
     fun submitMenu(menu: Menu, initialIndex: Int) {

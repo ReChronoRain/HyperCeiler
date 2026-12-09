@@ -54,19 +54,23 @@ private fun installActionsOnBar(activity: ComponentActivity, bar: ActionBarView)
     allowGlassShadow(bar)
     // The bar is rebuilt whenever the activity invalidates its options menu, so the binding has
     // to follow new item views instead of running once.
-    val enabledStates = mutableMapOf<MenuItemImpl, MutableState<Boolean>>()
+    val enabledStates = java.util.WeakHashMap<MenuItemImpl, MutableState<Boolean>>()
+    var menuNeedsBinding = true
+    val barLayoutListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> menuNeedsBinding = true }
+    bar.addOnLayoutChangeListener(barLayoutListener)
     val listener = object : ViewTreeObserver.OnGlobalLayoutListener {
         override fun onGlobalLayout() {
             if (!bar.isAttachedToWindow || activity.isFinishing || activity.isDestroyed) {
+                bar.removeOnLayoutChangeListener(barLayoutListener)
                 bar.viewTreeObserver.removeOnGlobalLayoutListener(this)
                 return
             }
             for ((item, state) in enabledStates) {
                 if (state.value != item.isEnabled) state.value = item.isEnabled
             }
-            val itemViews = mutableListOf<MenuView.ItemView>()
-            collectActionItemViews(bar, itemViews)
-            for (itemView in itemViews) {
+            if (!menuNeedsBinding) return
+            menuNeedsBinding = false
+            visitActionItemViews(bar) { itemView ->
                 if (isEligible(itemView)) bindActionView(activity, itemView, enabledStates)
             }
         }
@@ -75,11 +79,11 @@ private fun installActionsOnBar(activity: ComponentActivity, bar: ActionBarView)
     if (bar.isLaidOut) listener.onGlobalLayout()
 }
 
-private fun collectActionItemViews(view: View, out: MutableList<MenuView.ItemView>) {
-    if (view is MenuView.ItemView) out.add(view)
+private fun visitActionItemViews(view: View, visit: (MenuView.ItemView) -> Unit) {
+    if (view is MenuView.ItemView) visit(view)
     if (view is ViewGroup) {
         for (index in 0 until view.childCount) {
-            collectActionItemViews(view.getChildAt(index), out)
+            visitActionItemViews(view.getChildAt(index), visit)
         }
     }
 }

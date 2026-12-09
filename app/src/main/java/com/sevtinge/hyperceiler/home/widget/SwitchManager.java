@@ -43,6 +43,9 @@ public class SwitchManager {
     private final Map<View, Integer> mBaseBottomPaddings = new WeakHashMap<>();
     private final Map<ViewGroup, Boolean> mOriginalClipToPadding = new WeakHashMap<>();
 
+    private HomeViewPage2 lastPager;
+    private long lastLayoutRevision;
+    private int lastInset;
     private boolean isFloatingStyle;
     private OnSwitchChangeListener mUserListener;
 
@@ -145,6 +148,13 @@ public class SwitchManager {
         }
         int inset = isFloatingStyle && mSwitchView.getVisibility() == View.VISIBLE
             ? mSwitchView.getFloatingContentInset() : 0;
+        if (pager instanceof HomeViewPage2 homePager) {
+            long revision = homePager.getLayoutRevision();
+            if (homePager == lastPager && revision == lastLayoutRevision && inset == lastInset) return;
+            lastPager = homePager;
+            lastLayoutRevision = revision;
+            lastInset = inset;
+        }
         applyBottomInset(pager, inset);
     }
 
