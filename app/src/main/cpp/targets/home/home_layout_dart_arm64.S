@@ -1445,6 +1445,11 @@ hc_folder_layout_\kind\()_entry:
     ldar x9, [x9]
 .if (\kind == 4) || (\kind == 5) || (\kind == 7)
     tbz x9, #0, 1f
+.elseif (\kind == 0) || (\kind == 1)
+    // The gap and the cell width also serve a custom arrangement that keeps the stock width.
+    tbnz x9, #1, 3f
+    tbz x9, #30, 1f
+3:
 .else
     tbz x9, #1, 1f
 .endif

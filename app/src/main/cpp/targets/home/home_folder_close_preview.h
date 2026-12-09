@@ -11,17 +11,36 @@ namespace home_layout {
 struct FolderPreviewSnapshot {
     uint64_t stamp = 0; int cols = 0; double main_gap=0, cross_gap=0, aspect=0, grid_width=0;
     double main_stride=0, cross_stride=0, child_height=0, child_width=0;
-    bool valid=false, padding_valid=false; double padding=0; uint64_t padding_stamp=0;
+    bool valid=false, ambiguous=false, padding_valid=false; double padding=0; uint64_t padding_stamp=0;
+    // calcPositionForCellX strides icons by the configuration's own cell width,
+    // while the cached cell may already be the replaced one. Same producer as the padding.
+    bool stride_valid=false; double stride_cell=0; uint64_t stride_stamp=0;
     static bool near(double a,double b) { return std::isfinite(a)&&std::isfinite(b)&&std::abs(a-b)<0.0001; }
     void expect(int n,double mg,double cg,double ar,double gw,uint64_t st) {
+        // Items rebuild between this build and the next layout. An unchanged grid
+        // keeps its last measured geometry; only new metrics or a new request retire it.
         const bool same=stamp==st&&cols==n&&near(main_gap,mg)&&near(cross_gap,cg)&&near(aspect,ar)&&near(grid_width,gw);
         if(!same) valid=false;
+        ambiguous=false;
         stamp=st;cols=n;main_gap=mg;cross_gap=cg;aspect=ar;grid_width=gw;
     }
+    void stride(double cell,uint64_t st) {
+        stride_cell=cell;stride_stamp=st;
+        stride_valid=std::isfinite(cell)&&cell>=24&&cell<=2000;
+    }
     bool capture(int n,double ms,double cs,double ch,double cw,uint64_t st) {
-        if(st!=stamp||n!=cols||n<3||n>6||cw<24||cw>2000||ch<24||ch>2000
+        if(ambiguous||st!=stamp||n!=cols||n<3||n>6||cw<24||cw>2000||ch<24||ch>2000
             ||!near(ms-ch,main_gap)||!near(cs-cw,cross_gap)||!near(cw/ch,aspect)
             ||!std::isfinite(grid_width)||grid_width<24*n) return false;
+        const double viewport=n*cw+(n-1)*cross_gap;
+        if(viewport>grid_width && !near(viewport,grid_width)) return false;
+        // getLayout is shared. If two different grids fit this build's delegate,
+        // neither identifies a unique animation geometry.
+        if(valid && (!near(child_width,cw)||!near(child_height,ch))) {
+            valid=false;
+            ambiguous=true;
+            return false;
+        }
         main_stride=ms;cross_stride=cs;child_height=ch;child_width=cw;valid=true;return true;
     }
     bool delta(int index,double rw,double rh,double raw_inset_y,uint64_t st,double &dx,double &dy) const {
@@ -29,8 +48,10 @@ struct FolderPreviewSnapshot {
             ||rw<24||rh<24||rw>2000||rh>2000||!std::isfinite(raw_inset_y)||std::abs(raw_inset_y)>2000) return false;
         const double viewport=cols*child_width+(cols-1)*cross_gap;
         // The layout engine clamps the requested grid to its actual constraints.
-        // Animation still used the unclamped cells and icon-centering insets.
-        dx=(grid_width-viewport)/2+(child_width-rw)/2+(index%cols)*(cross_stride-rw-cross_gap);
+        // Animation still used the unclamped cells and icon-centering insets, and
+        // advanced each column by the configuration cell rather than the cached one.
+        const double pitch=stride_valid&&stride_stamp==st?stride_cell:rw;
+        dx=(grid_width-viewport)/2+(child_width-rw)/2+(index%cols)*(cross_stride-pitch-cross_gap);
         // RenderFlex centers only positive remaining main-axis space; overflowing
         // icon+title columns start at zero, not a negative centered inset.
         dy=std::max(0.0,raw_inset_y+(child_height-rh)/2)-raw_inset_y
@@ -100,6 +121,8 @@ struct FolderPreviewPlan {
     uint32_t destination_site=UINT32_MAX, destination_store=UINT32_MAX;
     int preview_index=0, destination_controller=0, destination_frame=0, destination_field=0;
     int width_owner_gap=0;
+    // GridController.folderCellWidth's returned field on the configuration cell object.
+    int config_cell_width=0;
     int context_local=0, context_controller=0, grid_width=0, cache_width=0, cache_height=0, item_local=0;
     int delegate_count=0, delegate_main=0, delegate_cross=0;
     int source_offset=0, edit_flag=0, cache_inset_y=0, cache_inset_x=0;

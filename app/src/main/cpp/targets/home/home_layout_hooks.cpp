@@ -94,6 +94,7 @@ void PushLayoutConfig(const Config &config);
 bool PrimeLayoutConfig(const Config &config);
 bool HomeLayoutEngineFindSymbol(const char *name, uint32_t *outVa, uint32_t *outSize);
 bool HomeLayoutEngineSymbolSpan(uint32_t va, uint32_t *outSpan);
+uint32_t HomeLayoutEngineStockFolderCols();
 bool HomeLayoutEngineTargetImage(char *path, size_t cap);
 bool InLoaderCallback();
 void SetInLoaderCallback(bool value);
@@ -708,6 +709,14 @@ bool g_folder_layout_attempted = false;
 uint64_t g_folder_layout_retry_at_ms = 0;
 unsigned g_folder_layout_retry_failures = 0;
 int g_folder_cell_width_field = -1, g_folder_gap_field = -1;
+// The launcher's own folder column count. Zero until the engine has read it from the
+// initializer; the cell-width splice then leaves the configuration cell untouched.
+std::atomic<uint32_t> g_folder_stock_cols{0};
+void refresh_folder_stock_cols() {
+    if (g_folder_stock_cols.load(std::memory_order_relaxed)) return;
+    if (const uint32_t cols = home_layout_engine::HomeLayoutEngineStockFolderCols())
+        g_folder_stock_cols.store(cols, std::memory_order_relaxed);
+}
 int g_folder_screen_width_field = -1, g_folder_screen_height_field = -1;
 int g_folder_cling_width_field = -1;
 int g_folder_controller_config_field = -1, g_folder_rx_value_field = -1;
@@ -3044,6 +3053,25 @@ bool bind_folder_preview() {
         va[0]=builder_va;body[0]=std::move(builder_body);
     }
     g_folder_preview_checked = true;
+    // The launcher's own column pitch reads the configuration cell directly, not the
+    // possibly replaced cached one. Resolve folderCellWidth's returned field from its
+    // own return, and require the same configuration slot the padding producer reads.
+    {
+        uint32_t cell_width = 0, cell_size = 0;
+        std::vector<uint32_t> cell_width_body;
+        home_layout::FolderReturnSite cell_width_site;
+        if (!home_layout_engine::HomeLayoutEngineFindSymbol("GridController.folderCellWidth", &cell_width, &cell_size)
+            || !dartscan::body(cell_width, cell_width_body)
+            || !home_layout::folder_return_site(cell_width_body, 1, false, cell_width_site)
+            || cell_width_site.field <= 0 || cell_width_site.field > 255
+            || cell_width_site.field == fields.cell_padding) return false;
+        bool same_cell = false;
+        for (size_t i = 0; i < cell_width_body.size(); ++i)
+            if (is_ldur_word(cell_width_body[i]) && imm9(cell_width_body[i]) == fields.config_cell)
+                same_cell = true;
+        if (!same_cell) return false;
+        fields.config_cell_width = cell_width_site.field;
+    }
     // Prove the values captured/re-written came from the named owning calls.
     uint32_t config=0,first=0,cell=0,ignored=0;
     if(!home_layout_engine::HomeLayoutEngineFindSymbol("GridController.currentConfig",&config,&ignored)
@@ -3207,7 +3235,10 @@ bool bind_folder_layout() {
     if (g_folder_layout_checked) return false;
     const uint64_t now = monotonic_ms();
     if (g_folder_layout_retry_at_ms && (!now || now < g_folder_layout_retry_at_ms)) return false;
-    if (!g_dart || !(__atomic_load_n(&hc_folder_layout_requested, __ATOMIC_ACQUIRE) & 3)) {
+    // Bits 0/1 ask for title centering or full width; bit 30 asks for a custom arrangement
+    // that keeps the stock width and needs the same cell-width splice.
+    const uint64_t requested = __atomic_load_n(&hc_folder_layout_requested, __ATOMIC_ACQUIRE);
+    if (!g_dart || !(requested & ((uint64_t{1} << 30) | 3u))) {
         /*
          * This gate is polled on every pass of the layout loop, so a "not yet" answer is normal
          * and must stay quiet. A "not ever" answer is not: without this line a launcher whose
@@ -3219,9 +3250,8 @@ bool bind_folder_layout() {
         if ((++gate_reported & 0x3ff) == 1) {
             __android_log_print(ANDROID_LOG_INFO, kTag,
                 "folder layout gate closed: dart=%s requested=%#llx (bit0 title_center, "
-                "bit1 full_width)", g_dart ? g_dart->path.c_str() : "(unmapped)",
-                static_cast<unsigned long long>(
-                    __atomic_load_n(&hc_folder_layout_requested, __ATOMIC_ACQUIRE)));
+                "bit1 full_width, bit30 stock width)", g_dart ? g_dart->path.c_str() : "(unmapped)",
+                static_cast<unsigned long long>(requested));
         }
         return false;
     }
@@ -5565,6 +5595,7 @@ size_t arm_hooks(std::vector<size_t> &order) {
         if (!autofit_was_checked && g_grid_autofit_checked && !g_grid_autofit_bound)
             __android_log_print(ANDROID_LOG_WARN, kTag, "grid autofit original-code guard declined image; stock retained");
         const bool folder_was_attempted = g_folder_layout_attempted;
+        refresh_folder_stock_cols();
         (void) bind_folder_layout();
         /*
          * `attempted` rather than `checked`: the scan itself refuses long before the first symbol is
@@ -7164,6 +7195,8 @@ extern "C" void hc_folder_preview_body(uintptr_t saved, uintptr_t frame, unsigne
         if(!pointer(cell)) return;
         const double padding=scalar(cell+f.cell_padding);
         if(!std::isfinite(padding)||padding<0||padding>64) return;
+        // Only a proved field is read; otherwise the cached cell stays the pitch.
+        if(f.config_cell_width>0)snap.stride(scalar(cell+f.config_cell_width),stamp);
         snap.padding=padding;snap.padding_stamp=stamp;snap.padding_valid=true;
     } else if (kind == 0) {
         const uintptr_t delegate = r64(saved + 8);
@@ -7230,6 +7263,7 @@ extern "C" void hc_folder_preview_body(uintptr_t saved, uintptr_t frame, unsigne
         double x = 0, y = 0;
         if (!snap.destination(int(index), scalar(cfg_cell + 7), scalar(cfg_height + 7), scalar(inset + 7),
                 scalar(offset + 7), scalar(offset + 15), stamp, x, y)) return;
+        if (!std::isfinite(x) || std::abs(x) >= 4000) return;
         std::memcpy(reinterpret_cast<void *>(offset + 7), &x, 8);
         std::memcpy(reinterpret_cast<void *>(offset + 15), &y, 8);
     } else if (kind == 5) {
@@ -7317,9 +7351,19 @@ extern "C" void hc_folder_layout_body(uintptr_t saved, uintptr_t pool, unsigned 
         folder_layout_gap_valid = std::isfinite(folder_layout_gap) && folder_layout_gap >= 0 && folder_layout_gap <= 200;
     } else if (kind == 1) {
         double value = scalar(argument + g_folder_cell_width_field);
+        const unsigned cols = unsigned(packed >> 27) & 7, stock = g_folder_stock_cols.load(std::memory_order_relaxed);
         if (wide && folder_layout_gap_valid) value = home_layout::folder_cell_width(value,
             scalar(object + g_folder_screen_width_field), scalar(object + g_folder_screen_height_field),
             folder_layout_gap, packed);
+        else if ((packed >> 30) & 1 && folder_layout_gap_valid && cols >= 3 && cols <= 6
+            && stock >= 2 && stock <= 16 && stock != cols) {
+            // Only the arrangement is custom. The stock folder spans its own count of these
+            // cells: give each requested column its share, so the folder keeps that width and
+            // the cell height, icon inset and drop targets all follow the real cell.
+            const double span = stock * (value + folder_layout_gap) - folder_layout_gap;
+            const double cell = (span - (cols - 1) * folder_layout_gap) / cols;
+            if (std::isfinite(cell) && cell >= 24 && cell <= 2000) value = cell;
+        }
         std::memcpy(reinterpret_cast<void *>(d0), &value, 8);
     } else if (kind == 2 || kind == 3) {
         if (wide && folder_layout_gap_valid) { const double zero = 0; std::memcpy(reinterpret_cast<void *>(d0), &zero, 8); }

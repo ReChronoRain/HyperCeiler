@@ -39,7 +39,10 @@ inline uint64_t pack_folder_layout(const FolderLayoutConfig &c, int cols) {
     return uint64_t(c.title_center) | (uint64_t(c.full_width) << 1)
         | (uint64_t(c.padding_enabled) << 2) | (uint64_t(c.tablet) << 3)
         | (uint64_t(c.phone_padding) << 4) | (uint64_t(c.landscape_padding) << 10)
-        | (uint64_t(c.portrait_padding) << 19) | (uint64_t(cols) << 27);
+        | (uint64_t(c.portrait_padding) << 19) | (uint64_t(cols) << 27)
+        // Bit 30: the arrangement is custom without the full-width request, so the folder
+        // keeps its own width. No decoder reads it as a layout value.
+        | (c.full_width ? uint64_t{0} : uint64_t{1} << 30);
 }
 inline FolderLayoutConfig unpack_folder_layout(uint64_t p) {
     return {int(p & 1), int((p >> 1) & 1), int((p >> 2) & 1), int((p >> 4) & 63),
