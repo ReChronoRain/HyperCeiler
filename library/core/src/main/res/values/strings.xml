@@ -33,6 +33,7 @@
     <!--HyperCeiler Settings/About Page-->
     <string name="tip">Tip</string>
     <string name="root">Some features aren\'t available without Root/Su permission</string>
+    <string name="restart_device_title">Restart device</string>
     <string name="soft_reboot">Reboot </string>
     <string name="restart_app_desc">Are you sure you want to restart now %1$s?</string>
     <string name="hyperceiler_restart_quick">Quickly restart apps</string>

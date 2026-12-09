@@ -39,7 +39,10 @@ import androidx.core.graphics.drawable.DrawableCompat;
 import com.sevtinge.hyperceiler.R;
 import com.sevtinge.hyperceiler.common.base.BaseActivity;
 import com.sevtinge.hyperceiler.common.log.AndroidLog;
+import com.sevtinge.hyperceiler.common.utils.GlassMenuItem;
+import com.sevtinge.hyperceiler.common.utils.Os4Appearance;
 import com.sevtinge.hyperceiler.common.widget.SearchEditText;
+import com.sevtinge.hyperceiler.glass.GlassPopupHost;
 import com.sevtinge.hyperceiler.log.db.LogRepository;
 
 import java.io.File;
@@ -65,6 +68,7 @@ public class LogViewerActivity extends BaseActivity {
 
     private NestedHeaderLayout mNestedHeaderLayout;
     private SearchEditText mSearchEditText;
+    private GlassLogTabs mGlassTabs;
     private FilterSortView2 mLogType;
     private FilterSortTabView mLogTypeApp;
     private FilterSortTabView mLogTypeXposed;
@@ -146,6 +150,13 @@ public class LogViewerActivity extends BaseActivity {
 
     private void setupTab() {
 
+        if (Os4Appearance.isActive(this)) {
+            android.view.ViewGroup parent = (android.view.ViewGroup) mLogType.getParent();
+            mGlassTabs = new GlassLogTabs(this, mCurrentType, this::handleTabClick);
+            parent.addView(mGlassTabs, parent.indexOfChild(mLogType), mLogType.getLayoutParams());
+            mLogType.setVisibility(View.GONE);
+            return;
+        }
         mLogType.setFilteredTab(mCurrentType);
 
         mLogTypeApp.setOnClickListener(v -> handleTabClick(0));
@@ -197,7 +208,8 @@ public class LogViewerActivity extends BaseActivity {
         mCurrentType = position;
         String module = (position == 0) ? "App" : "Xposed";
         mSelectedTagPos = 0;
-        mLogType.setFilteredTab(position);
+        if (mGlassTabs != null) mGlassTabs.setSelectedIndex(position);
+        else mLogType.setFilteredTab(position);
         updateTagsForModule(module);
         dispatchFilter();
     }
@@ -445,6 +457,17 @@ public class LogViewerActivity extends BaseActivity {
     }
 
     public void showFilterMenu(View view) {
+        if (Os4Appearance.isActive(this)) {
+            try {
+                GlassPopupHost glassHost = GlassPopupHost.of(this);
+                if (glassHost != null && glassHost.showMenu(view, buildGlassFilterMenu())) {
+                    return;
+                }
+            } catch (Throwable t) {
+                AndroidLog.w(TAG, "Miuix glass filter menu unavailable", t);
+            }
+        }
+
         HyperPopupMenu popupMenu = new HyperPopupMenu(this, view);
         popupMenu.inflate(R.menu.log_sort_menu);
 
@@ -471,6 +494,43 @@ public class LogViewerActivity extends BaseActivity {
             popupMenu.saveSecondaryCheckedMap(mPopupCheckedState);
         });
         popupMenu.show();
+    }
+
+    private List<GlassMenuItem> buildGlassFilterMenu() {
+        List<GlassMenuItem> items = new ArrayList<>();
+        items.add(new GlassMenuItem(getString(R.string.log_menu_clear), null, false,
+            this::clearCurrentLogs));
+
+        String[] levelTitles = LogLevelFilter.getTitles(this);
+        List<GlassMenuItem> levels = new ArrayList<>(levelTitles.length);
+        for (int i = 0; i < levelTitles.length; i++) {
+            final int index = i;
+            levels.add(new GlassMenuItem(levelTitles[i], null, index == mSelectedLevelPos, () -> {
+                mSelectedLevelPos = index;
+                updateSecondaryMapState(R.id.log_level, index);
+                dispatchFilter();
+            }));
+        }
+        items.add(new GlassMenuItem(getString(R.string.log_level_label),
+            levels.isEmpty() ? null : levels));
+
+        List<GlassMenuItem> tags = new ArrayList<>(mCurrentAvailableTags.size());
+        for (int i = 0; i < mCurrentAvailableTags.size(); i++) {
+            final int index = i;
+            String title = mCurrentAvailableTags.get(i);
+            if (index == 0 && ALL_TAG_VALUE.equals(title)) {
+                title = getString(R.string.log_filter_all);
+            }
+            final String tagTitle = title;
+            tags.add(new GlassMenuItem(tagTitle, null, index == mSelectedTagPos, () -> {
+                mSelectedTagPos = index;
+                updateSecondaryMapState(R.id.log_tag, index);
+                dispatchFilter();
+            }));
+        }
+        items.add(new GlassMenuItem(getString(R.string.log_tag_label),
+            tags.isEmpty() ? null : tags));
+        return items;
     }
 
     private void injectDynamicSubMenu(HyperPopupMenu popupMenu, int parentId, List<String> items) {

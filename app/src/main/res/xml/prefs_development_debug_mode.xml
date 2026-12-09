@@ -28,7 +28,7 @@
     <PreferenceCategory
         android:dependency="prefs_key_development_debug_mode">
 
-        <fan.preference.DropDownPreference
+        <com.sevtinge.hyperceiler.common.preference.HyperCeilerDropDownPreference
             android:icon="@drawable/ic_default"
             android:key="prefs_key_debug_mode_home"
             android:summary="com.miui.home"
@@ -48,7 +48,7 @@
     <PreferenceCategory
         android:dependency="prefs_key_development_debug_mode">
 
-        <fan.preference.DropDownPreference
+        <com.sevtinge.hyperceiler.common.preference.HyperCeilerDropDownPreference
             android:icon="@drawable/ic_default"
             android:key="prefs_key_debug_mode_security"
             android:summary="com.miui.securitycenter"
@@ -63,7 +63,7 @@
     <PreferenceCategory
         android:dependency="prefs_key_development_debug_mode">
 
-        <fan.preference.DropDownPreference
+        <com.sevtinge.hyperceiler.common.preference.HyperCeilerDropDownPreference
             android:icon="@drawable/ic_default"
             android:key="prefs_key_debug_mode_camera"
             android:summary="com.android.camera"

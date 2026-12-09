@@ -11,6 +11,7 @@ import androidx.annotation.Nullable;
 import androidx.core.view.ViewCompat;
 import androidx.fragment.app.FragmentManager;
 
+import com.sevtinge.hyperceiler.common.utils.Os4Appearance;
 import com.sevtinge.hyperceiler.R;
 
 import fan.appcompat.app.Fragment;
@@ -50,8 +51,10 @@ public class AboutPageFragment extends Fragment {
 
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
+        boolean os4Appearance = Os4Appearance.isActive(requireActivity());
+        if (os4Appearance) setThemeRes(R.style.Os4AboutNavigatorContentTheme);
         super.onCreate(savedInstanceState);
-        setThemeRes(R.style.AboutNavigatorContentTheme);
+        if (!os4Appearance) setThemeRes(R.style.AboutNavigatorContentTheme);
         getChildFragmentManager().registerFragmentLifecycleCallbacks(mChildLifecycleCallbacks, false);
     }
 

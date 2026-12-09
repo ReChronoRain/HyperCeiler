@@ -7,7 +7,7 @@
             android:key="prefs_key_settings_hide_app_icon"
             android:title="@string/provision_basic_settings_hide_app_icon" />
 
-        <fan.preference.DropDownPreference
+        <com.sevtinge.hyperceiler.common.preference.HyperCeilerDropDownPreference
             android:defaultValue="0"
             android:key="prefs_key_settings_icon"
             android:summary="@string/provision_basic_settings_icon_desc"
@@ -15,7 +15,7 @@
             app:entries="@array/provision_basic_settings_icon"
             app:entryValues="@array/provision_basic_settings_icon_value" />
 
-        <fan.preference.DropDownPreference
+        <com.sevtinge.hyperceiler.common.preference.HyperCeilerDropDownPreference
             android:defaultValue="0"
             android:dependency="prefs_key_settings_icon"
             android:key="prefs_key_settings_icon_mode"
@@ -23,7 +23,7 @@
             app:entries="@array/provision_basic_settings_icon_mode"
             app:entryValues="@array/provision_basic_settings_icon_mode_value" />
 
-        <fan.preference.DropDownPreference
+        <com.sevtinge.hyperceiler.common.preference.HyperCeilerDropDownPreference
             android:defaultValue="0"
             android:key="prefs_key_settings_app_language"
             android:title="@string/provision_basic_settings_language" />

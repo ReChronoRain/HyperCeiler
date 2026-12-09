@@ -138,7 +138,7 @@
             android:key="prefs_key_always_show_clean_up"
             android:title="@string/home_recent_always_show_clean_up" />
 
-        <fan.preference.DropDownPreference
+        <com.sevtinge.hyperceiler.common.preference.HyperCeilerDropDownPreference
             android:defaultValue="0"
             android:key="prefs_key_home_recent_clear_action_os4"
             android:persistent="false"

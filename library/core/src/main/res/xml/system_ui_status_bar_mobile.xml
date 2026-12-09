@@ -22,14 +22,14 @@
     app:quick_restart="com.android.systemui">
 
     <PreferenceCategory android:title="@string/system_ui_statusbar_iconmanage_title">
-        <fan.preference.DropDownPreference
+        <com.sevtinge.hyperceiler.common.preference.HyperCeilerDropDownPreference
             android:defaultValue="0"
             android:key="prefs_key_system_ui_status_bar_icon_mobile_network_signal_mode"
             android:title="@string/system_ui_status_bar_icon_mobile_network_signal_mode"
             app:entries="@array/status_bar_icon_signal_mode"
             app:entryValues="@array/status_bar_icon_signal_mode_value" />
 
-        <fan.preference.DropDownPreference
+        <com.sevtinge.hyperceiler.common.preference.HyperCeilerDropDownPreference
             android:defaultValue="0"
             android:key="prefs_key_system_ui_status_bar_icon_mobile_network_signal_no_card"
             android:title="@string/system_ui_status_bar_icon_mobile_network_signal_no_card"
@@ -46,21 +46,21 @@
             android:key="prefs_key_system_ui_status_bar_icon_mobile_network_hide_card_2"
             android:title="@string/system_ui_status_bar_icon_mobile_network_hide_card_2" />
 
-        <fan.preference.DropDownPreference
+        <com.sevtinge.hyperceiler.common.preference.HyperCeilerDropDownPreference
             android:defaultValue="0"
             android:key="prefs_key_system_ui_status_bar_icon_new_hd"
             android:title="@string/system_ui_status_bar_icon_new_hd"
             app:entries="@array/status_bar_icon_mode_new"
             app:entryValues="@array/status_bar_icon_mode_new_value" />
 
-        <fan.preference.DropDownPreference
+        <com.sevtinge.hyperceiler.common.preference.HyperCeilerDropDownPreference
             android:defaultValue="0"
             android:key="prefs_key_system_ui_status_bar_icon_small_hd"
             android:title="@string/system_ui_status_bar_icon_small_hd"
             app:entries="@array/status_bar_icon_mode"
             app:entryValues="@array/status_bar_icon_mode_value" />
 
-        <fan.preference.DropDownPreference
+        <com.sevtinge.hyperceiler.common.preference.HyperCeilerDropDownPreference
             android:defaultValue="0"
             android:key="prefs_key_system_ui_status_bar_icon_big_hd"
             android:title="@string/system_ui_status_bar_icon_big_hd"

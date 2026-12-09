@@ -4,4 +4,5 @@
     <item name="accessibilityActionPageRight" type="id" />
     <item name="accessibilityActionPageUp" type="id" />
     <item name="accessibilityActionPageDown" type="id" />
+    <item name="tag_glass_popup_host" type="id" />
 </resources>

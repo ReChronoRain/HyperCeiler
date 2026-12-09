@@ -10,6 +10,7 @@ import java.util.TimeZone
 
 plugins {
     alias(libs.plugins.android.application)
+    id("org.jetbrains.kotlin.plugin.compose") version "2.4.10"
 }
 
 val apkId = "HyperCeiler"
@@ -41,7 +42,7 @@ fun loadPropertiesFromFile(fileName: String): Properties? =
 android {
     namespace = "com.sevtinge.hyperceiler"
     compileSdk = 37
-    compileSdkMinor = 0
+    compileSdkMinor = 2
     buildToolsVersion = "37.0.0"
 
     defaultConfig {
@@ -88,6 +89,7 @@ android {
     buildFeatures {
         aidl = true
         buildConfig = true
+        compose = true
     }
 
     androidResources {
@@ -215,6 +217,8 @@ java {
 kotlin.jvmToolchain(25)
 
 dependencies {
+    implementation("androidx.navigationevent:navigationevent-compose-android:1.2.0")
+    implementation("top.yukonga.miuix.kmp:miuix-glass-android:0.9.5-beta01")
     implementation(libs.libsu.service)
     implementation(libs.viewpager2)
     implementation(libs.expansion)

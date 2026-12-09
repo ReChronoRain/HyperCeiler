@@ -92,7 +92,7 @@
             android:key="prefs_key_security_center_color"
             android:title="@string/security_center_color" />
 
-        <fan.preference.DropDownPreference
+        <com.sevtinge.hyperceiler.common.preference.HyperCeilerDropDownPreference
             android:defaultValue="0"
             android:key="prefs_key_security_center_sidebar_show_suggest"
             android:title="@string/security_center_sidebar_show_suggest"
@@ -117,7 +117,7 @@
             android:key="prefs_key_security_center_sidebar_bgm_enable"
             android:title="@string/security_center_sidebar_bgm_enable" />
 
-        <fan.preference.DropDownPreference
+        <com.sevtinge.hyperceiler.common.preference.HyperCeilerDropDownPreference
             android:defaultValue="0"
             android:dependency="prefs_key_security_center_sidebar_bgm_enable"
             android:key="prefs_key_security_center_sidebar_bgm_hook_route"

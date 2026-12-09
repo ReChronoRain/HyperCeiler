@@ -26,11 +26,15 @@ import android.os.UserManager;
 
 import androidx.annotation.NonNull;
 
+import com.sevtinge.hyperceiler.common.utils.GlassPopupBridge;
+import com.sevtinge.hyperceiler.common.utils.Os4Appearance;
 import com.sevtinge.hyperceiler.common.log.AndroidLog;
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
+import com.sevtinge.hyperceiler.glass.GlassPopupBridgeImpl;
 import com.sevtinge.hyperceiler.home.banner.HomePageBannerManager;
 import com.sevtinge.hyperceiler.home.safemode.AppCrashStore;
 import com.sevtinge.hyperceiler.home.task.AppInitializer;
+import com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper;
 import com.sevtinge.hyperceiler.log.LogManager;
 import com.sevtinge.hyperceiler.provision.fragment.PermissionSettingsFragment;
 import com.sevtinge.hyperceiler.utils.DeviceInfoBuilder;
@@ -66,6 +70,10 @@ public class Application extends fan.app.Application
         super.onCreate();
         if (com.sevtinge.hyperceiler.libhook.provider.HomeDockGlassProvider.isProcess(this)) return;
         // 应用启动阶段，预热非 UI 任务（如 Shell、语言包、权限检查）
+        if (DeviceHelper.System.isHyperOSVersion(4f)) {
+            Os4Appearance.register(this);
+            GlassPopupBridge.install(new GlassPopupBridgeImpl());
+        }
         AppInitializer.initOnAppCreate(this);
         syncHookAvailabilityIfUnlocked();
         FrameworkStatusManager.init();

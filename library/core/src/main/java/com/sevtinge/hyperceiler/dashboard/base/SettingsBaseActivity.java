@@ -30,6 +30,7 @@ import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
 
 import com.sevtinge.hyperceiler.common.utils.AppLanguageHelper;
+import com.sevtinge.hyperceiler.common.utils.GlassPopupBridge;
 import com.sevtinge.hyperceiler.core.R;
 
 import fan.appcompat.app.AppCompatActivity;
@@ -47,6 +48,9 @@ public class SettingsBaseActivity extends AppCompatActivity implements ActivityC
         //PageDecorator.applyGrayScaleFilter(this);
         //registerObserver(getApplicationContext());
         createUiFromIntent(savedInstanceState, getIntent());
+        if (GlassPopupBridge.isAvailable()) {
+            getWindow().getDecorView().post(() -> GlassPopupBridge.bindBackButton(this));
+        }
     }
 
     protected void createUiFromIntent(Bundle savedInstanceState, Intent intent) {

@@ -64,7 +64,7 @@
 
 
     <!--About-->
-    <dimen name="app_logo_area_height">389dp</dimen>
+    <dimen name="app_logo_area_height">368dp</dimen>
 
     <dimen name="app_logo_width">280.0dp</dimen>
     <dimen name="app_logo_height">40dp</dimen>
@@ -72,7 +72,7 @@
 
     <dimen name="app_logo_margin_top">95dp</dimen>
 
-    <dimen name="app_update_btn_margin_bottom">30dp</dimen>
+    <dimen name="app_update_btn_margin_bottom">12dp</dimen>
 
     <dimen name="app_update_card_shadow_dx">0dp</dimen>
     <dimen name="app_update_card_shadow_dy">20dp</dimen>
@@ -86,11 +86,11 @@
 
     <dimen name="app_device_card_background_radius">16dp</dimen>
 
-    <dimen name="switch_view_height">50.0dp</dimen>
+    <dimen name="switch_view_height">52.0dp</dimen>
     <dimen name="switch_view_width">240dp</dimen>
-    <dimen name="switch_view_margin_bottom">34.0dp</dimen>
+    <dimen name="switch_view_margin_bottom">2.0dp</dimen>
 
-    <dimen name="switch_card_view_radius">25dp</dimen>
+    <dimen name="switch_card_view_radius">26dp</dimen>
 
     <dimen name="switch_view_card_shadow_dx">1dp</dimen>
     <dimen name="switch_view_card_shadow_dy">1.5dp</dimen>

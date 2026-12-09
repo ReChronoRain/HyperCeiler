@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Os4SubSettingsTheme" parent="SubSettingsTheme">
+        <item name="android:windowBackground">@color/hc_os4_page</item>
+        <item name="actionBarBackground">@drawable/hc_os4_bar</item>
+        <item name="preferenceTheme">@style/HyperCeilerOs4PreferenceOverlay</item>
+        <item name="recyclerViewCardStyle">@style/HyperCeilerOs4CardGroup</item>
+    </style>
+
+    <style name="Os4AprilFoolsSubSettingsTheme" parent="Os4SubSettingsTheme">
+        <item name="preferenceTheme">@style/Os4AprilFoolsPreferenceOverlay</item>
+    </style>
+
+    <style name="Os4AprilFoolsPreferenceOverlay" parent="AprilFoolsPreferenceTheme">
+        <item name="preferenceCardPageBackground">@color/hc_os4_page</item>
+        <item name="preferenceCardGroupBackground">@drawable/hc_os4_card</item>
+    </style>
+</resources>

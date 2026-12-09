@@ -8,6 +8,7 @@ import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import com.sevtinge.hyperceiler.common.utils.Os4Appearance;
 import com.sevtinge.hyperceiler.dashboard.SubSettings;
 import com.sevtinge.hyperceiler.home.adapter.ProxyHeaderViewAdapter;
 import com.sevtinge.hyperceiler.home.banner.HomePageBannerHelper;
@@ -92,7 +93,9 @@ public class HomePageHeaderHelper {
     }
 
     private static View createCantSeeAppsGuideView(Context context) {
-        Context themedContext = new ContextThemeWrapper(context, com.sevtinge.hyperceiler.R.style.HomeNavigatorContentTheme);
+        int theme = Os4Appearance.select(context, com.sevtinge.hyperceiler.R.style.HomeNavigatorContentTheme,
+            com.sevtinge.hyperceiler.R.style.Os4HomeNavigatorContentTheme);
+        Context themedContext = new ContextThemeWrapper(context, theme);
         LayoutInflater inflater = LayoutInflater.from(themedContext);
         View view = inflater.inflate(com.sevtinge.hyperceiler.core.R.layout.preference_recommend, null, false);
         LinearLayout container = view.findViewById(com.sevtinge.hyperceiler.core.R.id.line_layout);

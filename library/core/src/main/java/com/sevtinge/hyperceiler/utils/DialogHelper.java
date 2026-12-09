@@ -28,6 +28,7 @@ import android.content.Context;
 import android.content.DialogInterface;
 import android.view.View;
 
+import com.sevtinge.hyperceiler.common.utils.GlassPopupBridge;
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
 import com.sevtinge.hyperceiler.common.utils.shell.ShellInit;
 import com.sevtinge.hyperceiler.core.R;
@@ -178,6 +179,15 @@ public class DialogHelper {
     }
 
     public static void showRestartDialog(Context context) {
+        String[] names = context.getResources().getStringArray(R.array.restart_apps_name_hyperos);
+        String[] packages = context.getResources().getStringArray(R.array.restart_apps_packagename);
+        if (names.length == packages.length && GlassPopupBridge.showDialog(context,
+            context.getString(R.string.hyperceiler_restart_quick), null, names, true,
+            context.getString(R.string.soft_reboot), indices -> {
+                String[] targets = new String[indices.length];
+                for (int i = 0; i < indices.length; i++) targets[i] = packages[indices[i]];
+                doRestart(context, targets, false);
+            })) return;
         new RestartAlertDialog(context).show();
     }
 
@@ -195,6 +205,12 @@ public class DialogHelper {
     }
 
     public static void showHomeRestartActions(Activity activity) {
+        String[] choices = {activity.getString(R.string.home_restart_launcher), activity.getString(R.string.home_restart_zygote)};
+        if (GlassPopupBridge.showDialog(activity, activity.getString(R.string.hyperceiler_restart_quick),
+            null, choices, false, "", indices -> {
+                if (indices[0] == 0) showRestartDialog(activity, "com.miui.home");
+                else showRestartZygoteDialog(activity);
+            })) return;
         new AlertDialog.Builder(activity)
             .setTitle(R.string.hyperceiler_restart_quick)
             .setItems(new CharSequence[]{activity.getString(R.string.home_restart_launcher),
@@ -207,23 +223,27 @@ public class DialogHelper {
     }
 
     public static void showRestartZygoteDialog(Activity activity) {
+        Runnable restart = () -> ThreadUtils.postOnBackgroundThread(() -> {
+            boolean success = false;
+            try {
+                if (checkRootPermission() == 0) {
+                    success = ShellInit.getShell().run("setprop ctl.restart zygote").sync().isResult();
+                }
+            } catch (RuntimeException ignored) { /* Report command failure on the UI thread. */ }
+            if (!success) ThreadUtils.postOnMainThread(() -> {
+                if (!activity.isFinishing() && !activity.isDestroyed()) showAlertDialog(activity, true, true);
+            });
+        });
+        if (GlassPopupBridge.showDialog(activity, activity.getString(R.string.home_restart_zygote),
+            activity.getString(R.string.home_restart_zygote_confirm), new String[0], false,
+            activity.getString(R.string.soft_reboot), ignored -> restart.run())) return;
         new AlertDialog.Builder(activity)
             .setTitle(R.string.home_restart_zygote)
             .setMessage(R.string.home_restart_zygote_confirm)
             .setHapticFeedbackEnabled(true)
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(android.R.string.ok, (dialog, which) ->
-                ThreadUtils.postOnBackgroundThread(() -> {
-                    boolean success = false;
-                    try {
-                        if (checkRootPermission() == 0) {
-                            success = ShellInit.getShell().run("setprop ctl.restart zygote").sync().isResult();
-                        }
-                    } catch (RuntimeException ignored) { /* Report command failure on the UI thread. */ }
-                    if (!success) ThreadUtils.postOnMainThread(() -> {
-                        if (!activity.isFinishing() && !activity.isDestroyed()) showAlertDialog(activity, true, true);
-                    });
-                }))
+                restart.run())
             .show();
     }
 
@@ -240,6 +260,12 @@ public class DialogHelper {
 
         isSystem = isSystem.replaceAll("^\\s+|\\s+$", "");
         isOther = isOther.replaceAll("^\\s+|\\s+$", "");
+
+        String title = isRestartSystem ? context.getString(R.string.restart_device_title)
+            : (context.getString(R.string.soft_reboot) + " " + appLabel).trim();
+        if (GlassPopupBridge.showDialog(context, title, isRestartSystem ? isSystem : isOther,
+            new String[0], false, context.getString(R.string.soft_reboot),
+            ignored -> doRestart(context, packageName, isRestartSystem))) return;
 
         new AlertDialog.Builder(context)
                 .setCancelable(false)
@@ -274,6 +300,8 @@ public class DialogHelper {
     }
 
     public static void showAlertDialog(Context context, boolean isRestartSystem, boolean pid) {
+        if (GlassPopupBridge.showNotice(context, context.getString(R.string.tip),
+            context.getString(getErrorMessage(isRestartSystem, pid)), () -> {})) return;
         new AlertDialog.Builder(context)
             .setCancelable(false)
             .setTitle(R.string.tip)

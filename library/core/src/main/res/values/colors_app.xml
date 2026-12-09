@@ -62,4 +62,7 @@
     <color name="headtip_tip_text_color">#1967D2</color>
     <color name="headtip_warn_color">#FFF8E2E2</color>
     <color name="headtip_warn_text_color">#FFF72727</color>
+
+    <color name="home_os4_framework_label_foreground">@color/miuix_color_blue_light_primary_default</color>
+    <color name="home_os4_framework_label_background">@color/miuix_color_blue_light_secondary_default</color>
 </resources>

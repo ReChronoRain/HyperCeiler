@@ -28,6 +28,7 @@ import androidx.annotation.Nullable;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
+import com.sevtinge.hyperceiler.common.utils.Os4Appearance;
 import com.sevtinge.hyperceiler.common.base.BasePreferenceFragment;
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
 import com.sevtinge.hyperceiler.core.R;
@@ -68,8 +69,12 @@ public abstract class SettingsPreferenceFragment extends BasePreferenceFragment 
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        boolean os4Appearance = Os4Appearance.isActive(requireActivity());
+        if (os4Appearance) {
+            setThemeRes(PersistConfig.isAprilFoolsThemeView ? R.style.Os4AprilFoolsSubSettingsTheme : R.style.Os4SubSettingsTheme);
+        }
         super.onCreate(savedInstanceState);
-        if (getThemeRes() != 0) setThemeRes(R.style.SubSettingsTheme);
+        if (!os4Appearance && getThemeRes() != 0) setThemeRes(R.style.SubSettingsTheme);
         if (savedInstanceState != null) {
             mPreferenceHighlighted = savedInstanceState.getBoolean(SAVE_HIGHLIGHTED_KEY);
         }

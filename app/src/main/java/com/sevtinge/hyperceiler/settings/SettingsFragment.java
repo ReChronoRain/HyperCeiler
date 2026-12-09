@@ -60,6 +60,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
+import com.sevtinge.hyperceiler.common.utils.GlassPopupBridge;
 import fan.appcompat.app.AlertDialog;
 import fan.internal.utils.ViewUtils;
 import fan.preference.DropDownPreference;
@@ -408,7 +409,7 @@ public class SettingsFragment extends BasePreferenceFragment
                 showDialog(
                     getString(com.sevtinge.hyperceiler.core.R.string.rest_success),
                     getString(com.sevtinge.hyperceiler.core.R.string.rest_success_message),
-                    (dialog, which) -> restartApp()
+                    this::restartApp
                 );
                 return;
             }
@@ -468,7 +469,7 @@ public class SettingsFragment extends BasePreferenceFragment
             showDialog(
                 getString(com.sevtinge.hyperceiler.core.R.string.rest_success),
                 restoreMessage,
-                (dialog, which) -> restartApp()
+                this::restartApp
             );
         });
     }
@@ -502,22 +503,21 @@ public class SettingsFragment extends BasePreferenceFragment
 
     private void showScopeAuthorizationNotice(Set<String> newlyAddedScopes, Runnable onConfirmed) {
         String scopeList = TextUtils.join("、", newlyAddedScopes);
-        new AlertDialog.Builder(requireContext())
-            .setTitle(com.sevtinge.hyperceiler.core.R.string.rest_scope_authorize_title)
-            .setMessage(getString(com.sevtinge.hyperceiler.core.R.string.rest_scope_authorize_notice, scopeList))
-            .setPositiveButton(android.R.string.ok, (dialog, which) -> onConfirmed.run())
-            .show();
+        showDialog(getString(com.sevtinge.hyperceiler.core.R.string.rest_scope_authorize_title),
+            getString(com.sevtinge.hyperceiler.core.R.string.rest_scope_authorize_notice, scopeList), onConfirmed);
     }
 
     private void showDialog(String title, String message) {
         showDialog(title, message, null);
     }
 
-    private void showDialog(String title, String message, android.content.DialogInterface.OnClickListener onClickListener) {
+    private void showDialog(String title, String message, Runnable onConfirmed) {
+        Runnable confirm = () -> { if (onConfirmed != null) onConfirmed.run(); };
+        if (GlassPopupBridge.showNotice(requireContext(), title, message, confirm)) return;
         new AlertDialog.Builder(requireContext())
             .setTitle(title)
             .setMessage(message)
-            .setPositiveButton(android.R.string.ok, onClickListener)
+            .setPositiveButton(android.R.string.ok, (dialog, which) -> confirm.run())
             .show();
     }
 

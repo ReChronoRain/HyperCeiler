@@ -27,6 +27,7 @@ import androidx.preference.Preference;
 import androidx.preference.PreferenceFragmentCompat;
 import androidx.viewpager.widget.ViewPagerCompat;
 
+import com.sevtinge.hyperceiler.common.utils.Os4Appearance;
 import com.sevtinge.hyperceiler.R;
 import com.sevtinge.hyperceiler.about.AboutPageFragment;
 import com.sevtinge.hyperceiler.about.AboutSettingsFragment;
@@ -93,6 +94,11 @@ public class HomePageActivity extends AppCompatActivity
 
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
+        boolean os4Appearance = Os4Appearance.isActive(this);
+        if (os4Appearance && PersistConfig.isAprilFoolsThemeView) {
+            setTheme(R.style.HomePageAprilFoolsTheme);
+            Os4Appearance.apply(this, false);
+        }
         super.onCreate(savedInstanceState);
         if (AppCrashStore.hasPendingCrash(this)) {
             startActivity(AppCrashStore.createIntent(this));
@@ -100,7 +106,7 @@ public class HomePageActivity extends AppCompatActivity
             overridePendingTransition(0, 0);
             return;
         }
-        if (PersistConfig.isAprilFoolsThemeView) setTheme(R.style.HomePageAprilFoolsTheme);
+        if (!os4Appearance && PersistConfig.isAprilFoolsThemeView) setTheme(R.style.HomePageAprilFoolsTheme);
         if (!OobeUtils.isProvisioned(this) && !OobeUtils.isDebugOobeMode(this)) {
             startActivity(new Intent(this, DefaultActivity.class));
             finish();
@@ -130,7 +136,12 @@ public class HomePageActivity extends AppCompatActivity
     }
 
     private void setupNavigation() {
-        mSwitchManager = new SwitchManager(findViewById(R.id.container));
+        View container = findViewById(R.id.container);
+        if (Os4Appearance.isActive(this)) {
+            androidx.lifecycle.ViewTreeLifecycleOwner.set(container, this);
+            androidx.savedstate.ViewTreeSavedStateRegistryOwner.set(container, this);
+        }
+        mSwitchManager = new SwitchManager((android.view.ViewGroup) container);
 
         boolean isFloating = AppSettingsStore.isFloatNavEnabled(this);
         mLastFloatNavState = isFloating;

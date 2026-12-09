@@ -50,7 +50,7 @@
             android:key="prefs_key_theme_manager_force_video_wallpaper_loop"
             android:defaultValue="false" />
 
-        <fan.preference.DropDownPreference
+        <com.sevtinge.hyperceiler.common.preference.HyperCeilerDropDownPreference
             android:key="prefs_key_theme_manager_new_version_code_modify"
             android:summary="@string/theme_manager_version_code_modify_desc"
             android:title="@string/theme_manager_version_code_modify"

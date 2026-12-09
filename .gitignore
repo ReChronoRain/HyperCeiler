@@ -23,3 +23,6 @@ signing.properties
 /.workbuddy/
 /.reasonix/
 /.vscode/
+AGENTS.md
+CLAUDE.md
+__pycache__/

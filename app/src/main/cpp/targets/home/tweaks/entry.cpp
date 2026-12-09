@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "blob.h"
 #include "common.h"
+#include "a64.h"
 #include "ht_plan.h"
 #include "htcache.h"
 #include "image.h"
@@ -1325,6 +1326,21 @@ void PushPhoneGrid(uint32_t cols, uint32_t rows) {
     config.phoneCols = cols;
     config.phoneRows = rows;
     PushLayoutConfig(config);
+}
+
+/*
+ * The column count the launcher's own initializer gives the folder grid, read back from that
+ * initializer's untouched instruction. The count is only known once the column consumers have
+ * been located; zero means "not known", and callers must then leave the grid alone.
+ */
+uint32_t HomeLayoutEngineStockFolderCols() {
+    std::unique_lock<std::mutex> work(g_workMutex,std::try_to_lock);
+    if(!work.owns_lock()||!g_state.imageFound||!g_state.sites.ok16||!g_state.sites.movzVa)return 0;
+    uint32_t word=0;
+    if(!CodeView(g_state.image).Word(g_state.sites.movzVa,&word)||!a64::IsMovz(word))return 0;
+    // The static holds a Smi, so the immediate is twice the count.
+    const uint32_t cols=a64::MovzImm(word)/2;
+    return a64::MovzImm(word)==cols*2&&cols>=2&&cols<=16?cols:0;
 }
 
 // A boot snapshot fills only an empty planner. A newer pushed configuration,
