@@ -534,7 +534,18 @@ public class HomePageFragment extends BasePreferenceFragment implements OnComple
         mHeaderAdapter.setHasStableIds(true);
         mProxyAdapter = new ProxyHeaderViewAdapter(mHeaderAdapter);
 
+        boolean drawBehindNavigation = Os4Appearance.isActive(context);
         LinearLayoutManager manager = new LinearLayoutManager(context) {
+            @Override
+            protected void calculateExtraLayoutSpace(androidx.recyclerview.widget.RecyclerView.State state,
+                                                     int[] extraLayoutSpace) {
+                super.calculateExtraLayoutSpace(state, extraLayoutSpace);
+                if (drawBehindNavigation && !getClipToPadding()) {
+                    // The padded area is visible through and below the floating navigation bar.
+                    extraLayoutSpace[1] = Math.max(extraLayoutSpace[1], getPaddingBottom());
+                }
+            }
+
             @Override
             public boolean canScrollVertically() {
                 return mIsScrollEnableForListView && super.canScrollVertically();
@@ -545,7 +556,15 @@ public class HomePageFragment extends BasePreferenceFragment implements OnComple
         mListView.setLayoutManager(manager);
         mListView.setAdapter(mProxyAdapter);
         if (mListView.getItemDecorationCount() == 0) {
-            CardItemDecoration decoration = new CardItemDecoration(getActivity());
+            CardItemDecoration decoration = new CardItemDecoration(getActivity()) {
+                @Override
+                protected void calculateVisiblePositionLimit(androidx.recyclerview.widget.RecyclerView.LayoutManager layout) {
+                    super.calculateVisiblePositionLimit(layout);
+                    if (!drawBehindNavigation || layout.getClipToPadding() || layout.getChildCount() == 0) return;
+                    View last = layout.getChildAt(layout.getChildCount() - 1);
+                    if (last != null) lastVisiblePosition = Math.max(lastVisiblePosition, layout.getPosition(last));
+                }
+            };
             decoration.setCardMarginTop(context.getResources().getDimensionPixelSize(R.dimen.settings_banner_ly_padding_top_and_bottom));
             mListView.addItemDecoration(decoration);
         }
