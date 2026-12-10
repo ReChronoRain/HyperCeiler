@@ -40,6 +40,7 @@ public class MiShareFragment extends DashboardFragment {
         mAddAlwaysOption = findPreference("prefs_key_mishare_add_always_option");
         if (mMiShareNotAuto == null || mAddAlwaysOption == null) return;
 
+        // 两个开关互斥：开启一个时，另一个自动关闭并置灰；只有两者都关闭时才恢复可用。
         mMiShareNotAuto.setOnPreferenceChangeListener((preference, newValue) -> {
             if (mUpdatingMutualExclusion) return true;
             boolean enabled = Boolean.TRUE.equals(newValue);
