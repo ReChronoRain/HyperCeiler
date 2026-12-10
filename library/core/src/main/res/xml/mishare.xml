@@ -28,6 +28,12 @@
 
         <SwitchPreference
             android:defaultValue="false"
+            android:key="prefs_key_mishare_add_always_option"
+            android:title="@string/mishare_add_always_option"
+            android:summary="@string/mishare_add_always_option_summary" />
+
+        <SwitchPreference
+            android:defaultValue="false"
             android:key="prefs_key_mishare_use_default_browser"
             android:title="@string/mishare_use_default_browser" />
 
