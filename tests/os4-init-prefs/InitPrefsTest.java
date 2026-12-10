@@ -95,6 +95,11 @@ public final class InitPrefsTest {
         if(system)e.onSystemServerStarting(()->InitPrefsTest.class.getClassLoader());
         else e.onPackageReady(new PackageParam(true));
     }
+    static PackageTarget targetOf(Entry e) throws Exception {
+        java.lang.reflect.Field field=XposedInitEntry.class.getDeclaredField("mTarget");
+        field.setAccessible(true);
+        return (PackageTarget)field.get(e);
+    }
     static void recovered(Remote r) {
         equal(r.calls.get(),2,"one bootstrap request plus one target-ready retry");
         equal(installed,1,"one initialized rule consumer");
@@ -109,6 +114,24 @@ public final class InitPrefsTest {
                 boolean system=name.equals("system_transient"); Remote r=new Remote(1);Entry e=r.entry();
                 boot(e,system);equal(installed,0,"bootstrap does not install target rules");ready(e,system);recovered(r);
                 equal(CrashMonitor.instances,system?1:0,"system entry hooks dispatch normally");
+            }
+            case "system_android_package_ready" -> {
+                // A package-ready event for "android" inside system_server must not replace
+                // the target created by onSystemServerStarting, otherwise all system_server
+                // entry hooks are skipped and preferences get rebound.
+                Remote r=new Remote(1);Entry e=r.entry();
+                boot(e,true);ready(e,true);
+                equal(CrashMonitor.instances,1,"system entry hooks installed initially");
+                check(BaseLoad.isSystemServer(),"initial target is system_server");
+                packageName="android";
+                e.onPackageReady(new PackageParam(true));
+                PackageTarget t=targetOf(e);
+                check(t!=null&&t.isSystemServer(),"android package must not clear system_server target");
+                check("system".equals(t.getPackageName()),"system target package must stay system");
+                check(BaseLoad.isSystemServer(),"BaseLoad target remains system_server");
+                equal(CrashMonitor.instances,1,"system entry hook neither lost nor duplicated");
+                equal(installed,1,"rule consumer stays installed exactly once");
+                equal(r.calls.get(),2,"spurious package ready must not rebind preferences");
             }
             case "healthy_idempotent" -> {
                 Remote r=new Remote(0);Entry e=r.entry();boot(e,false);
