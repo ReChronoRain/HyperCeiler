@@ -39,7 +39,12 @@ public class MiShareFragment extends DashboardFragment {
         mMiShareNotAuto = findPreference("prefs_key_disable_mishare_auto_off");
         mAddAlwaysOption = findPreference("prefs_key_mishare_add_always_option");
         if (mMiShareNotAuto == null || mAddAlwaysOption == null) return;
+        bindAutoOffListener();
+        bindAlwaysOptionListener();
+        syncInitialState();
+    }
 
+    private void bindAutoOffListener() {
         // 两个开关互斥：开启一个时，另一个自动关闭并置灰；只有两者都关闭时才恢复可用。
         mMiShareNotAuto.setOnPreferenceChangeListener((preference, newValue) -> {
             if (mUpdatingMutualExclusion) return true;
@@ -47,8 +52,7 @@ public class MiShareFragment extends DashboardFragment {
             mUpdatingMutualExclusion = true;
             try {
                 if (enabled) {
-                    mAddAlwaysOption.setChecked(false);
-                    mAddAlwaysOption.setEnabled(false);
+                    disableOther(mAddAlwaysOption);
                 } else {
                     mAddAlwaysOption.setEnabled(true);
                 }
@@ -57,15 +61,16 @@ public class MiShareFragment extends DashboardFragment {
             }
             return true;
         });
+    }
 
+    private void bindAlwaysOptionListener() {
         mAddAlwaysOption.setOnPreferenceChangeListener((preference, newValue) -> {
             if (mUpdatingMutualExclusion) return true;
             boolean enabled = Boolean.TRUE.equals(newValue);
             mUpdatingMutualExclusion = true;
             try {
                 if (enabled) {
-                    mMiShareNotAuto.setChecked(false);
-                    mMiShareNotAuto.setEnabled(false);
+                    disableOther(mMiShareNotAuto);
                 } else {
                     mMiShareNotAuto.setEnabled(true);
                 }
@@ -74,17 +79,22 @@ public class MiShareFragment extends DashboardFragment {
             }
             return true;
         });
+    }
 
+    private void disableOther(SwitchPreference other) {
+        other.setChecked(false);
+        other.setEnabled(false);
+    }
+
+    private void syncInitialState() {
         mUpdatingMutualExclusion = true;
         try {
             if (mMiShareNotAuto.isChecked()) {
-                // 两者同时开启时保留旧开关，避免改变既有用户的行为。
-                mAddAlwaysOption.setChecked(false);
-                mAddAlwaysOption.setEnabled(false);
+                // 历史配置中若两者同时开启，保留旧开关，避免改变既有用户的行为。
+                disableOther(mAddAlwaysOption);
                 mMiShareNotAuto.setEnabled(true);
             } else if (mAddAlwaysOption.isChecked()) {
-                mMiShareNotAuto.setChecked(false);
-                mMiShareNotAuto.setEnabled(false);
+                disableOther(mMiShareNotAuto);
                 mAddAlwaysOption.setEnabled(true);
             } else {
                 mMiShareNotAuto.setEnabled(true);

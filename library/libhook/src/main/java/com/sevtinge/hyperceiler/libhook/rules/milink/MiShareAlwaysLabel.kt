@@ -18,12 +18,15 @@
  */
 package com.sevtinge.hyperceiler.libhook.rules.milink
 
+import android.content.Context
 import com.sevtinge.hyperceiler.common.log.XposedLog
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
 import com.sevtinge.hyperceiler.libhook.rules.mishare.MiShareState
 import io.github.lingqiqi5211.ezhooktool.core.callMethod
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createAfterHook
 import org.luckypray.dexkit.query.enums.StringMatchType
+import java.lang.reflect.Field
+import java.lang.reflect.Method
 
 /**
  * “设备互联”页只读取 mishare_switch_status，状态 2 会固定显示“所有人（10分钟）”。
@@ -33,7 +36,7 @@ object MiShareAlwaysLabel : BaseHook() {
     private const val TAG = "MiLinkMiShareAlwaysLabel"
 
     private val updateMiShareState by lazy {
-        optionalMember<java.lang.reflect.Method>("miShareStateText") { bridge ->
+        optionalMember<Method>("miShareStateText") { bridge ->
             bridge.findMethod {
                 matcher {
                     paramCount = 0
@@ -55,33 +58,38 @@ object MiShareAlwaysLabel : BaseHook() {
             XposedLog.w(TAG, "MiLink MiShare state method not found")
             return
         }
-        val preferenceField = generateSequence(method.declaringClass) { it.superclass }
-            .flatMap { it.declaredFields.asSequence() }
-            .firstOrNull { it.type.name == "miuix.preference.TextPreference" }
-            ?.apply { isAccessible = true }
-        if (preferenceField == null) {
+        val field = findPreferenceField(method) ?: run {
             XposedLog.w(TAG, "MiLink MiShare TextPreference field not found")
             return
         }
+        hookUpdateState(method, field)
+    }
+
+    private fun findPreferenceField(method: Method): Field? =
+        generateSequence(method.declaringClass) { it.superclass }
+            .flatMap { it.declaredFields.asSequence() }
+            .firstOrNull { it.type.name == "miuix.preference.TextPreference" }
+            ?.apply { isAccessible = true }
+
+    private fun hookUpdateState(method: Method, field: Field) {
         method.createAfterHook { param ->
-            val preference = runCatching { preferenceField.get(param.thisObject) }.getOrNull()
+            val preference = runCatching { field.get(param.thisObject) }.getOrNull()
                 ?: return@createAfterHook
             val context = MiShareState.contextOf(preference) ?: return@createAfterHook
-            if (
-                MiShareState.switchStatus(context) == 2 &&
-                MiShareState.isAlwaysSelected(context)
-            ) {
-                val label = if (MiShareState.isChinese(context)) {
-                    "所有人（始终）"
-                } else {
-                    "Everyone (always)"
-                }
-                runCatching {
-                    preference.callMethod("setText", label)
-                }.onFailure {
-                    XposedLog.w(TAG, "Failed to update MiShare label: ${it.message}")
-                }
-            }
+            updateLabelIfNeeded(preference, context)
         }
     }
+
+    private fun updateLabelIfNeeded(preference: Any, context: Context) {
+        if (MiShareState.switchStatus(context) != 2) return
+        if (!MiShareState.isAlwaysSelected(context)) return
+        runCatching {
+            preference.callMethod("setText", labelText(context))
+        }.onFailure {
+            XposedLog.w(TAG, "Failed to update MiShare label: ${it.message}")
+        }
+    }
+
+    private fun labelText(context: Context): String =
+        if (MiShareState.isChinese(context)) "所有人（始终）" else "Everyone (always)"
 }

@@ -18,6 +18,7 @@
  */
 package com.sevtinge.hyperceiler.libhook.rules.mishare
 
+import android.content.Context
 import com.sevtinge.hyperceiler.common.log.XposedLog
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createBeforeHook
@@ -52,14 +53,22 @@ object AddAlwaysOption : BaseHook() {
             XposedLog.w(TAG, "MiShare AutoClose class not found")
             return
         }
+        hookAutoClose(clz)
+    }
+
+    private fun hookAutoClose(clz: Class<*>) {
         val context = MiShareState.appContext()
         listOf("f", "d", "h").forEach { methodName ->
-            clz.declaredMethods.firstOrNull {
-                it.name == methodName && it.parameterCount == 0
-            }?.createBeforeHook {
-                if (MiShareState.isAlwaysSelected(context)) {
-                    it.result = null
-                }
+            hookAutoCloseMethod(clz, methodName, context)
+        }
+    }
+
+    private fun hookAutoCloseMethod(clz: Class<*>, methodName: String, context: Context?) {
+        clz.declaredMethods.firstOrNull {
+            it.name == methodName && it.parameterCount == 0
+        }?.createBeforeHook {
+            if (MiShareState.isAlwaysSelected(context)) {
+                it.result = null
             }
         }
     }
