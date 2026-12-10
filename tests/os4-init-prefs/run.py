@@ -143,7 +143,7 @@ with tempfile.TemporaryDirectory(prefix="hc-init-prefs-") as work:
     subprocess.run([str(jdk / "javac"), "-encoding", "UTF-8", "-cp", cp, "-d", str(work)] +
                    [str(x) for x in sources], check=True)
     failures = 0
-    cases = ["package_transient", "system_transient", "healthy_idempotent", "secondary_package",
+    cases = ["package_transient", "system_transient", "system_android_package_ready", "healthy_idempotent", "secondary_package",
                  "persistent_failure", "allow_hook_gate", "framework_gate", "hot_reload_transient",
                  "hot_reload_persistent", "null_remote", "concurrent_init", "empty_success", "rule_failure",
                  "home_recovered", "home_gate", "home_framework_gate", "home_healthy", "home_bound_read_failure", "framework_changed_name", "framework_changed_version", "framework_changed_code", "framework_missing_reason", "framework_runtime_unavailable", "framework_whitespace_same", "framework_global_disabled", "framework_allowed_no_identity", "framework_missing_checked_fields", "ambient_loaded_reload", "ambient_unloaded_reload", "ambient_rule_failure_reload", "ambient_save_denied_reload", "ambient_save_throws_reload", "ambient_worker_failure_reload", "ambient_other_package_reload", "ambient_system_server_reload"]

@@ -90,6 +90,12 @@ public class XposedInitEntry extends XposedModule {
     @Nullable
     private volatile PackageTarget mTarget;
 
+    /** Read-only access to the current target for subclasses and regression tests. */
+    @Nullable
+    protected final PackageTarget currentTarget() {
+        return mTarget;
+    }
+
     @Override
     public void onModuleLoaded(@NonNull ModuleLoadedParam param) {
         initModule(param);
@@ -137,6 +143,15 @@ public class XposedInitEntry extends XposedModule {
     public void onPackageReady(@NonNull PackageReadyParam lpparam) {
         super.onPackageReady(lpparam);
         if (!lpparam.isFirstPackage()) return;
+
+        // A system_server target is established by onSystemServerStarting and must stay final.
+        // Some frameworks additionally dispatch onPackageReady for the "android" package inside
+        // system_server; treating that event as an ordinary first package replaces the target
+        // with systemServer=false. installCurrentTargetHooks() then skips loadSystemEntryHooks()
+        // and all system_server entry hooks silently disappear.
+        PackageTarget current = mTarget;
+        if (current != null && current.isSystemServer()) return;
+
         mTarget = PackageTarget.ofPackageReady(lpparam);
         EzXposed.initOnPackageReady(lpparam);
     }
