@@ -18,7 +18,6 @@
  */
 package com.sevtinge.hyperceiler.libhook.rules.mishare
 
-import android.content.Context
 import com.sevtinge.hyperceiler.common.log.XposedLog
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
 import io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam
@@ -97,12 +96,12 @@ object AddAlwaysOptionUi : BaseHook() {
     }
 
     private fun handlePreferenceChange(param: HookParam) {
-        if (preferenceKey(param.args[0]) != MiShareState.PREFERENCE_KEY) return
+        if (MiShareUiUtils.preferenceKey(param.args[0]) != MiShareState.PREFERENCE_KEY) return
         val value = param.args[1] as? String
         val context = MiShareState.contextOf(param.thisObject) ?: MiShareState.appContext()
         if (value == MiShareState.ALWAYS_VALUE) {
             MiShareState.setAlwaysSelected(context, true)
-            setSwitchState(2)
+            MiShareUiUtils.setSwitchState(switchHelper, 2)
             param.result = true
         } else {
             MiShareState.setAlwaysSelected(context, false)
@@ -136,111 +135,30 @@ object AddAlwaysOptionUi : BaseHook() {
     }
 
     private fun injectEntries(fragment: Any?) {
-        val pref = findPreference(fragment) ?: return
+        val pref = MiShareUiUtils.findPreference(fragment) ?: return
         val context = MiShareState.contextOf(fragment) ?: MiShareState.appContext() ?: return
-        val entries = buildEntries(context)
+        val entries = MiShareUiUtils.buildEntries(context)
         val values = arrayOf<CharSequence>(
             MiShareState.SAME_ACCOUNT_VALUE,
             MiShareState.ALL_DEVICE_VALUE,
             MiShareState.ALWAYS_VALUE,
             MiShareState.CLOSE_VALUE
         )
-        if (!setEntryArrays(pref, entries, values)) {
+        if (!MiShareUiUtils.setEntryArrays(pref, entries, values)) {
             XposedLog.w(TAG, "MiShare DropDownPreference setters not found")
             return
         }
         applySelection(fragment)
     }
 
-    private fun buildEntries(context: Context): Array<CharSequence> = arrayOf(
-        hostString(context, "switch_mode_sameaccount", "From this account"),
-        hostString(context, "switch_mode_all", "From anyone (for 10 mins)", 10),
-        if (MiShareState.isChinese(context)) "所有人（始终）" else "Everyone (always)",
-        hostString(context, "switch_mode_close_os3", "Off")
-    )
-
-    private fun setEntryArrays(
-        pref: Any,
-        entries: Array<CharSequence>,
-        values: Array<CharSequence>
-    ): Boolean {
-        val setEntries = pref.javaClass.methods.firstOrNull {
-            (it.name == "G1" || it.name == "setEntries") && it.parameterCount == 1
-        }
-        val setEntryValues = pref.javaClass.methods.firstOrNull {
-            (it.name == "H1" || it.name == "setEntryValues") && it.parameterCount == 1
-        }
-        if (setEntries == null || setEntryValues == null) return false
-        setEntries.invoke(pref, entries as Any)
-        setEntryValues.invoke(pref, values as Any)
-        return true
-    }
-
     private fun applySelection(fragment: Any?) {
-        val pref = findPreference(fragment) ?: return
+        val pref = MiShareUiUtils.findPreference(fragment) ?: return
         val context = MiShareState.contextOf(fragment) ?: MiShareState.appContext() ?: return
         val status = MiShareState.switchStatus(context)
         if (status == -1) return
-        setPreferenceValue(pref, resolveSelectedValue(status, MiShareState.isAlwaysSelected(context)))
-    }
-
-    private fun resolveSelectedValue(status: Int, alwaysSelected: Boolean): String = when {
-        status == 2 && alwaysSelected -> MiShareState.ALWAYS_VALUE
-        status == 2 -> MiShareState.ALL_DEVICE_VALUE
-        status == 1 -> MiShareState.SAME_ACCOUNT_VALUE
-        else -> MiShareState.CLOSE_VALUE
-    }
-
-    private fun setPreferenceValue(pref: Any, value: String) {
-        pref.javaClass.methods.firstOrNull {
-            it.name == "setValue" && it.parameterCount == 1
-        }?.invoke(pref, value)
-    }
-
-    private fun preferenceKey(pref: Any?): String? = runCatching {
-        pref?.javaClass?.methods?.firstOrNull {
-            (it.name == "T" || it.name == "getKey") && it.parameterCount == 0
-        }?.invoke(pref) as? String
-    }.getOrNull()
-
-    private fun setSwitchState(state: Int) {
-        val method = switchHelper?.declaredMethods?.firstOrNull {
-            it.name == "a" && it.parameterCount == 1 &&
-                it.parameterTypes[0] == Int::class.javaPrimitiveType
-        } ?: return
-        runCatching {
-            method.isAccessible = true
-            method.invoke(null, state)
-        }.onFailure {
-            XposedLog.w(TAG, "Failed to set MiShare switch state: ${it.message}")
-        }
-    }
-
-    private fun findPreference(fragment: Any?): Any? {
-        if (fragment == null) return null
-        return findPreferenceByMethod(fragment) ?: findPreferenceByField(fragment)
-    }
-
-    private fun findPreferenceByMethod(fragment: Any): Any? = runCatching {
-        fragment.javaClass.methods.firstOrNull {
-            it.name == "findPreference" && it.parameterCount == 1
-        }?.invoke(fragment, MiShareState.PREFERENCE_KEY)
-    }.getOrNull()
-
-    private fun findPreferenceByField(fragment: Any): Any? = runCatching {
-        generateSequence(fragment.javaClass) { it.superclass }
-            .flatMap { it.declaredFields.asSequence() }
-            .firstOrNull { it.type.name == "miuix.preference.DropDownPreference" }
-            ?.apply { isAccessible = true }
-            ?.get(fragment)
-    }.getOrNull()
-
-    private fun hostString(context: Context, name: String, fallback: String, vararg args: Any): String {
-        val id = context.resources.getIdentifier(name, "string", context.packageName)
-        return if (id != 0) {
-            if (args.isEmpty()) context.getString(id) else context.getString(id, *args)
-        } else {
-            fallback
-        }
+        MiShareUiUtils.setPreferenceValue(
+            pref,
+            MiShareUiUtils.resolveSelectedValue(status, MiShareState.isAlwaysSelected(context))
+        )
     }
 }

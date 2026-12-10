@@ -74,9 +74,12 @@ object MiShareAlwaysLabel : BaseHook() {
     private fun hookUpdateState(method: Method, field: Field) {
         method.createAfterHook { param ->
             val preference = runCatching { field.get(param.thisObject) }.getOrNull()
-                ?: return@createAfterHook
-            val context = MiShareState.contextOf(preference) ?: return@createAfterHook
-            updateLabelIfNeeded(preference, context)
+            if (preference != null) {
+                val context = MiShareState.contextOf(preference)
+                if (context != null) {
+                    updateLabelIfNeeded(preference, context)
+                }
+            }
         }
     }
 
