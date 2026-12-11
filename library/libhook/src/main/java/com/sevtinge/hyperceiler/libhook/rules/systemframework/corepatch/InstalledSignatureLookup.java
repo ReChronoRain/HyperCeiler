@@ -55,7 +55,13 @@ final class InstalledSignatureLookup {
         this.getAndroidPackageMethod = getAndroidPackageMethod;
     }
 
-    /** Build a lookup for the given InstallPackageHelper class, or null if unavailable. */
+    /**
+     * Build a lookup for the given InstallPackageHelper class, or null if unavailable.
+     *
+     * <p>Reflection is required here because every target is a hidden framework
+     * API; this is the standard pattern used throughout Xposed modules.
+     */
+    @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
     static InstalledSignatureLookup create(Class<?> installPackageHelperClazz) {
         try {
             Field pmField = installPackageHelperClazz.getDeclaredField("mPm");

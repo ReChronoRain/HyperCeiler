@@ -38,38 +38,51 @@ public class DigestCreakPatch extends CorePatchHelper {
             if (!Boolean.FALSE.equals(param.getResult())) return;
 
             Object[] args = param.getArgs();
-            if (args == null || args.length < 2 || args[1] == null) return;
-            String sourceName = (String) args[0];
-            String pkgName = (String) com.sevtinge.hyperceiler.libhook.base.BaseHook.callMethod(args[1], "getPackageName");
+            if (!isValidArgs(args)) return;
+
+            String pkgName = packageNameOf(args[1]);
             if (pkgName == null) return;
 
             // Same apk/package name: safe to allow (existing behaviour).
-            if (pkgName.contentEquals(sourceName)) {
+            if (pkgName.contentEquals((String) args[0])) {
                 param.setResult(true);
                 return;
             }
 
-            // Core Patch N 1.1 fallback: the parsed package may be a different
-            // object than the installed one. Look up the installed package and
-            // re-run the signature check against it.
-            if (lookup == null || param.getThisObject() == null) return;
-            Object installed = lookup.find(param.getThisObject(), pkgName);
-            if (installed == null) return;
-            Class<?> parsedClass = args[1].getClass();
-            if (!parsedClass.isInstance(installed)) {
-                // Parsed type and installed type may differ; try the declared
-                // parameter type instead of the runtime class.
-                return;
+            // Core Patch N 1.1 fallback: re-run the check against the installed
+            // package, which may be a different object than the parsed one.
+            if (recheckInstalled(param.getThisObject(), args, pkgName)) {
+                param.setResult(true);
             }
+        }
+
+        private boolean isValidArgs(Object[] args) {
+            if (args == null || args.length < 3) return false;
+            return args[0] != null && args[1] != null;
+        }
+
+        private String packageNameOf(Object parsedPackage) {
+            return (String) com.sevtinge.hyperceiler.libhook.base.BaseHook.callMethod(
+                parsedPackage, "getPackageName");
+        }
+
+        private boolean recheckInstalled(Object helper, Object[] args, String pkgName) {
+            if (lookup == null || helper == null) return false;
+
+            Object installed = lookup.find(helper, pkgName);
+            if (installed == null) return false;
+            if (!args[1].getClass().isInstance(installed)) return false;
+
             try {
                 Method m = com.sevtinge.hyperceiler.libhook.base.BaseHook.findMethodBestMatch(
-                    param.getThisObject().getClass(), "doesSignatureMatchForPermissions",
+                    helper.getClass(), "doesSignatureMatchForPermissions",
                     args[0], installed, args[2]);
                 Object matches = com.sevtinge.hyperceiler.libhook.base.BaseHook.invokeOriginalMethod(
-                    m, param.getThisObject(), args[0], installed, args[2]);
-                if (Boolean.TRUE.equals(matches)) param.setResult(true);
+                    m, helper, args[0], installed, args[2]);
+                return Boolean.TRUE.equals(matches);
             } catch (Throwable t) {
                 XposedLog.w(TAG, "system", "failed to re-check installed package signature: " + t);
+                return false;
             }
         }
     }
