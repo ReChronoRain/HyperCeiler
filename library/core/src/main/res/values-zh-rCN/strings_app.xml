@@ -504,6 +504,12 @@
     <string name="system_framework_corepatch_title">包管理服务</string>
     <string name="system_framework_core_patch_downgr">允许降级安装应用</string>
     <string name="system_framework_core_patch_downgr_desc">允许应用在安装新版本的情况下直接覆盖安装旧版本</string>
+    <string name="system_framework_core_patch_bypass_min_sdk">绕过最低 SDK 版本限制</string>
+    <string name="system_framework_core_patch_bypass_min_sdk_desc">允许安装 minSdkVersion 高于当前系统版本的 APK</string>
+    <string name="system_framework_core_patch_disable_developer_verification">禁用 Android 开发者验证</string>
+    <string name="system_framework_core_patch_disable_developer_verification_desc">跳过安装时的开发者身份验证（Android 15 及以上）</string>
+    <string name="system_framework_core_patch_disable_hyperos_adb">禁用 HyperOS ADB 安装限制</string>
+    <string name="system_framework_core_patch_disable_hyperos_adb_desc">跳过 HyperOS 对通过 ADB 安装应用的额外检查</string>
     <string name="system_framework_core_patch_auth_creak">禁用软件包管理器签名验证</string>
     <string name="system_framework_core_patch_auth_creak_desc">关闭安装应用时的签名验证，可以安装被篡改的应用</string>
     <string name="system_framework_disable_integrity">禁用系统完整性校验</string>

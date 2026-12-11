@@ -24,8 +24,11 @@ import com.sevtinge.hyperceiler.common.log.XposedLog;
 import com.sevtinge.hyperceiler.common.utils.api.ProjectApi;
 import com.sevtinge.hyperceiler.libhook.base.PackageTarget;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.corepatch.AuthCreakPatch;
+import com.sevtinge.hyperceiler.libhook.rules.systemframework.corepatch.BypassMinSdk;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.corepatch.CorePatchHelper;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.corepatch.DigestCreakPatch;
+import com.sevtinge.hyperceiler.libhook.rules.systemframework.corepatch.DisableDeveloperVerification;
+import com.sevtinge.hyperceiler.libhook.rules.systemframework.corepatch.DisableHyperOSAdbRestriction;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.corepatch.DowngradeCheckPatch;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.corepatch.ExactSignCheckPatch;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.corepatch.SharedUserPatch;
@@ -53,5 +56,10 @@ public class CorePatch {
         new ExactSignCheckPatch().init(lpparam);
         new SharedUserPatch().init(lpparam);
         new VerificationAgentPatch().init(lpparam);
+
+        // Options introduced by Core Patch N 1.1
+        new BypassMinSdk().init(lpparam);
+        new DisableDeveloperVerification().init(lpparam);
+        new DisableHyperOSAdbRestriction().init(lpparam);
     }
 }

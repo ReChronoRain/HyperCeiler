@@ -161,6 +161,19 @@ public class AuthCreakPatch extends CorePatchHelper {
                 public void after(HookParam methodHookParam) {
                     try {
                         if (CorePatchHelper.isFeatureEnabled(CorePatchHelper.PREF_AUTH_CREAK, true)) {
+                            // Android 17 QPR2 inserts a FileDescriptor parameter before apkPath,
+                            // so locate the path by the String parameter type instead of a fixed index.
+                            // Port of the A17 QPR2 fix from Core Patch N 1.1.
+                            int apkPathIndex = 0;
+                            if (methodHookParam.getExecutable() instanceof Method method) {
+                                Class<?>[] parameterTypes = method.getParameterTypes();
+                                for (int i = 0; i < parameterTypes.length; i++) {
+                                    if (parameterTypes[i] == String.class) {
+                                        apkPathIndex = i;
+                                        break;
+                                    }
+                                }
+                            }
                             Throwable throwable = methodHookParam.getThrowable();
                             Integer parseErr = null;
                             if (parseResult != null
@@ -185,12 +198,8 @@ public class AuthCreakPatch extends CorePatchHelper {
                                         if (PM == null) {
                                             XposedLog.w(TAG, "system", ProjectApi.mAppModulePkg + " Cannot get the Package Manager... Are you using MiUI?");
                                         } else {
-                                            PackageInfo pI;
-                                            if (parseErr != null) {
-                                                pI = PM.getPackageArchiveInfo((String) methodHookParam.getArgs()[1], 0);
-                                            } else {
-                                                pI = PM.getPackageArchiveInfo((String) methodHookParam.getArgs()[0], 0);
-                                            }
+                                            PackageInfo pI = PM.getPackageArchiveInfo(
+                                                (String) methodHookParam.getArgs()[apkPathIndex], 0);
                                             PackageInfo InstpI = PM.getPackageInfo(pI.packageName, PackageManager.GET_SIGNING_CERTIFICATES);
                                             lastSigs = InstpI.signingInfo.getSigningCertificateHistory();
                                         }
@@ -199,7 +208,7 @@ public class AuthCreakPatch extends CorePatchHelper {
                                 }
                                 try {
                                     if (lastSigs == null && CorePatchHelper.isFeatureEnabled(CorePatchHelper.PREF_DIGEST_CREAK, true)) {
-                                        final Object origJarFile = constructorExact.newInstance(methodHookParam.getArgs()[parseErr == null ? 0 : 1], true, false);
+                                        final Object origJarFile = constructorExact.newInstance(methodHookParam.getArgs()[apkPathIndex], true, false);
                                         final ZipEntry manifestEntry = (ZipEntry) callMethod(origJarFile, "findEntry", "AndroidManifest.xml");
                                         final Certificate[][] lastCerts;
                                         if (parseErr != null) {

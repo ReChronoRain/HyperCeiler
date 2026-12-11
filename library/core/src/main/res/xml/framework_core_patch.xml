@@ -108,6 +108,24 @@
             android:summary="@string/system_framework_core_patch_allow_update_system_app_desc"
             android:title="@string/system_framework_core_patch_allow_update_system_app" />
 
+        <SwitchPreference
+            android:defaultValue="false"
+            android:key="prefs_key_system_framework_core_patch_bypass_min_sdk"
+            android:summary="@string/system_framework_core_patch_bypass_min_sdk_desc"
+            android:title="@string/system_framework_core_patch_bypass_min_sdk" />
+
+        <SwitchPreference
+            android:defaultValue="false"
+            android:key="prefs_key_system_framework_core_patch_disable_developer_verification"
+            android:summary="@string/system_framework_core_patch_disable_developer_verification_desc"
+            android:title="@string/system_framework_core_patch_disable_developer_verification" />
+
+        <SwitchPreference
+            android:defaultValue="false"
+            android:key="prefs_key_system_framework_core_patch_disable_hyperos_adb"
+            android:summary="@string/system_framework_core_patch_disable_hyperos_adb_desc"
+            android:title="@string/system_framework_core_patch_disable_hyperos_adb" />
+
     </PreferenceCategory>
 
     <PreferenceCategory>

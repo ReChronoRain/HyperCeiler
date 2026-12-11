@@ -12,7 +12,8 @@ import com.sevtinge.hyperceiler.common.log.XposedLog;
 import com.sevtinge.hyperceiler.libhook.base.PackageTarget;
 
 import java.lang.reflect.Constructor;
-import java.security.cert.X509Certificate;
+import java.lang.reflect.Method;
+import java.security.cert.Certificate;
 import java.util.Arrays;
 import java.util.List;
 
@@ -23,25 +24,64 @@ public class DigestCreakPatch extends CorePatchHelper {
 
     private final String TAG = "DigestCreak/UsePreSignPatch";
 
+    /** Shared callback: allow same-package reinstalls, plus the previous-signature fallback. */
+    private final class SignatureMatchHook implements IMethodHook {
+        private final InstalledSignatureLookup lookup;
+
+        SignatureMatchHook(Class<?> helperClazz) {
+            this.lookup = InstalledSignatureLookup.create(helperClazz);
+        }
+
+        @Override
+        public void after(HookParam param) {
+            if (!CorePatchHelper.isUsePreSignatureEnabled()) return;
+            if (!Boolean.FALSE.equals(param.getResult())) return;
+
+            Object[] args = param.getArgs();
+            if (args == null || args.length < 2 || args[1] == null) return;
+            String sourceName = (String) args[0];
+            String pkgName = (String) com.sevtinge.hyperceiler.libhook.base.BaseHook.callMethod(args[1], "getPackageName");
+            if (pkgName == null) return;
+
+            // Same apk/package name: safe to allow (existing behaviour).
+            if (pkgName.contentEquals(sourceName)) {
+                param.setResult(true);
+                return;
+            }
+
+            // Core Patch N 1.1 fallback: the parsed package may be a different
+            // object than the installed one. Look up the installed package and
+            // re-run the signature check against it.
+            if (lookup == null || param.getThisObject() == null) return;
+            Object installed = lookup.find(param.getThisObject(), pkgName);
+            if (installed == null) return;
+            Class<?> parsedClass = args[1].getClass();
+            if (!parsedClass.isInstance(installed)) {
+                // Parsed type and installed type may differ; try the declared
+                // parameter type instead of the runtime class.
+                return;
+            }
+            try {
+                Method m = com.sevtinge.hyperceiler.libhook.base.BaseHook.findMethodBestMatch(
+                    param.getThisObject().getClass(), "doesSignatureMatchForPermissions",
+                    args[0], installed, args[2]);
+                Object matches = com.sevtinge.hyperceiler.libhook.base.BaseHook.invokeOriginalMethod(
+                    m, param.getThisObject(), args[0], installed, args[2]);
+                if (Boolean.TRUE.equals(matches)) param.setResult(true);
+            } catch (Throwable t) {
+                XposedLog.w(TAG, "system", "failed to re-check installed package signature: " + t);
+            }
+        }
+    }
+
     public void init(PackageTarget lpparam) {
         // Android 14+
         try {
+            Class<?> helperClazz = findClassIfExists("com.android.server.pm.InstallPackageHelper", lpparam.getClassLoader());
             findAndHookMethod("com.android.server.pm.InstallPackageHelper", lpparam.getClassLoader(),
                 "doesSignatureMatchForPermissions", String.class,
-                "com.android.internal.pm.parsing.pkg.ParsedPackage", int.class, new IMethodHook() {
-                    @Override
-                    public void after(HookParam param) {
-                        if (CorePatchHelper.isUsePreSignatureEnabled()) {
-                            //If we decide to crack this then at least make sure they are same apks, avoid another one that tries to impersonate.
-                            if (param.getResult().equals(false)) {
-                                String pPname = (String) com.sevtinge.hyperceiler.libhook.base.BaseHook.callMethod(param.getArgs()[1], "getPackageName");
-                                if (pPname.contentEquals((String) param.getArgs()[0])) {
-                                    param.setResult(true);
-                                }
-                            }
-                        }
-                    }
-                });
+                "com.android.internal.pm.parsing.pkg.ParsedPackage", int.class,
+                new SignatureMatchHook(helperClazz));
         } catch (Throwable t) {
             XposedLog.e(TAG, "system", "Android 14+ hook failed, crash: " + t);
         }
@@ -67,22 +107,10 @@ public class DigestCreakPatch extends CorePatchHelper {
             });
 
             Class<?> ParsedPackage = getParsedPackage(lpparam.getClassLoader());
+            Class<?> helperClazz = findClassIfExists("com.android.server.pm.InstallPackageHelper", lpparam.getClassLoader());
             findAndHookMethod("com.android.server.pm.InstallPackageHelper", lpparam.getClassLoader(),
                 "doesSignatureMatchForPermissions", String.class,
-                ParsedPackage, int.class, new IMethodHook() {
-                    @Override
-                    public void after(HookParam param) {
-                        if (CorePatchHelper.isUsePreSignatureEnabled()) {
-                            //If we decide to crack this then at least make sure they are same apks, avoid another one that tries to impersonate.
-                            if (param.getResult().equals(false)) {
-                                String pPname = (String) com.sevtinge.hyperceiler.libhook.base.BaseHook.callMethod(param.getArgs()[1], "getPackageName");
-                                if (pPname.contentEquals((String) param.getArgs()[0])) {
-                                    param.setResult(true);
-                                }
-                            }
-                        }
-                    }
-                });
+                ParsedPackage, int.class, new SignatureMatchHook(helperClazz));
         } catch (Throwable t) {
             XposedLog.e(TAG, "system", "Android 13+ hook failed, crash: " + t);
         }
@@ -96,20 +124,7 @@ public class DigestCreakPatch extends CorePatchHelper {
                     var doesSignatureMatchForPermissions = com.sevtinge.hyperceiler.libhook.base.BaseHook.findMethodExactIfExists(pmService, "doesSignatureMatchForPermissions",
                         String.class, "com.android.server.pm.parsing.pkg.ParsedPackage", int.class);
                     if (doesSignatureMatchForPermissions != null) {
-                        hookMethod(doesSignatureMatchForPermissions, new IMethodHook() {
-                            @Override
-                            public void after(HookParam param) {
-                                if (CorePatchHelper.isUsePreSignatureEnabled()) {
-                                    //If we decide to crack this then at least make sure they are same apks, avoid another one that tries to impersonate.
-                                    if (param.getResult().equals(false)) {
-                                        String pPname = (String) com.sevtinge.hyperceiler.libhook.base.BaseHook.callMethod(param.getArgs()[1], "getPackageName");
-                                        if (pPname.contentEquals((String) param.getArgs()[0])) {
-                                            param.setResult(true);
-                                        }
-                                    }
-                                }
-                            }
-                        });
+                        hookMethod(doesSignatureMatchForPermissions, new SignatureMatchHook(pmService));
                     }
                 }
             }
@@ -140,10 +155,14 @@ public class DigestCreakPatch extends CorePatchHelper {
                                 final Object block = constructor.newInstance(param.getArgs()[0]);
                                 Object[] infos = (Object[]) com.sevtinge.hyperceiler.libhook.base.BaseHook.callMethod(block, "getSignerInfos");
                                 Object info = infos[0];
+                                // Port of the "Fix certificate array returned by verifyBytes hook"
+                                // change from Core Patch N 1.1. getCertificateChain returns a List;
+                                // the hook must hand back a Certificate[] (not X509Certificate[])
+                                // to match the framework's expected return type.
                                 @SuppressWarnings("unchecked")
-                                List<X509Certificate> verifiedSignerCertChain = (List<X509Certificate>) com.sevtinge.hyperceiler.libhook.base.BaseHook.callMethod(info, "getCertificateChain", block);
-                                param.setResult(verifiedSignerCertChain.toArray(
-                                    new X509Certificate[0]));
+                                List<Certificate> verifiedSignerCertChain = (List<Certificate>) com.sevtinge.hyperceiler.libhook.base.BaseHook.callMethod(info, "getCertificateChain", block);
+                                if (verifiedSignerCertChain == null) return;
+                                param.setResult(verifiedSignerCertChain.toArray(new Certificate[0]));
                             }
                         }
                     } catch (ReflectiveOperationException e) {
