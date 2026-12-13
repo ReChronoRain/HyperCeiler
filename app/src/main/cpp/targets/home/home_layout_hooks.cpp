@@ -403,6 +403,8 @@ void hc_layout_capsule_entry();
 void hc_layout_indicator_policy_entry();
 void hc_layout_indicator_edit_result_entry();
 void hc_layout_indicator_slide_only_entry();
+void hc_layout_caret_entry();
+void hc_layout_dot_opacity_entry();
 uintptr_t hc_layout_indicator_idle_caller = 0;
 uint32_t hc_layout_indicator_mode = 0;
 uint32_t hc_layout_indicator_builder_owned = 0;
@@ -477,6 +479,9 @@ void hc_layout_magic_entry();
 /* Called by both trampolines before they return, so the caller reads already-adjusted fields.
    `caller` is the Dart return address, recorded so the calibration can see which functions run. */
 void hc_layout_apply_now(uint64_t config, uintptr_t caller);
+/* Original-function trampolines for the OS4 visible indicator, read directly by the .S entries. */
+void *hc_layout_caret_original = nullptr;
+void *hc_layout_dot_opacity_original = nullptr;
 }
 
 namespace {
@@ -596,10 +601,20 @@ constexpr size_t kShareApkClickSlot = kFreeformShortcutSlot + 1;
 constexpr size_t kFreeformShortcutClickSlot = kShareApkClickSlot + 1;
 constexpr size_t kFolderClosedSizeSlot = kFreeformShortcutClickSlot + 1;
 constexpr size_t kSlotCount = kFolderClosedSizeSlot + 1;
+/* Slots that actually draw the OS4 caret/dots; appended after kSlotCount so existing slot numbers stay stable. */
+constexpr size_t kIndicatorCaretSlot = kSlotCount;
+constexpr size_t kIndicatorDotOpacitySlot = kSlotCount + 1;
+constexpr size_t kSlotTotal = kSlotCount + 2;
 using Slot = nhk::InlineSlot<kPatchWords>;
 using Words = nhk::SlotWords<kPatchWords>;
 /* The companion slot's payload, declared here because `Words` only exists from this line down. */
 Words hc_layout_dart_IndicatorDot_words{};
+uintptr_t hc_layout_caret_address = 0;
+nhk::CodeSource hc_layout_caret_source{};
+Words hc_layout_caret_words{};
+uintptr_t hc_layout_dot_opacity_address = 0;
+nhk::CodeSource hc_layout_dot_opacity_source{};
+Words hc_layout_dot_opacity_words{};
 
 using HookFunction = int (*)(void *, void *, void **);
 using UnhookFunction = int (*)(void *);
@@ -914,7 +929,7 @@ void *g_original_x = nullptr;
 void *g_original_y = nullptr;
 bool g_animation_hook_armed = false;
 bool g_magic_hook_armed = false;
-std::array<Slot, kSlotCount> g_slots{};
+std::array<Slot, kSlotTotal> g_slots{};
 home_layout::NativeColumns g_native_columns;
 uint64_t g_native_columns_prime_next = 0;
 std::atomic_bool g_native_columns_prime_attempted{false};
@@ -1663,10 +1678,12 @@ const char* diagnostic_feature(size_t slot) {
 
 bool g_runtime_features_scanned=false;
 home_layout::BindingRetry g_dart_discovery_retry,g_knob_bind_retry,g_aux_bind_retry,g_scale_bind_retry,g_capture_bind_retry;
+home_layout::BindingRetry g_indicator_visual_retry;
 void reset_binding_retries(){
     g_dart_discovery_retry.reset();
     g_knob_bind_retry.reset();g_aux_bind_retry.reset();
     g_scale_bind_retry.reset();g_capture_bind_retry.reset();
+    g_indicator_visual_retry.reset();
 }
 bool g_first_render_features_scanned=false;
 std::atomic_bool g_first_render_finished{false};
@@ -2832,6 +2849,56 @@ void bind_indicator_dot_target() {
     hc_layout_indicator_build_dots=g_dart->load_base+va+feature.result+28;
 }
 
+/*
+ * The indicator the OS4 launcher actually draws does not live in LauncherIndicatorState: the
+ * caret is painted by `CaretIndicator.paint`, and the page-dot opacity comes from
+ * `_DotsIndicator._calDotOpacity`. Bind both independently of the indicator_policy/slide
+ * features and without touching existing slots; when an older launcher lacks the names, only
+ * these two entries stay inert and the preference falls back to the original behavior.
+ */
+void bind_indicator_visual_targets() {
+    if (hc_layout_caret_address != 0 && hc_layout_dot_opacity_address != 0) return;
+    struct VisualTarget {
+        const char *symbol;
+        uintptr_t &address;
+        nhk::CodeSource &source;
+        Words &words;
+        const char *label;
+        bool *reported;
+    };
+    static bool reported_caret = false;
+    static bool reported_dot = false;
+    VisualTarget targets[] = {
+        {"CaretIndicator.paint", hc_layout_caret_address, hc_layout_caret_source,
+            hc_layout_caret_words, "手势提示箭头", &reported_caret},
+        {"_DotsIndicator._calDotOpacity", hc_layout_dot_opacity_address,
+            hc_layout_dot_opacity_source, hc_layout_dot_opacity_words, "分页圆点透明度",
+            &reported_dot},
+    };
+    for (const VisualTarget &target : targets) {
+        if (target.address != 0) continue;
+        uint32_t va = 0, size = 0;
+        if (!home_layout_engine::HomeLayoutEngineFindSymbol(target.symbol, &va, &size)) {
+            if (!*target.reported) {
+                *target.reported = true;
+                __android_log_print(ANDROID_LOG_WARN, kTag,
+                    "layout indicator visual pending: %s symbol not indexed yet",
+                    target.label);
+            }
+            continue;
+        }
+        uintptr_t address = 0;
+        if (!bind_dart_target(va, address, target.source, target.words)) {
+            __android_log_print(ANDROID_LOG_WARN, kTag,
+                "layout indicator visual declined: %s va=%#x size=%u", target.label, va, size);
+            continue;
+        }
+        target.address = address;
+        __android_log_print(ANDROID_LOG_INFO, kTag,
+            "layout indicator visual bound: %s va=%#x size=%u", target.label, va, size);
+    }
+}
+
 home_layout::GridFieldOffsets g_grid_field{};
 void resolve_grid_fields(const char *symbol);
 
@@ -3749,6 +3816,7 @@ size_t bind_knobs() {
     // The page-dot companion is independent of the field-write experiments: it is a hook target, so
     // it binds and arms even when the field-write channel is off (the default).
     bind_indicator_dot_target();
+    bind_indicator_visual_targets();
     bind_folder_geometry();
     bind_drop_geometry();
     if (!g_field_writes_enabled.load(std::memory_order_relaxed)) {
@@ -5654,6 +5722,30 @@ size_t arm_hooks(std::vector<size_t> &order) {
         && std::find(order.begin(), order.end(), kIndicatorDotSlot) == order.end()) {
         order.push_back(kIndicatorDotSlot);
     }
+    /* The two OS4 visible-indicator slots, independent of the old ones: no symbol, no hook, preference unchanged. */
+    if (hc_layout_caret_address != 0 && g_slots[kIndicatorCaretSlot].address == 0) {
+        g_slots[kIndicatorCaretSlot] = {hc_layout_caret_address,
+            reinterpret_cast<void *>(hc_layout_caret_entry), &hc_layout_caret_original,
+            hc_layout_caret_source, hc_layout_caret_words};
+        order.push_back(kIndicatorCaretSlot);
+        ++added;
+    }
+    if (g_slots[kIndicatorCaretSlot].address != 0
+        && std::find(order.begin(), order.end(), kIndicatorCaretSlot) == order.end()) {
+        order.push_back(kIndicatorCaretSlot);
+    }
+    if (hc_layout_dot_opacity_address != 0 && g_slots[kIndicatorDotOpacitySlot].address == 0) {
+        g_slots[kIndicatorDotOpacitySlot] = {hc_layout_dot_opacity_address,
+            reinterpret_cast<void *>(hc_layout_dot_opacity_entry),
+            &hc_layout_dot_opacity_original, hc_layout_dot_opacity_source,
+            hc_layout_dot_opacity_words};
+        order.push_back(kIndicatorDotOpacitySlot);
+        ++added;
+    }
+    if (g_slots[kIndicatorDotOpacitySlot].address != 0
+        && std::find(order.begin(), order.end(), kIndicatorDotOpacitySlot) == order.end()) {
+        order.push_back(kIndicatorDotOpacitySlot);
+    }
     for (size_t i = 0; i < 5; ++i) {
         const size_t index = kFolderGeometrySlotBase + i;
         if (g_slots[index].address != 0
@@ -6696,6 +6788,16 @@ void *worker(void *) {
             }
         }
         if ((any_knob || top_probe) && !all_bound()) bind_knobs();
+        /*
+         * The symbol index may not be ready inside the first-render window, where
+         * `bind_indicator_visual_targets` fails silently; rebind here on the retry schedule.
+         * Once bound, arm_hooks picks the two slots up automatically.
+         */
+        if ((g_knobs[6].requested.load(std::memory_order_relaxed)
+                || g_knobs[7].requested.load(std::memory_order_relaxed))
+            && (hc_layout_caret_address == 0 || hc_layout_dot_opacity_address == 0)
+            && g_indicator_visual_retry.due(monotonic_ms()))
+            bind_indicator_visual_targets();
         if (any_knob && g_field_writes_enabled.load(std::memory_order_relaxed)
             && !g_captures_armed && g_capture_bind_retry.due(monotonic_ms())) {
             if (arm_captures() != 0) {
@@ -8379,6 +8481,7 @@ void prime_home_layout_engine() {
 void bind_indicator_first_render() {
     if(!g_knobs[6].requested.load(std::memory_order_relaxed)
         &&!g_knobs[7].requested.load(std::memory_order_relaxed))return;
+    bind_indicator_visual_targets();
     if(!g_runtime_features.indicator_policy||!g_runtime_features.indicator_slide)return;
     if(g_knobs[6].hook_address||g_knobs[7].hook_address)return;
     bind_indicator_dot_target();
@@ -8403,6 +8506,12 @@ void bind_indicator_first_render() {
     }
     g_slots[kIndicatorDotSlot]={hc_layout_dart_IndicatorDot_address,reinterpret_cast<void*>(hc_layout_indicator_edit_result_entry),
         &hc_layout_dart_IndicatorDot_original,hc_layout_dart_IndicatorDot_source,hc_layout_dart_IndicatorDot_words};
+    if(hc_layout_caret_address)g_slots[kIndicatorCaretSlot]={hc_layout_caret_address,
+        reinterpret_cast<void*>(hc_layout_caret_entry),&hc_layout_caret_original,
+        hc_layout_caret_source,hc_layout_caret_words};
+    if(hc_layout_dot_opacity_address)g_slots[kIndicatorDotOpacitySlot]={hc_layout_dot_opacity_address,
+        reinterpret_cast<void*>(hc_layout_dot_opacity_entry),&hc_layout_dot_opacity_original,
+        hc_layout_dot_opacity_source,hc_layout_dot_opacity_words};
 }
 
 void prime_home_layout_first_render_locked() {
@@ -8472,7 +8581,8 @@ void prime_home_layout_first_render_locked() {
         for(size_t i=kGridAutofitSlotBase;i<kGridAutofitSlotBase+2;++i)
             if(g_slots[i].address)order.push_back(i);
     }
-    for(size_t i:{kKnobHookSlotBase+6,kKnobHookSlotBase+7,kIndicatorDotSlot})
+    for(size_t i:{kKnobHookSlotBase+6,kKnobHookSlotBase+7,kIndicatorDotSlot,
+        kIndicatorCaretSlot,kIndicatorDotOpacitySlot})
         if(g_slots[i].address)order.push_back(i);
     // Only requested scale families need installation before dimensions cache.
     // Installing disabled widget/icon banks here needlessly delays first frame;
