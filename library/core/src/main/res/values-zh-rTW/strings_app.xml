@@ -1008,6 +1008,8 @@
     <string name="aod_unlock_always_on_display">解鎖待機顯示時長限制</string>
     <string name="aod_unlock_always_on_display_more">重啟系統介面即可完全啟用此功能</string>
     <string name="aod_unlock_aon">解鎖萬象待機智慧顯示</string>
+    <string name="aod_unlimited_lockscreen_sets">解除鎖定螢幕搭配數量上限</string>
+    <string name="aod_unlimited_lockscreen_sets_summary">儲存新搭配時保留舊搭配。關閉此開關後，下次儲存時可能會刪除超出上限的舊搭配。</string>
     <!--Taplus-->
     <string name="content_extension">傳送門</string>
     <string name="content_extension_browser">使用協力廠商瀏覽器</string>

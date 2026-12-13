@@ -18,6 +18,8 @@
 */
 package com.sevtinge.hyperceiler.libhook.rules.aod;
 
+import android.app.Application;
+
 import com.sevtinge.hyperceiler.libhook.base.BaseHook;
 
 import java.lang.reflect.Method;
@@ -25,12 +27,10 @@ import java.lang.reflect.Modifier;
 import java.util.Collections;
 import java.util.List;
 
-import io.github.lingqiqi5211.ezhooktool.xposed.EzXposed;
-
 public class UnlimitedLockscreenSets extends BaseHook {
     @Override
     public void init() {
-        if (!"com.miui.aod:keyguardeditor".equals(EzXposed.getProcessName())) return;
+        if (!"com.miui.aod:keyguardeditor".equals(Application.getProcessName())) return;
 
         var targets = resolveHookTargets();
         if (targets == null) return;
