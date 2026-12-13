@@ -23,6 +23,7 @@ import static com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isM
 import com.hchen.database.HookBase;
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
 import com.sevtinge.hyperceiler.libhook.base.BaseLoad;
+import com.sevtinge.hyperceiler.libhook.rules.aod.UnlimitedLockscreenSets;
 import com.sevtinge.hyperceiler.libhook.rules.aod.UnlockAiWallpaper;
 import com.sevtinge.hyperceiler.libhook.rules.aod.UnlockAodAon;
 import com.sevtinge.hyperceiler.libhook.rules.aod.UnlockShortCuts;
@@ -36,5 +37,6 @@ public class Aod extends BaseLoad {
         // initHook(new UnlockAlwaysOnDisplay(), PrefsBridge.getBoolean("aod_unlock_always_on_display_hyper"));
         initHook(new UnlockAodAon(), PrefsBridge.getBoolean("aod_unlock_aon"));
         initHook(UnlockAiWallpaper.INSTANCE, PrefsBridge.getBoolean("aod_unlock_ai_wallpaper"));
+        initHook(new UnlimitedLockscreenSets(), PrefsBridge.getBoolean("aod_unlimited_lockscreen_sets"));
     }
 }
