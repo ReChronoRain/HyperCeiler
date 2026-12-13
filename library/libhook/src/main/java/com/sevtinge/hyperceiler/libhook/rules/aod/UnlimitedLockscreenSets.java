@@ -32,24 +32,35 @@ public class UnlimitedLockscreenSets extends BaseHook {
     public void init() {
         if (!"com.miui.aod:keyguardeditor".equals(EzXposed.getProcessName())) return;
 
+        var targets = resolveHookTargets();
+        if (targets == null) return;
+        installHooks(targets.trimHistory(), targets.getOldestHistory());
+    }
+
+    private static HookTargets resolveHookTargets() {
         var daoClass = findClassIfExists("com.miui.keyguard.editor.data.db.TemplateHistoryDao_Impl");
         var trimClass = findClassIfExists(
             "com.miui.keyguard.editor.data.template.TemplateApiImpl$insertHistoryConfig$2");
-        if (daoClass == null || trimClass == null) return;
+        if (daoClass == null || trimClass == null) return null;
 
-        Method getOldestHistory;
-        Method trimHistory;
         try {
-            getOldestHistory = daoClass.getDeclaredMethod("getOldestHistory", int.class);
-            trimHistory = trimClass.getDeclaredMethod("invokeSuspend", Object.class);
-        } catch (NoSuchMethodException e) {
-            return;
+            var getOldestHistory = daoClass.getDeclaredMethod("getOldestHistory", int.class);
+            var trimHistory = trimClass.getDeclaredMethod("invokeSuspend", Object.class);
+            if (!isInstanceMethodReturning(getOldestHistory, List.class)
+                || !isInstanceMethodReturning(trimHistory, Object.class)) return null;
+            return new HookTargets(trimHistory, getOldestHistory);
+        } catch (NoSuchMethodException ignored) {
+            return null;
         }
-        if (getOldestHistory.getReturnType() != List.class
-            || trimHistory.getReturnType() != Object.class
-            || Modifier.isStatic(getOldestHistory.getModifiers())
-            || Modifier.isStatic(trimHistory.getModifiers())) return;
+    }
 
+    private static boolean isInstanceMethodReturning(Method method, Class<?> returnType) {
+        return method.getReturnType() == returnType && !Modifier.isStatic(method.getModifiers());
+    }
+
+    private record HookTargets(Method trimHistory, Method getOldestHistory) {}
+
+    private static void installHooks(Method trimHistory, Method getOldestHistory) {
         // Keep the DAO query unchanged except while the editor is automatically trimming history.
         var trimming = new ThreadLocal<Boolean>();
         var trimHandle = chain(trimHistory, call -> {
