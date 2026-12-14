@@ -42,6 +42,18 @@ import java.util.Map;
  * override the provider the user picked.
  */
 public class HyperPasskeySecurityCenter extends BaseHook {
+    private static final Map<Class<?>, String> PRIMITIVE_DESCRIPTORS = Map.of(
+        boolean.class, "Z",
+        byte.class, "B",
+        char.class, "C",
+        short.class, "S",
+        int.class, "I",
+        long.class, "J",
+        float.class, "F",
+        double.class, "D",
+        void.class, "V"
+    );
+
     private Method setStringResourceConfigIfNeed;
     private Method configForAutofillService;
     private Method setStringArrayResourceConfigIfNeed;
@@ -138,18 +150,6 @@ public class HyperPasskeySecurityCenter extends BaseHook {
         sb.append(')').append(typeDescriptor(method.getReturnType()));
         return sb.toString();
     }
-
-    private static final Map<Class<?>, String> PRIMITIVE_DESCRIPTORS = Map.of(
-        boolean.class, "Z",
-        byte.class, "B",
-        char.class, "C",
-        short.class, "S",
-        int.class, "I",
-        long.class, "J",
-        float.class, "F",
-        double.class, "D",
-        void.class, "V"
-    );
 
     private static String typeDescriptor(Class<?> type) {
         if (type.isArray()) {
