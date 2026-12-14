@@ -30,6 +30,7 @@ import org.luckypray.dexkit.result.ClassData;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Source:
@@ -138,21 +139,26 @@ public class HyperPasskeySecurityCenter extends BaseHook {
         return sb.toString();
     }
 
+    private static final Map<Class<?>, String> PRIMITIVE_DESCRIPTORS = Map.of(
+        boolean.class, "Z",
+        byte.class, "B",
+        char.class, "C",
+        short.class, "S",
+        int.class, "I",
+        long.class, "J",
+        float.class, "F",
+        double.class, "D",
+        void.class, "V"
+    );
+
     private static String typeDescriptor(Class<?> type) {
         if (type.isArray()) {
             return "[" + typeDescriptor(type.getComponentType());
         }
-        if (!type.isPrimitive()) {
-            return "L" + type.getName().replace('.', '/') + ";";
+        String primitive = PRIMITIVE_DESCRIPTORS.get(type);
+        if (primitive != null) {
+            return primitive;
         }
-        if (type == boolean.class) return "Z";
-        if (type == byte.class) return "B";
-        if (type == char.class) return "C";
-        if (type == short.class) return "S";
-        if (type == int.class) return "I";
-        if (type == long.class) return "J";
-        if (type == float.class) return "F";
-        if (type == double.class) return "D";
-        return "V";
+        return "L" + type.getName().replace('.', '/') + ";";
     }
 }
