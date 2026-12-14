@@ -188,11 +188,12 @@ final class PasskeyFieldUtils {
             offsetField.getInt(offsetField);
             fieldOffsetValue = (Long) objectFieldOffsetMethod.invoke(unsafe, offsetField);
             return fieldOffsetValue;
+        } catch (UnsupportedOperationException ignored) {
         } catch (RuntimeException e) {
             // BaseHook.findField reports a missing field unchecked.
             noSuchFieldException = new NoSuchFieldException("Field.offset");
             noSuchFieldException.initCause(e);
-        } catch (IllegalAccessException | UnsupportedOperationException ignored) {
+        } catch (IllegalAccessException ignored) {
         }
 
         Field probeField = Point.class.getDeclaredField("x");
