@@ -1705,6 +1705,8 @@
     <string name="fido_asm">MI FIDO</string>
     <string name="unlock_passkeys">解锁通行密钥</string>
     <string name="unlock_passkeys_desc">允许第三方应用创建和认证通行密钥</string>
+    <string name="hyper_passkey">修复通行密钥凭据管理器</string>
+    <string name="hyper_passkey_desc">让 Google 和第三方凭据管理器能在国行系统上正常调用和选择。需启用 Google 基础服务，开启后需重启手机生效</string>
     <!--搜狗输入法-->
     <string name="sogou_xiaomi">搜狗输入法小米版</string>
     <string name="sogou_xiaomi_clipboard">解除剪贴板数量限制</string>
