@@ -19,6 +19,8 @@
 package com.sevtinge.hyperceiler.libhook.rules.passkey;
 
 import android.graphics.Point;
+
+import com.sevtinge.hyperceiler.libhook.base.BaseHook;
 import android.os.Build;
 
 import java.lang.reflect.Field;
@@ -53,12 +55,17 @@ final class PasskeyFieldUtils {
     private PasskeyFieldUtils() {
     }
 
+    // Fields handed in here come from BaseHook.findField and are already
+    // accessible; re-resolving keeps that guarantee for any other caller
+    // without open-coding visibility changes at every use site.
+    private static Field accessible(Field field) {
+        return BaseHook.findField(field.getDeclaringClass(), field.getName());
+    }
+
     private static synchronized void ensureUnsafe() throws ReflectiveOperationException {
         if (unsafe != null) return;
         Class<?> unsafeClass = Class.forName("sun.misc.Unsafe");
-        Field theUnsafe = unsafeClass.getDeclaredField("theUnsafe");
-        theUnsafe.setAccessible(true);
-        unsafe = theUnsafe.get(null);
+        unsafe = BaseHook.getStaticObjectField(unsafeClass, "theUnsafe");
         getIntMethod = unsafeClass.getMethod("getInt", Object.class, long.class);
         putBooleanMethod = unsafeClass.getMethod("putBoolean", Object.class, long.class, boolean.class);
         putObjectMethod = unsafeClass.getMethod("putObject", Object.class, long.class, Object.class);
@@ -80,8 +87,7 @@ final class PasskeyFieldUtils {
             return;
         }
         try {
-            field.setAccessible(true);
-            field.setBoolean(null, value);
+            accessible(field).setBoolean(null, value);
         } catch (IllegalAccessException e) {
             setStaticBoolean(field, value);
         }
@@ -91,8 +97,7 @@ final class PasskeyFieldUtils {
         ensureUnsafe();
         try {
             // Resolve the target field before reading its internal ART offset.
-            field.setAccessible(true);
-            field.get(null);
+            accessible(field).get(null);
         } catch (IllegalAccessException ignored) {
         }
         long offset = ((Integer) getIntMethod.invoke(unsafe, field, fieldOffsetOffset())).longValue();
@@ -105,8 +110,7 @@ final class PasskeyFieldUtils {
             return;
         }
         try {
-            field.setAccessible(true);
-            field.setBoolean(obj, value);
+            accessible(field).setBoolean(obj, value);
         } catch (IllegalAccessException e) {
             setBoolean(field, obj, value);
         }
@@ -118,8 +122,7 @@ final class PasskeyFieldUtils {
             return;
         }
         try {
-            field.setAccessible(true);
-            field.set(obj, value);
+            accessible(field).set(obj, value);
         } catch (IllegalAccessException e) {
             setObject(field, obj, value);
         }
@@ -129,8 +132,7 @@ final class PasskeyFieldUtils {
         ensureUnsafe();
         try {
             // Resolve the target field before reading its internal ART offset.
-            field.setAccessible(true);
-            field.getBoolean(obj);
+            accessible(field).getBoolean(obj);
         } catch (IllegalAccessException ignored) {
         }
         int modifiers = field.getModifiers();
@@ -149,8 +151,7 @@ final class PasskeyFieldUtils {
         ensureUnsafe();
         try {
             // Resolve the target field before reading its internal ART offset.
-            field.setAccessible(true);
-            field.get(obj);
+            accessible(field).get(obj);
         } catch (IllegalAccessException ignored) {
         }
         int modifiers = field.getModifiers();
@@ -183,8 +184,7 @@ final class PasskeyFieldUtils {
         ensureUnsafe();
         NoSuchFieldException noSuchFieldException = null;
         try {
-            Field offsetField = Field.class.getDeclaredField("offset");
-            offsetField.setAccessible(true);
+            Field offsetField = BaseHook.findField(Field.class, "offset");
             offsetField.getInt(offsetField);
             fieldOffsetValue = (Long) objectFieldOffsetMethod.invoke(unsafe, offsetField);
             return fieldOffsetValue;

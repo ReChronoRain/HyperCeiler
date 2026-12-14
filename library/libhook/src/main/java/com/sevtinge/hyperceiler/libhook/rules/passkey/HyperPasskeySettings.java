@@ -95,8 +95,8 @@ public class HyperPasskeySettings extends BaseHook {
         Field isInternationalBuild = null;
         try {
             Class<?> buildClass = getClassLoader().loadClass("miui.os.Build");
-            isInternationalBuild = buildClass.getDeclaredField("IS_INTERNATIONAL_BUILD");
-        } catch (ReflectiveOperationException e) {
+            isInternationalBuild = findField(buildClass, "IS_INTERNATIONAL_BUILD");
+        } catch (Exception e) {
             XposedLog.e(TAG, getPackageName(), "find IS_INTERNATIONAL_BUILD failed", e);
         }
         IsInternationalBuildHooker hooker = new IsInternationalBuildHooker(isInternationalBuild);
@@ -154,21 +154,16 @@ public class HyperPasskeySettings extends BaseHook {
             "com.android.settings.applications.credentials.CredentialManagerPreferenceController$CombiPreference");
         Method onBindViewHolder = combiPreferenceClass.getDeclaredMethod("onBindViewHolder",
             classLoader.loadClass("androidx.preference.PreferenceViewHolder"));
-        Field mChecked = combiPreferenceClass.getDeclaredField("mChecked");
-        mChecked.setAccessible(true);
-        Field mOnClickListener = combiPreferenceClass.getDeclaredField("mOnClickListener");
-        mOnClickListener.setAccessible(true);
-        Field mSwitch = combiPreferenceClass.getDeclaredField("mSwitch");
-        mSwitch.setAccessible(true);
+        Field mChecked = findField(combiPreferenceClass, "mChecked");
+        Field mOnClickListener = findField(combiPreferenceClass, "mOnClickListener");
+        Field mSwitch = findField(combiPreferenceClass, "mSwitch");
         Method maybeUpdateContentDescription =
             combiPreferenceClass.getDeclaredMethod("maybeUpdateContentDescription");
         Class<?> viewHolderClass =
             classLoader.loadClass("androidx.recyclerview.widget.RecyclerView$ViewHolder");
-        Field itemViewField = viewHolderClass.getDeclaredField("itemView");
-        itemViewField.setAccessible(true);
+        Field itemViewField = findField(viewHolderClass, "itemView");
         Class<?> rIdClass = classLoader.loadClass("com.android.settingslib.R$id");
-        Field switchWidget = rIdClass.getDeclaredField("switchWidget");
-        switchWidget.setAccessible(true);
+        Field switchWidget = findField(rIdClass, "switchWidget");
 
         for (Method onCheckChanged : onCheckChangedMethods) {
             chain(onBindViewHolder, chain -> {

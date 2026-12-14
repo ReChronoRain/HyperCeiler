@@ -76,7 +76,7 @@ public class HyperPasskeySystem extends BaseHook {
             XposedLog.w(TAG, getPackageName(),
                 "ProviderGetSession or ProviderCreateSession not found, skipping deoptimize", e);
         }
-        Field hybridService = requestSession.getDeclaredField("mHybridService");
+        Field hybridService = findField(requestSession, "mHybridService");
         // Android 15 added a trailing boolean parameter to this constructor.
         int expectedParams = Build.VERSION.SDK_INT >= 35 ? 13 : 12;
         Constructor<?> constructor = null;
