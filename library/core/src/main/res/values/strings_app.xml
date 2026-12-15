@@ -1523,6 +1523,7 @@
     <string name="personal_assistant">Personal assistant</string>
     <string name="personal_assistant_unlock_widget_count_limit">Unlock widgets count limit</string>
     <string name="personal_assistant_disable_lite_version">Disable simplified version</string>
+    <string name="personal_assistant_hide_recommend_card">Hide recommended cards</string>
     <string name="personal_assistant_widget_widget_blur_opt">Optimize widget blur</string>
     <!--Battery and performance-->
     <string name="powerkeeper">Battery and performance</string>
