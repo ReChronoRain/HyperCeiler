@@ -118,28 +118,28 @@ public class SharedUserPatch extends CorePatchHelper {
                 }
             );
 
+            // Port of the "Update shared user signatures after adding a package"
+            // change from Core Patch N 1.1: run after addPackage so the newly
+            // added package is already in the packages set, instead of trying
+            // to patch it in manually before the call.
             hookAllMethods(sharedUserSettingClass, "addPackage", new IMethodHook() {
                     @Override
-                    public void before(HookParam param) {
+                    public void after(HookParam param) {
                         if (!CorePatchHelper.isSharedUserEnabled())
+                            return;
+                        if (param.getThrowable() != null)
                             return;
                         var flags = (int) com.sevtinge.hyperceiler.libhook.base.BaseHook.getObjectField(param.getThisObject(), "uidFlags");
                         if ((flags & ApplicationInfo.FLAG_SYSTEM) != 0)
                             return; // do not modify system's signature
                         var toAdd = param.getArgs()[0]; // PackageSetting
-                        if (toAdd == null) return;
-                        var added = false;
                         var sharedUserSig = Setting_getSigningDetails(param.getThisObject());
                         Object newSig = null;
                         var packages = /*Watchable?ArraySet<PackageSetting>*/ SharedUserSetting_packages(param.getThisObject());
                         var size = (int) com.sevtinge.hyperceiler.libhook.base.BaseHook.callMethod(packages, "size");
                         for (var i = 0; i < size; i++) {
                             var p = com.sevtinge.hyperceiler.libhook.base.BaseHook.callMethod(packages, "valueAt", i);
-                            if (toAdd.equals(p)) {
-                                // must be an existing package
-                                added = true;
-                                p = toAdd;
-                            }
+                            if (p == null) continue;
                             var packageSig = Setting_getSigningDetails(p);
                             // if old signing exists, return
                             if ((boolean) callOriginMethod(packageSig, "checkCapability", sharedUserSig, 0) || (boolean) callOriginMethod(sharedUserSig, "checkCapability", packageSig, 0)) {
@@ -151,7 +151,7 @@ public class SharedUserPatch extends CorePatchHelper {
                             if (newSig == null) newSig = packageSig;
                             else newSig = SigningDetails_mergeLineageWith(newSig, packageSig);
                         }
-                        if (!added || newSig == null) return;
+                        if (newSig == null) return;
                         XposedLog.w(TAG, "system", "updating signature in sharedUser during add " + toAdd + ": " + param.getThisObject());
                         Setting_setSigningDetails(param.getThisObject(), newSig);
                     }
