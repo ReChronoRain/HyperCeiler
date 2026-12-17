@@ -91,6 +91,9 @@ const TargetFunction kTargets[] = {
         {"LauncherIndicatorState._animateIndicator", "LauncherIndicatorState._animateIndicator", "OS4 原逻辑注入校验"},
         {"LauncherIndicatorState._getCurrentIndicatorType", "LauncherIndicatorState._getCurrentIndicatorType", "OS4 idle indicator type producer"},
         {"LauncherIndicatorState._refreshIndicator", "LauncherIndicatorState._refreshIndicator", "OS4 原逻辑注入校验"},
+        // OS4 visible indicator paths: the caret and the page dots; LauncherIndicatorState no longer paints them.
+        {"CaretIndicator.paint", "CaretIndicator.paint", "OS4 手势提示箭头绘制"},
+        {"_DotsIndicator._calDotOpacity", "_DotsIndicator._calDotOpacity", "OS4 分页圆点透明度"},
         {"HotseatLayerGetxController._isSeatsFull", "HotseatLayerGetxController._isSeatsFull", "OS4 原逻辑注入校验"},
         {"HotseatDragHandler._isSeatsFull", "HotseatDragHandler._isSeatsFull", "OS4 原逻辑注入校验"},
         {"HotseatLayerGetxController.setHotSeatItems", "HotseatLayerGetxController.setHotSeatItems", "OS4 原逻辑注入校验"},

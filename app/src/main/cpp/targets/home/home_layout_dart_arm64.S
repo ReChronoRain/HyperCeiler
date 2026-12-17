@@ -1211,6 +1211,49 @@ hc_layout_indicator_slide_only_entry:
     ldr x16, [x16]
     br x16
 
+/* OS4 gesture caret: in edit-only mode paint returns without drawing the V-shaped caret;
+ * otherwise it falls through to the original. paint has no return value, so returning
+ * before the original prologue leaves every callee-saved register untouched. */
+.globl hc_layout_caret_entry
+.p2align 4
+hc_layout_caret_entry:
+    dart_save
+    adrp x9, hc_layout_indicator_mode
+    add x9, x9, :lo12:hc_layout_indicator_mode
+    ldar w10, [x9]
+    cmp w10, #2
+    b.ne 1f
+    dart_restore
+    ret
+1:
+    dart_restore
+    adrp x16, hc_layout_caret_original
+    add x16, x16, :lo12:hc_layout_caret_original
+    ldr x16, [x16]
+    br x16
+
+/* OS4 page-dot opacity: take the original return value first, then force it to 0.0 in
+ * edit-only mode. The original returns a double in d0; the call only spills x30 to the Dart stack. */
+.globl hc_layout_dot_opacity_entry
+.p2align 4
+hc_layout_dot_opacity_entry:
+    dart_save
+    stp x30, xzr, [x15, #-16]!
+    adrp x16, hc_layout_dot_opacity_original
+    add x16, x16, :lo12:hc_layout_dot_opacity_original
+    ldr x16, [x16]
+    blr x16
+    ldp x30, xzr, [x15], #16
+    adrp x9, hc_layout_indicator_mode
+    add x9, x9, :lo12:hc_layout_indicator_mode
+    ldar w10, [x9]
+    cmp w10, #2
+    b.ne 1f
+    fmov d0, xzr
+1:
+    dart_restore
+    ret
+
 /* Read-only slot-2 calibration: was the capsule's new Container.margin consumed by Flutter? */
 .globl hc_layout_container_probe_entry
 .p2align 4
