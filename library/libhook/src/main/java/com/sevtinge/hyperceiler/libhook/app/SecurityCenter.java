@@ -24,6 +24,7 @@ import com.hchen.database.HookBase;
 import com.sevtinge.hyperceiler.common.log.XposedLog;
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
 import com.sevtinge.hyperceiler.libhook.base.BaseLoad;
+import com.sevtinge.hyperceiler.libhook.rules.passkey.HyperPasskeySecurityCenter;
 import com.sevtinge.hyperceiler.libhook.rules.securitycenter.AppLockPinScramble;
 import com.sevtinge.hyperceiler.libhook.rules.securitycenter.BypassAdbInstallVerify;
 import com.sevtinge.hyperceiler.libhook.rules.securitycenter.DisableAutoTurnAccessibilityOff;
@@ -178,6 +179,7 @@ public class SecurityCenter extends BaseLoad {
         initHook(new BypassAdbInstallVerify(), PrefsBridge.getBoolean("security_center_adb_install_verify"));
         initHook(new UnlockCarSicknessRelief(), PrefsBridge.getBoolean("security_center_unlock_car_sickness"));
         initHook(new DisableAutoTurnAccessibilityOff(), PrefsBridge.getBoolean("security_center_disable_auto_turn_accessibility_off"));
+        initHook(new HyperPasskeySecurityCenter(), PrefsBridge.getBoolean("hyper_passkey"));
 
         // 全局侧边栏
         boolean isVideoFunc = PrefsBridge.getBoolean("security_center_unlock_memc") ||
