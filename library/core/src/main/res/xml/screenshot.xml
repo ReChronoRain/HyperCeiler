@@ -48,6 +48,24 @@
             android:key="prefs_key_screenshot_save_to_pictures"
             android:defaultValue="false" />
 
+        <SwitchPreference
+            android:title="@string/screenshot_preview_gesture"
+            android:summary="@string/screenshot_preview_gesture_desc"
+            android:key="prefs_key_screenshot_preview_gesture"
+            android:defaultValue="false" />
+
+        <SwitchPreference
+            android:title="@string/screenshot_preview_skip_capture"
+            android:summary="@string/screenshot_preview_skip_capture_desc"
+            android:key="prefs_key_screenshot_preview_skip_capture"
+            android:defaultValue="false" />
+
+        <SwitchPreference
+            android:title="@string/screenshot_unlock_capture_interval"
+            android:summary="@string/screenshot_unlock_capture_interval_desc"
+            android:key="prefs_key_screenshot_unlock_capture_interval"
+            android:defaultValue="false" />
+
         <EditTextPreference
             android:title="@string/screenshot_device_customize_title"
             android:summary="@string/screenshot_device_customize_desc"
