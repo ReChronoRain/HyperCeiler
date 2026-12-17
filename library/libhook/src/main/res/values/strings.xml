@@ -127,6 +127,8 @@
     <!--Mi Share-->
     <string name="mishare">Xiaomi Share</string>
     <string name="mishare_disable_mishare_auto_off">Disable automatic disable of Xiaomi Share</string>
+    <string name="mishare_add_always_option">Add a "From anyone (always)" option</string>
+    <string name="mishare_add_always_option_summary">Adds "From anyone (always)" to the Xiaomi Share receiving states. It keeps receiving without the 10-minute automatic turn-off; manual turn-off still works.</string>
     <string name="mishare_hook_switch_mode_all">Everyone</string>
     <!--Smart cards-->
     <string name="tsmclient">Smart cards</string>

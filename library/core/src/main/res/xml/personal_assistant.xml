@@ -32,6 +32,11 @@
             android:defaultValue="false" />
 
         <SwitchPreference
+            android:key="prefs_key_personal_assistant_hide_recommend_card"
+            android:title="@string/personal_assistant_hide_recommend_card"
+            android:defaultValue="false" />
+
+        <SwitchPreference
             android:key="prefs_key_personal_assistant_widget_widget_blur_opt"
             android:title="@string/personal_assistant_widget_widget_blur_opt"
             android:defaultValue="false" />

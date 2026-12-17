@@ -101,6 +101,8 @@
     <!--Mi Share-->
     <string name="mishare">小米互傳</string>
     <string name="mishare_disable_mishare_auto_off">禁用小米互傳自動關閉</string>
+    <string name="mishare_add_always_option">增加「所有人（始終）」選項</string>
+    <string name="mishare_add_always_option_summary">在小米互傳的接收狀態中增加「所有人（始終）」；選中後不會 10 分鐘自動關閉，手動關閉仍然有效。</string>
     <string name="mishare_hook_switch_mode_all">所有人</string>
     <!--Smart cards-->
     <string name="tsmclient">小米智慧卡</string>
