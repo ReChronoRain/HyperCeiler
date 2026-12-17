@@ -958,6 +958,8 @@
     <string name="system_ui_disable_volume_desc">针对 HyperOS 音量条的修改无法作用于原生音量条</string>
     <string name="system_ui_unlock_clipboard">解锁原生剪切板编辑器</string>
     <string name="system_ui_unlock_clipboard_desc">实验性功能，会导致 HyperOS 的编辑器一并弹出</string>
+    <string name="system_ui_folme_follow_animator_scale">动画跟随 Animator 时长缩放</string>
+    <string name="system_ui_folme_follow_animator_scale_desc">让系统界面中的 HyperOS 动画（通知中心、控制中心等）跟随开发者选项中的“Animator 时长缩放”</string>
     <string name="system_ui_another_title">其他</string>
     <string name="system_ui_disable_miui_multi_win_switch">隐藏快捷窗口按钮</string>
     <string name="system_ui_remove_miui_multi_win_switch">禁用快捷窗口按钮</string>

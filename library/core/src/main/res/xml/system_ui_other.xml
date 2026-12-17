@@ -175,6 +175,12 @@
 
         <SwitchPreference
             android:defaultValue="false"
+            android:key="prefs_key_system_ui_folme_follow_animator_scale"
+            android:summary="@string/system_ui_folme_follow_animator_scale_desc"
+            android:title="@string/system_ui_folme_follow_animator_scale" />
+
+        <SwitchPreference
+            android:defaultValue="false"
             android:key="prefs_key_system_ui_other_default_plugin_theme"
             android:summary="@string/system_ui_other_default_plugin_theme_desc"
             android:title="@string/system_ui_other_default_plugin_theme" />
