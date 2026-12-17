@@ -256,10 +256,11 @@ object DeviceHelper {
                 VersionInfo(35, 3.0f, 3.0f, SUPPORT_FULL),
                 VersionInfo(36, 3.0f, 3.0f, SUPPORT_FULL),
                 VersionInfo(36, 3.0f, 3.3f, SUPPORT_FULL),
-                VersionInfo(37, 3.0f, 4.0f, SUPPORT_PARTIAL),
 
                 // 部分功能未适配
                 // VersionInfo(37, 3.0f, 3.3f, SUPPORT_PARTIAL),
+                VersionInfo(37, 3.0f, 4.0f, SUPPORT_PARTIAL),
+                VersionInfo(37, 3.0f, 4.1f, SUPPORT_PARTIAL),
 
                 // 未适配
                 VersionInfo(36, 2.0f, 2.2f, SUPPORT_NOT)
