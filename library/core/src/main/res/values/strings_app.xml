@@ -1461,6 +1461,8 @@
     <string name="home_other_use_edit_color">Edit color</string>
     <string name="home_other_your_color">Your color</string>
     <string name="home_other_portrait_reverse">Allow opposite vertical screen</string>
+    <string name="home_slideup_global_search">Swipe up for global search</string>
+    <string name="home_slideup_global_search_desc">Restore the slide-up global search gesture removed from the Chinese HyperOS 4 launcher (8.01). Requires LSPosed v2.2.0+.</string>
     <string name="home_other_shortcut_background_blur">Background blur for shortcut menu</string>
     <string name="home_other_blur_radius">Blur radius</string>
     <string name="home_large_icon_corner_radius">Large icons with rounded corners</string>

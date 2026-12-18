@@ -1411,6 +1411,8 @@
     <string name="home_other_use_edit_color">使用自定义颜色</string>
     <string name="home_other_your_color">编辑颜色</string>
     <string name="home_other_portrait_reverse">允许反向竖屏</string>
+    <string name="home_slideup_global_search">桌面上滑打开全局搜索</string>
+    <string name="home_slideup_global_search_desc">恢复国行 HyperOS 4 桌面（8.01）被移除的桌面上滑全局搜索，需要 LSPosed v2.2.0 及以上。</string>
     <string name="home_other_shortcut_background_blur">快捷菜单背景模糊</string>
     <string name="home_other_blur_radius">模糊半径</string>
     <string name="home_large_icon_corner_radius">大图标圆角</string>

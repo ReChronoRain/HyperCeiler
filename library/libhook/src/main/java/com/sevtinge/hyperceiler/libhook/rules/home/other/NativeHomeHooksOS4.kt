@@ -71,6 +71,18 @@ object NativeHomeHooksOS4 {
     private external fun nativeSetDrawerTitleSize(sp: Int): Int
     private external fun nativeSetTitleColor(argb: Int, forceWhite: Boolean): Int
 
+    /**
+     * Forwards the slide-up global search switch to the native 8.01 launcher
+     * feature: the native side installs the region-gate patches and the Dart
+     * touch hook when enabled and the launcher build matches.
+     */
+    private external fun nativeSetSlideUpSearchEnabled(enabled: Boolean): Int
+
+    fun setSlideUpSearchEnabled(enabled: Boolean) {
+        runCatching { nativeSetSlideUpSearchEnabled(enabled) }
+            .onFailure { stage("slide-up search push failed detail=${describe(it)}") }
+    }
+
     /** OS4 title-size injection consumes the physical provider revision, not a stale LSPosed copy. */
     fun setDesktopTitleSize(sp: Int) {
         runCatching { nativeSetDesktopTitleSize(sp.coerceIn(0, 20)) }
