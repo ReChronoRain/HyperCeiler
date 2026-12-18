@@ -5,7 +5,7 @@
 // The Dart AOT snapshot is mapped straight from the launcher APK, so the hook
 // target is located through /proc/self/maps instead of dl_iterate_phdr. The
 // trampoline follows the Dart ABI (x15 is the stack, x9-x11 and NZCV are
-// preserved). All state is in namespace trig_ns and hidden from the module's
+// preserved). All trampoline state is hidden from the module's
 // exported symbol table.
 //
 // Ported from https://github.com/carexdk/miui-launcher-slideup-search (v1.0.0).
@@ -101,37 +101,40 @@ const uint64_t kOpenBySlideUpClosureOffset = 0x166daa0ULL;
 
 }  // namespace
 
-namespace trig_ns {
+extern "C" {
 
-__attribute__((visibility("hidden"))) void *g_touch_original = NULL;
-__attribute__((visibility("hidden"))) void *g_trigger_closure = NULL;
-__attribute__((visibility("hidden"))) uintptr_t g_saved_x15 = 0;
-__attribute__((visibility("hidden"))) int g_pending_trigger = 0;
-__attribute__((visibility("hidden"))) int g_trigger_count = 0;
-void hc_touch_entry(void);
+// All trampoline state is hidden from the module's exported symbol table and
+// uses a feature-specific prefix so it cannot collide with other targets.
+__attribute__((visibility("hidden"))) void *hc_slideup_touch_original = NULL;
+__attribute__((visibility("hidden"))) void *hc_slideup_trigger_closure = NULL;
+__attribute__((visibility("hidden"))) uintptr_t hc_slideup_saved_x15 = 0;
+__attribute__((visibility("hidden"))) int hc_slideup_pending_trigger = 0;
+__attribute__((visibility("hidden"))) int hc_slideup_trigger_count = 0;
+void hc_slideup_log_trigger(void);
+void hc_slideup_touch_entry(void);
 
 // Called from the trampoline after the slide-up closure returns.
-void hc_log_trigger(void) {
-    int count = __atomic_add_fetch(&g_trigger_count, 1, __ATOMIC_RELAXED);
+void hc_slideup_log_trigger(void) {
+    int count = __atomic_add_fetch(&hc_slideup_trigger_count, 1, __ATOMIC_RELAXED);
     LOGI("slide-up triggered: closure returned (count=%d)", count);
 }
 
-}  // namespace trig_ns
+}  // extern "C"
 
 __asm__(
     ".text\n"
     ".p2align 4\n"
-    ".global hc_touch_entry\n"
-    ".hidden hc_touch_entry\n"
-    ".type hc_touch_entry, %function\n"
-    "hc_touch_entry:\n"
+    ".global hc_slideup_touch_entry\n"
+    ".hidden hc_slideup_touch_entry\n"
+    ".type hc_slideup_touch_entry, %function\n"
+    "hc_slideup_touch_entry:\n"
     "  stp x29, x30, [x15, #-16]!\n"
     "  stp x9, x10, [x15, #-16]!\n"
     "  mrs x9, nzcv\n"
     "  stp x9, x11, [x15, #-16]!\n"
-    "  adrp x16, g_pending_trigger\n"
+    "  adrp x16, hc_slideup_pending_trigger\n"
     "  mov w17, #0\n"
-    "  str w17, [x16, :lo12:g_pending_trigger]\n"
+    "  str w17, [x16, :lo12:hc_slideup_pending_trigger]\n"
     "  cbz w2, 2f\n"
     "  tbz w2, #0, 2f\n"
     "  ldr w4, [x2, #-1]\n"
@@ -144,28 +147,28 @@ __asm__(
     "  b.ne 2f\n"
     "1:\n"
     "  mov w17, #1\n"
-    "  str w17, [x16, :lo12:g_pending_trigger]\n"
+    "  str w17, [x16, :lo12:hc_slideup_pending_trigger]\n"
     "2:\n"
-    "  adrp x16, g_touch_original\n"
-    "  ldr x16, [x16, :lo12:g_touch_original]\n"
+    "  adrp x16, hc_slideup_touch_original\n"
+    "  ldr x16, [x16, :lo12:hc_slideup_touch_original]\n"
     "  cbz x16, 3f\n"
     "  blr x16\n"
     "3:\n"
     "  stp x0, x1, [x15, #-16]!\n"
-    "  adrp x16, g_pending_trigger\n"
-    "  ldr w17, [x16, :lo12:g_pending_trigger]\n"
+    "  adrp x16, hc_slideup_pending_trigger\n"
+    "  ldr w17, [x16, :lo12:hc_slideup_pending_trigger]\n"
     "  cbz w17, 4f\n"
     "  mov w17, #0\n"
-    "  str w17, [x16, :lo12:g_pending_trigger]\n"
-    "  adrp x16, g_trigger_closure\n"
-    "  ldr x16, [x16, :lo12:g_trigger_closure]\n"
+    "  str w17, [x16, :lo12:hc_slideup_pending_trigger]\n"
+    "  adrp x16, hc_slideup_trigger_closure\n"
+    "  ldr x16, [x16, :lo12:hc_slideup_trigger_closure]\n"
     "  cbz x16, 4f\n"
     "  blr x16\n"
-    "  adrp x16, g_saved_x15\n"
-    "  str x15, [x16, :lo12:g_saved_x15]\n"
-    "  bl hc_log_trigger\n"
-    "  adrp x16, g_saved_x15\n"
-    "  ldr x15, [x16, :lo12:g_saved_x15]\n"
+    "  adrp x16, hc_slideup_saved_x15\n"
+    "  str x15, [x16, :lo12:hc_slideup_saved_x15]\n"
+    "  bl hc_slideup_log_trigger\n"
+    "  adrp x16, hc_slideup_saved_x15\n"
+    "  ldr x15, [x16, :lo12:hc_slideup_saved_x15]\n"
     "4:\n"
     "  ldp x0, x1, [x15], #16\n"
     "  ldp x9, x11, [x15], #16\n"
@@ -173,7 +176,7 @@ __asm__(
     "  ldp x9, x10, [x15], #16\n"
     "  ldp x29, x30, [x15], #16\n"
     "  ret\n"
-    ".size hc_touch_entry, .-hc_touch_entry\n"
+    ".size hc_slideup_touch_entry, .-hc_slideup_touch_entry\n"
 );
 
 namespace {
@@ -389,23 +392,23 @@ bool apply(uintptr_t base, int (*hook)(void *, void *, void **), int *patched, i
         return false;
     }
 
-    trig_ns::g_trigger_closure = (void *)(base + (uintptr_t)kOpenBySlideUpClosureOffset);
+    hc_slideup_trigger_closure = (void *)(base + (uintptr_t)kOpenBySlideUpClosureOffset);
     if (hook == nullptr) {
         LOGE("hook api unavailable; gestures remain stock");
         return false;
     }
     int rc = hook((void *)(base + (uintptr_t)kTouchEventOffset),
-                  (void *)&trig_ns::hc_touch_entry, &trig_ns::g_touch_original);
-    if (rc != 0 || trig_ns::g_touch_original == nullptr) {
-        LOGE("hook_func failed: rc=%d original=%p", rc, trig_ns::g_touch_original);
+                  (void *)&hc_slideup_touch_entry, &hc_slideup_touch_original);
+    if (rc != 0 || hc_slideup_touch_original == nullptr) {
+        LOGE("hook_func failed: rc=%d original=%p", rc, hc_slideup_touch_original);
         return false;
     }
     LOGI("hook installed: onTouchEvent=0x%llx original=%p closure=%p",
-         (unsigned long long)kTouchEventOffset, trig_ns::g_touch_original, trig_ns::g_trigger_closure);
+         (unsigned long long)kTouchEventOffset, hc_slideup_touch_original, hc_slideup_trigger_closure);
     return true;
 }
 
-__attribute__((visibility("default"))) bool install_now(int (*hook)(void *, void *, void **)) {
+bool install_now(int (*hook)(void *, void *, void **)) {
     if (!g_enabled) return false;
     char process[128];
     read_cmdline(process, sizeof(process));
