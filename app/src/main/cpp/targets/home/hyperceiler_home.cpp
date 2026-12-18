@@ -1,4 +1,5 @@
 #include "nativehook/android_diagnostics.h"
+#include "home_slideup_search.h"
 #include "nativehook/native_log.h"
 #include "nativehook/safe_mode.h"
 /*
@@ -335,6 +336,12 @@ void on_library_loaded(const char *name, void *) {
     }
     const std::string_view library_name(name);
     const bool dart_library = is_library(library_name, "libapp.so");
+    if (launcher && dart_library) {
+        // Slide-up global search: waits for this library's mapping, verifies the
+        // shipped instruction words and installs the touch hook. A no-op when
+        // already installed or when the launcher build does not match.
+        (void)home_slideup::install(g_hook_function);
+    }
     const bool launcher_library = is_library(library_name, "libapp_launcher.so");
     if (launcher && dart_library) {
         prime_home_layout_first_render(g_hook_function,g_unhook_function);
@@ -499,6 +506,18 @@ Java_com_sevtinge_hyperceiler_libhook_rules_home_other_NativeHomeHooksOS4_native
         }
     }
     return native_status();
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_sevtinge_hyperceiler_libhook_rules_home_other_NativeHomeHooksOS4_nativeSetSlideUpSearchEnabled(
+    JNIEnv *, jobject, jboolean enabled) {
+    if (native_installation_blocked()) return 0;
+    home_slideup::set_enabled(enabled == JNI_TRUE);
+    if (!home_slideup::enabled()) return 0;
+    if (is_launcher_process() && g_hook_function != nullptr) {
+        home_slideup::install_now(g_hook_function);
+    }
+    return home_slideup::enabled() ? 1 : 0;
 }
 
 extern "C" JNIEXPORT jint JNICALL
