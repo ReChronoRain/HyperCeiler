@@ -13,15 +13,16 @@
 #include "home_slideup_search.h"
 
 #include <android/log.h>
-#include <dlfcn.h>
-#include <errno.h>
+#include <cerrno>
+#include <cstdint>
+#include <cstring>
+#include <fstream>
+#include <iterator>
 #include <link.h>
-#include <pthread.h>
-#include <stdint.h>
-#include <stdio.h>
-#include <string.h>
+#include <string>
+#include <string_view>
 #include <sys/mman.h>
-#include <sys/system_properties.h>
+#include <time.h>
 #include <unistd.h>
 
 #define LOG_TAG "HyperCeiler.SlideUpSearch"
@@ -31,23 +32,8 @@
 
 namespace {
 
-typedef int (*HookFunction)(void *, void *, void **);
-typedef void (*UnhookFunction)(void *);
-
-struct NativeApiEntries {
-    uint32_t version;
-    HookFunction hook_func;
-    UnhookFunction unhook_func;
-};
-
-const char kLauncherProcess[] = "com.miui.home";
-const uint32_t kNop = 0xD503201Fu;
-
-// File offset and size of the stored `lib/arm64-v8a/libapp.so` ZIP entry in the
-// RELEASE-8.01.03.1036 APK (sha256 9d136bc6...9e754). HYOS maps the entry
-// in place, so the mapping's file offset identifies the image.
-const uint64_t kLibAppEntryOffset = 0x18d8000ULL;
-const uint64_t kLibAppEntrySize = 0x1fcce38ULL;
+constexpr char kLauncherProcess[] = "com.miui.home";
+constexpr uint32_t kNop = 0xD503201Fu;
 
 // RELEASE-8.01.03.1036-261123-12141725-R (versionCode 801031036), arm64-v8a.
 // Offsets are virtual addresses inside libapp.so. Every site is checked
@@ -59,7 +45,7 @@ struct PatchSite {
     uint32_t replacement;
 };
 
-const PatchSite kSites[] = {
+constexpr PatchSite kSites[] = {
     // 1. OverlayGetxController.initInternationalCenterController:
     //   tbnz w0, #4, 0x166ef14   ; if (isChineseRom) return; (skip registration)
     // -> nop, so the content-center swipe controller is registered on CN builds.
@@ -86,7 +72,7 @@ const PatchSite kSites[] = {
     {"openSearchBySlideUp.region", 0x1e24808u, 0x36200060u, 0x14000003u},
 };
 
-const int kSiteCount = (int)(sizeof(kSites) / sizeof(kSites[0]));
+constexpr size_t kSiteCount = std::size(kSites);
 
 // Release trigger. The overlay-drag machinery in the Rust runtime only opens an
 // overlay that is backed by a connected overlay service; on the CN build the
@@ -95,9 +81,8 @@ const int kSiteCount = (int)(sizeof(kSites) / sizeof(kSites[0]));
 // this controller implements it) and, when the event is a pointer-up, invoke
 // the launcher's slide-up entry closure directly. The closure resolves the
 // search activity and starts it through the launcher's own OpenSearchUtil path.
-const uint64_t kTouchEventOffset = 0x1117144ULL;
-const uint64_t kOpenBySlideUpClosureOffset = 0x166daa0ULL;
-
+constexpr uint64_t kTouchEventOffset = 0x1117144ULL;
+constexpr uint64_t kOpenBySlideUpClosureOffset = 0x166daa0ULL;
 
 }  // namespace
 
@@ -105,8 +90,8 @@ extern "C" {
 
 // All trampoline state is hidden from the module's exported symbol table and
 // uses a feature-specific prefix so it cannot collide with other targets.
-__attribute__((visibility("hidden"))) void *hc_slideup_touch_original = NULL;
-__attribute__((visibility("hidden"))) void *hc_slideup_trigger_closure = NULL;
+__attribute__((visibility("hidden"))) void *hc_slideup_touch_original = nullptr;
+__attribute__((visibility("hidden"))) void *hc_slideup_trigger_closure = nullptr;
 __attribute__((visibility("hidden"))) uintptr_t hc_slideup_saved_x15 = 0;
 __attribute__((visibility("hidden"))) int hc_slideup_pending_trigger = 0;
 __attribute__((visibility("hidden"))) int hc_slideup_trigger_count = 0;
@@ -182,99 +167,166 @@ __asm__(
 namespace {
 
 void read_cmdline(char *out, size_t cap) {
+    if (out == nullptr || cap == 0) return;
     out[0] = '\0';
-    FILE *file = fopen("/proc/self/cmdline", "rb");
-    if (file == NULL) return;
-    size_t size = fread(out, 1, cap - 1, file);
-    fclose(file);
-    out[size] = '\0';
+    std::ifstream file("/proc/self/cmdline", std::ios::binary);
+    if (!file.is_open()) return;
+    file.read(out, static_cast<std::streamsize>(cap - 1));
+    const std::streamsize got = file.gcount();
+    if (got > 0) {
+        out[static_cast<size_t>(got)] = '\0';
+    }
 }
 
-int is_launcher_process(const char *name) {
-    if (name == NULL || name[0] == '\0') return 0;
-    size_t length = strlen(kLauncherProcess);
-    if (strcmp(name, kLauncherProcess) == 0) return 1;
-    return strncmp(name, kLauncherProcess, length) == 0 && name[length] == ':';
+bool is_launcher_process(const char *name) {
+    if (name == nullptr || name[0] == '\0') return false;
+    constexpr std::string_view kPrefix(kLauncherProcess);
+    const std::string_view proc(name);
+    if (proc == kPrefix) return true;
+    return proc.size() > kPrefix.size() &&
+           proc.substr(0, kPrefix.size()) == kPrefix &&
+           proc[kPrefix.size()] == ':';
 }
-
 
 struct MapEntry {
-    uintptr_t start;
-    uintptr_t end;
-    uint64_t offset;
-    char perms[8];
-    char path[256];
+    uintptr_t start = 0;
+    uintptr_t end = 0;
+    uint64_t offset = 0;
+    std::string perms;
+    std::string path;
 };
 
-int parse_map_line(const char *line, MapEntry *entry) {
-    unsigned long long start = 0, end = 0, offset = 0;
-    char perms[8] = {0};
-    int consumed = 0;
-    if (sscanf(line, "%llx-%llx %7s %llx %*s %*s %n", &start, &end, perms, &offset,
-               &consumed) < 4) {
-        return 0;
+bool parse_hex_u64(std::string_view sv, uint64_t *out) {
+    if (sv.empty() || out == nullptr) return false;
+    uint64_t value = 0;
+    for (const char ch : sv) {
+        uint64_t digit = 0;
+        if (ch >= '0' && ch <= '9') {
+            digit = static_cast<uint64_t>(ch - '0');
+        } else if (ch >= 'a' && ch <= 'f') {
+            digit = static_cast<uint64_t>(ch - 'a' + 10);
+        } else if (ch >= 'A' && ch <= 'F') {
+            digit = static_cast<uint64_t>(ch - 'A' + 10);
+        } else {
+            return false;
+        }
+        if (value > (UINT64_MAX >> 4)) return false;
+        value = (value << 4) | digit;
     }
-    if (consumed <= 0) return 0;
-    entry->start = (uintptr_t)start;
-    entry->end = (uintptr_t)end;
-    entry->offset = (uint64_t)offset;
-    snprintf(entry->perms, sizeof(entry->perms), "%s", perms);
-    const char *path = line + consumed;
-    while (*path == ' ' || *path == '\t') ++path;
-    snprintf(entry->path, sizeof(entry->path), "%s", path);
-    size_t length = strlen(entry->path);
-    while (length > 0 && (entry->path[length - 1] == '\n' || entry->path[length - 1] == '\r')) {
-        entry->path[--length] = '\0';
+    *out = value;
+    return true;
+}
+
+std::string_view consume_token(std::string_view *sv) {
+    while (!sv->empty() && (sv->front() == ' ' || sv->front() == '\t')) {
+        sv->remove_prefix(1);
     }
-    return 1;
+    if (sv->empty()) return {};
+    size_t pos = 0;
+    while (pos < sv->size() && (*sv)[pos] != ' ' && (*sv)[pos] != '\t') {
+        ++pos;
+    }
+    const std::string_view token = sv->substr(0, pos);
+    sv->remove_prefix(pos);
+    return token;
+}
+
+bool parse_map_line(std::string_view line, MapEntry *entry) {
+    if (entry == nullptr) return false;
+    while (!line.empty() && (line.back() == '\n' || line.back() == '\r')) {
+        line.remove_suffix(1);
+    }
+    const std::string_view range_tok = consume_token(&line);
+    const size_t dash = range_tok.find('-');
+    if (dash == std::string_view::npos) return false;
+
+    uint64_t start = 0;
+    uint64_t end = 0;
+    if (!parse_hex_u64(range_tok.substr(0, dash), &start) ||
+        !parse_hex_u64(range_tok.substr(dash + 1), &end)) {
+        return false;
+    }
+
+    const std::string_view perms_tok = consume_token(&line);
+    if (perms_tok.empty()) return false;
+
+    const std::string_view offset_tok = consume_token(&line);
+    uint64_t offset = 0;
+    if (!parse_hex_u64(offset_tok, &offset)) return false;
+
+    if (consume_token(&line).empty() || consume_token(&line).empty()) {
+        return false;
+    }
+
+    while (!line.empty() && (line.front() == ' ' || line.front() == '\t')) {
+        line.remove_prefix(1);
+    }
+
+    entry->start = static_cast<uintptr_t>(start);
+    entry->end = static_cast<uintptr_t>(end);
+    entry->offset = offset;
+    entry->perms.assign(perms_tok);
+    entry->path.assign(line);
+    return true;
 }
 
 // True when [address, address + length) lies inside one readable mapping
 // (and executable when need_exec is set).
-int range_mapped(uintptr_t address, size_t length, int need_exec) {
-    if (length == 0) return 0;
-    FILE *file = fopen("/proc/self/maps", "r");
-    if (file == NULL) return 0;
-    char line[512];
-    int found = 0;
-    while (fgets(line, sizeof(line), file) != NULL) {
-        MapEntry entry;
+bool range_mapped(uintptr_t address, size_t length, bool need_exec) {
+    if (length == 0) return false;
+    std::ifstream file("/proc/self/maps");
+    if (!file.is_open()) return false;
+    std::string line;
+    MapEntry entry;
+    while (std::getline(file, line)) {
         if (!parse_map_line(line, &entry)) continue;
-        if (address < entry.start || address + length > entry.end) continue;
-        if (entry.perms[0] != 'r') continue;
-        if (need_exec && entry.perms[2] != 'x') continue;
-        found = 1;
-        break;
+        if (address < entry.start || address >= entry.end || length > entry.end - address) {
+            continue;
+        }
+        if (entry.perms.empty() || entry.perms[0] != 'r') continue;
+        if (need_exec && (entry.perms.size() < 3 || entry.perms[2] != 'x')) continue;
+        return true;
     }
-    fclose(file);
-    return found;
+    return false;
 }
 
 struct LibAppSearch {
-    uintptr_t base;
-    char path[256];
+    uintptr_t base = 0;
+    std::string path;
 };
 
-int find_libapp_callback(struct dl_phdr_info *info, size_t size, void *data) {
-    (void)size;
-    const char *name = info->dlpi_name;
-    if (name == NULL || name[0] == '\0') return 0;
-    const char *leaf = strrchr(name, '/');
-    leaf = leaf != NULL ? leaf + 1 : name;
-    if (strcmp(leaf, "libapp.so") != 0) return 0;
-    LibAppSearch *search = (LibAppSearch *)data;
-    search->base = (uintptr_t)info->dlpi_addr;
-    snprintf(search->path, sizeof(search->path), "%s", name);
+int find_libapp_callback(struct dl_phdr_info *info, size_t /*size*/, void *data) {
+    if (info->dlpi_name == nullptr || info->dlpi_name[0] == '\0') return 0;
+    const std::string_view name(info->dlpi_name);
+    const size_t slash = name.rfind('/');
+    const std::string_view leaf = (slash != std::string_view::npos) ? name.substr(slash + 1) : name;
+    if (leaf != "libapp.so") return 0;
+    auto *search = static_cast<LibAppSearch *>(data);
+    search->base = static_cast<uintptr_t>(info->dlpi_addr);
+    search->path.assign(name);
     return 1;
 }
 
-int verify_elf_header(uintptr_t base) {
-    if (!range_mapped(base, 0x40, 0)) return 0;
-    const unsigned char *header = (const unsigned char *)base;
-    if (header[0] != 0x7f || header[1] != 'E' || header[2] != 'L' || header[3] != 'F') return 0;
-    uint16_t machine = 0;
-    memcpy(&machine, header + 0x12, sizeof(machine));
-    return machine == 183;  // EM_AARCH64
+uint16_t read_u16_le(const uint8_t *ptr) {
+    return static_cast<uint16_t>(ptr[0]) |
+           static_cast<uint16_t>(static_cast<uint16_t>(ptr[1]) << 8);
+}
+
+uint32_t read_u32_le(uintptr_t address) {
+    const auto *ptr = reinterpret_cast<const volatile uint8_t *>(address);
+    return static_cast<uint32_t>(ptr[0]) |
+           (static_cast<uint32_t>(ptr[1]) << 8) |
+           (static_cast<uint32_t>(ptr[2]) << 16) |
+           (static_cast<uint32_t>(ptr[3]) << 24);
+}
+
+bool verify_elf_header(uintptr_t base) {
+    if (!range_mapped(base, 0x40, false)) return false;
+    const auto *header = reinterpret_cast<const uint8_t *>(base);
+    if (header[0] != 0x7f || header[1] != 'E' || header[2] != 'L' || header[3] != 'F') {
+        return false;
+    }
+    return read_u16_le(header + 0x12) == 183;  // EM_AARCH64
 }
 
 // Resolve the libapp.so base address. HYOS maps the stored ZIP entry in place,
@@ -282,68 +334,72 @@ int verify_elf_header(uintptr_t base) {
 uintptr_t find_libapp_base(void) {
     // Layer 1: a regular linker-loaded libapp.so (extracted or older packaging).
     LibAppSearch search;
-    memset(&search, 0, sizeof(search));
     dl_iterate_phdr(find_libapp_callback, &search);
     if (search.base != 0 && verify_elf_header(search.base)) return search.base;
 
     // Layer 2: stored ZIP entry mapped straight from the launcher APK.
-    FILE *file = fopen("/proc/self/maps", "r");
-    if (file == NULL) return 0;
-    char line[512];
+    std::ifstream file("/proc/self/maps");
+    if (!file.is_open()) return 0;
+    std::string line;
+    MapEntry entry;
     uintptr_t base = 0;
-    while (fgets(line, sizeof(line), file) != NULL) {
-        MapEntry entry;
+    while (std::getline(file, line)) {
         if (!parse_map_line(line, &entry)) continue;
-        if (strstr(entry.path, "base.apk") == NULL) continue;
-        if (entry.offset < kLibAppEntryOffset ||
-            entry.offset >= kLibAppEntryOffset + kLibAppEntrySize) {
+        if (entry.path.find("base.apk") == std::string::npos) continue;
+        if (entry.offset < home_slideup::kLibAppEntryOffset ||
+            entry.offset >= home_slideup::kLibAppEntryOffset + home_slideup::kLibAppEntrySize) {
             continue;
         }
-        uintptr_t candidate = entry.start - (uintptr_t)(entry.offset - kLibAppEntryOffset);
+        const uintptr_t candidate =
+            entry.start - static_cast<uintptr_t>(entry.offset - home_slideup::kLibAppEntryOffset);
         if (base == 0 || candidate < base) base = candidate;
     }
-    fclose(file);
     if (base == 0) return 0;
     return verify_elf_header(base) ? base : 0;
 }
 
-int apply_site(uintptr_t base, const PatchSite *site) {
-    uintptr_t address = base + (uintptr_t)site->offset;
-    long page_size = sysconf(_SC_PAGESIZE);
-    if (page_size <= 0) return 0;
-    uintptr_t page = address & ~(uintptr_t)(page_size - 1);
-    if (!range_mapped(address, sizeof(uint32_t), 1)) {
-        LOGE("site %s: target page is not mapped executable", site->name);
-        return 0;
+bool apply_site(uintptr_t base, const PatchSite &site) {
+    const uintptr_t address = base + static_cast<uintptr_t>(site.offset);
+    if ((address & 3u) != 0) {
+        LOGE("site %s: unaligned address 0x%llx", site.name,
+             static_cast<unsigned long long>(site.offset));
+        return false;
     }
-    uint32_t current = 0;
-    memcpy(&current, (const void *)address, sizeof(current));
-    if (current != site->expected) {
+    const long page_size = sysconf(_SC_PAGESIZE);
+    if (page_size <= 0) return false;
+    const uintptr_t page = address & ~static_cast<uintptr_t>(page_size - 1);
+    if (!range_mapped(address, sizeof(uint32_t), true)) {
+        LOGE("site %s: target page is not mapped executable", site.name);
+        return false;
+    }
+    const uint32_t current = read_u32_le(address);
+    if (current != site.expected) {
         LOGE("site %s rejected: at 0x%llx expected 0x18%08x got 0x%08x",
-             site->name, (unsigned long long)site->offset,
-             site->expected, current);
-        return 0;
+             site.name, static_cast<unsigned long long>(site.offset),
+             site.expected, current);
+        return false;
     }
-    if (mprotect((void *)page, (size_t)page_size, PROT_READ | PROT_WRITE | PROT_EXEC) != 0) {
-        LOGE("site %s: mprotect(rwx) failed: %s", site->name, strerror(errno));
-        return 0;
+    if (mprotect(reinterpret_cast<void *>(page), static_cast<size_t>(page_size),
+                 PROT_READ | PROT_WRITE | PROT_EXEC) != 0) {
+        LOGE("site %s: mprotect(rwx) failed: %s", site.name, std::strerror(errno));
+        return false;
     }
-    uint32_t replacement = site->replacement;
-    memcpy((void *)address, &replacement, sizeof(replacement));
-    __builtin___clear_cache((char *)address, (char *)address + sizeof(replacement));
-    if (mprotect((void *)page, (size_t)page_size, PROT_READ | PROT_EXEC) != 0) {
-        LOGE("site %s: mprotect(rx) restore failed: %s", site->name, strerror(errno));
+    *reinterpret_cast<volatile uint32_t *>(address) = site.replacement;
+    __builtin___clear_cache(reinterpret_cast<char *>(address),
+                            reinterpret_cast<char *>(address + sizeof(uint32_t)));
+    if (mprotect(reinterpret_cast<void *>(page), static_cast<size_t>(page_size),
+                 PROT_READ | PROT_EXEC) != 0) {
+        LOGE("site %s: mprotect(rx) restore failed: %s", site.name, std::strerror(errno));
     }
-    uint32_t written = 0;
-    memcpy(&written, (const void *)address, sizeof(written));
-    if (written != site->replacement) {
-        LOGE("site %s: write verification failed: got 0x%08x", site->name, written);
-        return 0;
+    const uint32_t written = read_u32_le(address);
+    if (written != site.replacement) {
+        LOGE("site %s: write verification failed: got 0x%08x", site.name, written);
+        return false;
     }
     LOGI("site %s patched at 0x%llx: 0x%08x -> 0x%08x",
-         site->name, (unsigned long long)site->offset,
-         site->expected, site->replacement);
-    return 1;
+         site.name, static_cast<unsigned long long>(site.offset),
+         site.expected, site.replacement);
+    return true;
 }
 
 }  // namespace
@@ -366,20 +422,19 @@ bool apply(uintptr_t base, int (*hook)(void *, void *, void **), int *patched, i
 
     // Verify every site before touching any of them: a libapp.so from another
     // build must leave the launcher stock instead of receiving half a patch.
-    for (int i = 0; i < kSiteCount; ++i) {
-        uint32_t current = 0;
-        memcpy(&current, (const void *)(base + (uintptr_t)kSites[i].offset), sizeof(current));
+    for (size_t i = 0; i < kSiteCount; ++i) {
+        const uint32_t current = read_u32_le(base + static_cast<uintptr_t>(kSites[i].offset));
         if (current != kSites[i].expected) {
             LOGE("abort: site %s at 0x%llx expected 0x%08x got 0x%08x",
-                 kSites[i].name, (unsigned long long)kSites[i].offset,
+                 kSites[i].name, static_cast<unsigned long long>(kSites[i].offset),
                  kSites[i].expected, current);
             return false;
         }
     }
     int ok = 0;
     int bad = 0;
-    for (int i = 0; i < kSiteCount; ++i) {
-        if (apply_site(base, &kSites[i])) {
+    for (size_t i = 0; i < kSiteCount; ++i) {
+        if (apply_site(base, kSites[i])) {
             ++ok;
         } else {
             ++bad;
@@ -392,19 +447,23 @@ bool apply(uintptr_t base, int (*hook)(void *, void *, void **), int *patched, i
         return false;
     }
 
-    hc_slideup_trigger_closure = (void *)(base + (uintptr_t)kOpenBySlideUpClosureOffset);
+    hc_slideup_trigger_closure =
+        reinterpret_cast<void *>(base + static_cast<uintptr_t>(kOpenBySlideUpClosureOffset));
     if (hook == nullptr) {
         LOGE("hook api unavailable; gestures remain stock");
         return false;
     }
-    int rc = hook((void *)(base + (uintptr_t)kTouchEventOffset),
-                  (void *)&hc_slideup_touch_entry, &hc_slideup_touch_original);
+    const int rc = hook(
+        reinterpret_cast<void *>(base + static_cast<uintptr_t>(kTouchEventOffset)),
+        reinterpret_cast<void *>(&hc_slideup_touch_entry),
+        &hc_slideup_touch_original);
     if (rc != 0 || hc_slideup_touch_original == nullptr) {
         LOGE("hook_func failed: rc=%d original=%p", rc, hc_slideup_touch_original);
         return false;
     }
     LOGI("hook installed: onTouchEvent=0x%llx original=%p closure=%p",
-         (unsigned long long)kTouchEventOffset, hc_slideup_touch_original, hc_slideup_trigger_closure);
+         static_cast<unsigned long long>(kTouchEventOffset),
+         hc_slideup_touch_original, hc_slideup_trigger_closure);
     return true;
 }
 
@@ -413,11 +472,11 @@ bool install_now(int (*hook)(void *, void *, void **)) {
     char process[128];
     read_cmdline(process, sizeof(process));
     if (!is_launcher_process(process)) return false;
-    uintptr_t candidate = find_libapp_base();
+    const uintptr_t candidate = find_libapp_base();
     if (candidate == 0) return false;
-    for (int index = 0; index < kSiteCount; ++index) {
-        if (!range_mapped(candidate + (uintptr_t)kSites[index].offset,
-                          sizeof(uint32_t), 1)) {
+    for (size_t index = 0; index < kSiteCount; ++index) {
+        if (!range_mapped(candidate + static_cast<uintptr_t>(kSites[index].offset),
+                          sizeof(uint32_t), true)) {
             return false;
         }
     }
@@ -436,26 +495,27 @@ bool install(int (*hook)(void *, void *, void **)) {
     }
 
     uintptr_t base = 0;
+    const struct timespec poll_delay = {0, 50L * 1000L * 1000L};
     for (int attempt = 0; attempt < 1200 && base == 0; ++attempt) {
-        uintptr_t candidate = find_libapp_base();
+        const uintptr_t candidate = find_libapp_base();
         if (candidate != 0) {
-            int ready = 1;
-            for (int index = 0; index < kSiteCount; ++index) {
-                if (!range_mapped(candidate + (uintptr_t)kSites[index].offset,
-                                  sizeof(uint32_t), 1)) {
-                    ready = 0;
+            bool ready = true;
+            for (size_t index = 0; index < kSiteCount; ++index) {
+                if (!range_mapped(candidate + static_cast<uintptr_t>(kSites[index].offset),
+                                  sizeof(uint32_t), true)) {
+                    ready = false;
                     break;
                 }
             }
             if (ready) base = candidate;
         }
-        if (base == 0) usleep(50 * 1000);
+        if (base == 0) nanosleep(&poll_delay, nullptr);
     }
     if (base == 0) {
         LOGE("libapp.so not mapped within timeout; giving up");
         return false;
     }
-    LOGI("libapp.so base=0x%llx", (unsigned long long)base);
+    LOGI("libapp.so base=0x%llx", static_cast<unsigned long long>(base));
     if (g_installed) return true;
     g_installed = true;
     return apply(base, hook, nullptr, nullptr);
