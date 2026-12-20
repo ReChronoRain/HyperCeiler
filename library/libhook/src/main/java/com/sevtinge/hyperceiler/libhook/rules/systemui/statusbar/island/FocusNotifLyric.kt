@@ -29,12 +29,11 @@ import com.sevtinge.hyperceiler.libhook.appbase.systemui.MusicBaseHook
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
 import com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreHyperOSVersion
 import io.github.lingqiqi5211.ezhooktool.core.callMethod
-import io.github.lingqiqi5211.ezhooktool.core.findMethod
-import io.github.lingqiqi5211.ezhooktool.core.loadClass
+import io.github.lingqiqi5211.ezhooktool.core.findMethodOrNull
+import io.github.lingqiqi5211.ezhooktool.core.loadClassOrNull
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createBeforeHook
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createHook
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.getFloatField
-import io.github.lingqiqi5211.ezhooktool.xposed.dsl.getObjectField
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.getObjectFieldOrNull
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.getObjectFieldOrNullAs
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.interceptHookConstructor
@@ -91,76 +90,115 @@ object FocusNotifLyric : MusicBaseHook() {
 
         // 拦截构建通知的函数
         if (!isShowNotific) {
-            loadClass("com.android.systemui.statusbar.notification.row.NotifBindPipeline").findMethod { name("requestPipelineRun") }.createBeforeHook {
+            loadClassOrNull("com.android.systemui.statusbar.notification.row.NotifBindPipeline")
+                ?.findMethodOrNull { name("requestPipelineRun") }
+                ?.createBeforeHook {
                     val statusBarNotification =
                         it.args[0]?.getObjectFieldOrNullAs<StatusBarNotification>("mSbn")
-                    if (statusBarNotification!!.notification.channelId == CHANNEL_ID) {
+                    if (statusBarNotification?.notification?.channelId == CHANNEL_ID) {
                         it.result = null
                     }
                 }
         }
 
-        loadClass("com.android.systemui.statusbar.widget.FocusedTextView").interceptHookConstructor(
-            android.content.Context::class.java,
-            android.util.AttributeSet::class.java,
-            Int::class.java
-        ) { chain ->
-            val result = chain.proceed()
-            if (sCollectFocusedTextViews.get() == true) {
-                focusTextViewList += chain.thisObject as TextView
+        // 旧版状态栏焦点胶囊（OS1/OS2）滚动文本采集；OS3/OS4 已迁移至灵动岛，无此 Fragment
+        val collapsedStatusBarFragmentClass =
+            loadClassOrNull("com.android.systemui.statusbar.phone.MiuiCollapsedStatusBarFragment")
+        if (collapsedStatusBarFragmentClass != null) {
+            loadClassOrNull("com.android.systemui.statusbar.widget.FocusedTextView")?.interceptHookConstructor(
+                android.content.Context::class.java,
+                android.util.AttributeSet::class.java,
+                Int::class.java
+            ) { chain ->
+                val result = chain.proceed()
+                if (sCollectFocusedTextViews.get() == true) {
+                    focusTextViewList += chain.thisObject as TextView
+                }
+                result
             }
-            result
+
+            collapsedStatusBarFragmentClass.interceptHookMethod(
+                "onCreateView"
+            ) { chain ->
+                sCollectFocusedTextViews.set(true)
+                try {
+                    chain.proceed()
+                } finally {
+                    sCollectFocusedTextViews.remove()
+                }
+            }
         }
 
-        loadClass("com.android.systemui.statusbar.phone.MiuiCollapsedStatusBarFragment").interceptHookMethod(
-            "onCreateView"
-        ) { chain ->
-            sCollectFocusedTextViews.set(true)
-            try {
-                chain.proceed()
-            } finally {
-                sCollectFocusedTextViews.remove()
-            }
-        }
-
-        // 构建通知栏通知函数
-        // loadClass("com.android.systemui.statusbar.notification.row.NotificationContentInflaterInjector").findMethod { name("createRemoteViews") }
         // 重设 mLastAnimationTime，取消闪烁动画(让代码以为刚播放过动画，所以这次不播放)
-        loadClass("com.android.systemui.statusbar.phone.FocusedNotifPromptView").findMethod { name("setData") }.createBeforeHook {
+        loadClassOrNull("com.android.systemui.statusbar.phone.FocusedNotifPromptView")
+            ?.findMethodOrNull { name("setData") }
+            ?.createBeforeHook {
                 it.thisObject.setLongField("mLastAnimationTime", System.currentTimeMillis())
             }
 
     }
 
     fun initLoader(classLoader: ClassLoader) {
-        runCatching {
-            loadClass("miui.systemui.notification.NotificationSettingsManager", classLoader).findMethod { name("canShowFocus") }.createHook {
+        val settingsManagerClass =
+            loadClassOrNull("miui.systemui.notification.NotificationSettingsManager", classLoader)
+        if (settingsManagerClass != null) {
+            runCatching {
+                settingsManagerClass.findMethodOrNull { name("canShowFocus") }?.createHook {
                     // 允许全部应用发送焦点通知
                     returnConstant(true)
                 }
-
-        }.onFailure {
-            XposedLog.e(TAG, "canShowFocus failed, ${it.message}")
-        }
-        runCatching {
-            loadClass("miui.systemui.notification.NotificationSettingsManager", classLoader).findMethod { name("canCustomFocus") }.createHook {
+            }.onFailure {
+                XposedLog.e(TAG, "canShowFocus failed, ${it.message}")
+            }
+            runCatching {
+                settingsManagerClass.findMethodOrNull { name("canCustomFocus") }?.createHook {
                     // 允许全部应用发送自定义焦点通知
                     returnConstant(true)
                 }
+            }.onFailure {
+                XposedLog.e(TAG, "canCustomFocus failed, ${it.message}")
+            }
+            runCatching {
+                settingsManagerClass.findMethodOrNull { name("canPassXMSPermission") }?.createHook {
+                    // OS3/OS4 跳过焦点通知 XMS 鉴权校验
+                    returnConstant(true)
+                }
+            }.onFailure {
+                XposedLog.e(TAG, "canPassXMSPermission failed, ${it.message}")
+            }
+        }
 
+        runCatching {
+            loadClassOrNull("miui.systemui.notification.focus.FocusNotifUtils", classLoader)
+                ?.findMethodOrNull {
+                    name("canShowFocus")
+                    parameterTypes(
+                        android.content.Context::class.java,
+                        String::class.java,
+                        StatusBarNotification::class.java
+                    )
+                }
+                ?.createBeforeHook { param ->
+                    val sbn = param.args.getOrNull(2) as? StatusBarNotification
+                    if (sbn?.notification?.channelId == CHANNEL_ID) {
+                        param.result = true
+                    }
+                }
         }.onFailure {
-            XposedLog.e(TAG, "canCustomFocus failed, ${it.message}")
+            XposedLog.e(TAG, "FocusNotifUtils.canShowFocus failed, ${it.message}")
         }
 
         if (!isMoreHyperOSVersion(3f)) return
         runCatching {
-            loadClass($$"miui.systemui.notification.auth.AuthManager$AuthServiceCallback$onAuthResult$1",classLoader).findMethod { name("invokeSuspend") }.createHook {
+            loadClassOrNull($$"miui.systemui.notification.auth.AuthManager$AuthServiceCallback$onAuthResult$1", classLoader)
+                ?.findMethodOrNull { name("invokeSuspend") }
+                ?.createHook {
                     before { param ->
                         val obj = param.thisObject
                         // 访问字段 "$authBundle"
-                        val bundle = obj.getObjectField($$"$authBundle") as Bundle
+                        val bundle = obj.getObjectFieldOrNull($$"$authBundle") as? Bundle ?: return@before
                         XposedLog.d(TAG, "authBundle result_code:${bundle.getInt("result_code", 114514)}")
-                        bundle.putInt("result_code",0)
+                        bundle.putInt("result_code", 0)
                     }
                 }
         }.onFailure {
@@ -172,7 +210,7 @@ object FocusNotifLyric : MusicBaseHook() {
 
     override fun onSuperLyric(packageName: String?, data: SuperLyricData) {
         if (!PrefsBridge.getBoolean("system_ui_statusbar_music_switch")) return
-        val lyric = data.lyric
+        val lyricText = data.lyric?.text
         focusTextViewList.forEach { textView ->
             textView.post {
                 if (lastLyric == textView.text) {
@@ -184,8 +222,8 @@ object FocusNotifLyric : MusicBaseHook() {
                             callMethod("stop")
                         }
                     }
-                    textView.text = lyric?.text
-                    lastLyric = lyric?.text
+                    textView.text = lyricText
+                    lastLyric = lyricText
                 }
                 val key = textView.hashCode()
                 val startScroll = runnablePool.getOrPut(key) {
@@ -199,11 +237,11 @@ object FocusNotifLyric : MusicBaseHook() {
             }
         }
 
-        if (!isShowApp && data.lyric!!.text.isNotEmpty()) {
+        if (!isShowApp && !lyricText.isNullOrEmpty()) {
             synchronized(notificationJobLock) {
                 notificationJob?.cancel()
                 notificationJob = notificationScope.launch {
-                    sendNotification(data.lyric!!.text, data)
+                    sendNotification(lyricText, data)
                 }
             }
         }
