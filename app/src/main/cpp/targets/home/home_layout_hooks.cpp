@@ -783,6 +783,7 @@ struct BackWindowState {
     BackWindowApplication applied;
 };
 BackWindowState g_back_windows[2];
+home_layout::BackGestureShape g_back_gesture_shape{};
 home_layout::BackWindowShape g_back_window_shape{};
 
 std::atomic_int g_dock_horizontal_delta{0};
@@ -947,7 +948,9 @@ extern "C" void hc_back_gesture_body(std::byte *saved) {
     const auto packed=back_gesture_config();
     const auto integer=[&](unsigned reg){int32_t value;std::memcpy(&value,saved+reg*8,4);return value;};
     float width;std::memcpy(&width,saved+256+8*16,4); // native S8 (not Dart register roles)
-    home_layout::BackGestureInputs in{integer(8),integer(21),integer(24),integer(28),integer(22),width};
+    home_layout::BackGestureInputs in{integer(8),integer(21),
+        integer(g_back_gesture_shape.screen_w_reg),integer(g_back_gesture_shape.screen_h_reg),
+        integer(22),width};
     const bool valid = home_layout::back_gesture_geometry(in, {}).has_value();
     if (!g_back_stock_writer.test_and_set(std::memory_order_acquire)) {
         g_back_stock_sequence.fetch_add(1, std::memory_order_acq_rel);
@@ -994,14 +997,23 @@ extern "C" void hc_back_window_body(std::byte *saved){
         int32_t(stock & 0xffffu), int32_t((stock >> 16) & 0xffffu),
         int32_t(stock_width >> 32), width_dp,
     };
-    uintptr_t receiver=0;std::memcpy(&receiver,saved+20*8,8);if(!receiver)return;
-    unsigned char side=0;std::memcpy(&side,reinterpret_cast<const void*>(receiver+g_back_window_shape.side_field),1);if(side>1)return;
+    auto *scratch=saved+784+g_back_window_shape.rect_sp;
+    home_layout::BackWindowRect current{};std::memcpy(&current,scratch,16);
+    uintptr_t receiver=0;
+    unsigned char side=255;
+    if (g_back_window_shape.side_field == home_layout::kBackWindowInferSide) {
+        std::memcpy(&receiver,saved+0*8,8);
+        if (current.left == 0 && current.right > 0 && current.right < input.screen_width) side = 0;
+        else if (current.right == input.screen_width && current.left > 0 && current.left < current.right) side = 1;
+    } else {
+        std::memcpy(&receiver,saved+20*8,8);
+        if (receiver) std::memcpy(&side,reinterpret_cast<const void*>(receiver+g_back_window_shape.side_field),1);
+    }
+    if(!receiver||side>1)return;
     const auto packed=back_gesture_config();
     if (packed != sampled_config && packed != kStockBackConfig) return;
     const auto desired=home_layout::back_window_rect(input,side,{int(packed&0xffffu),int(packed>>16)});
     if(!desired)return;
-    auto *scratch=saved+784+g_back_window_shape.rect_sp;
-    home_layout::BackWindowRect current{};std::memcpy(&current,scratch,16);
     const auto nominal=home_layout::back_window_rect(input,side,{});
     auto &window = g_back_windows[side];
     std::unique_lock lock(window.mutex, std::try_to_lock);
@@ -2368,6 +2380,7 @@ bool bind_back_regions(const Library &library) {
     core_target.original = &hc_back_gesture_original;
     window_target.replacement = reinterpret_cast<void *>(hc_back_window_entry);
     window_target.original = &hc_back_window_original;
+    g_back_gesture_shape = *core_shape;
     g_back_window_shape = *window_shape;
     g_back_window_update = update;
     core = core_target;
