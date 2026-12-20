@@ -170,6 +170,9 @@ public class UiLockApp extends BaseHook {
             XposedLog.d(TAG, "clear stale lock state after reboot, lockTaskState=" + lockTaskState);
             Settings.Global.putInt(context.getContentResolver(), SETTING_KEY_LOCK_APP, -1);
             Settings.Global.putInt(context.getContentResolver(), SETTING_HIDE_GESTURE_LINE, 0);
+            if (Boolean.TRUE.equals(mLastLockedState)) {
+                updateStatusBarVisibility(context);
+            }
         } catch (Throwable e) {
             XposedLog.w(TAG, "reconcileStaleLockState E: " + e);
         }
@@ -930,7 +933,7 @@ public class UiLockApp extends BaseHook {
             if (commandQueue == null) return;
 
             int displayId = resolveDisplayId(context);
-            callMethod(commandQueue, "recomputeDisableFlags", displayId, true);
+            callMethod(commandQueue, "recomputeDisableFlags", displayId, false);
         } catch (Throwable ignored) {
         }
     }
@@ -1000,6 +1003,7 @@ public class UiLockApp extends BaseHook {
 
     private synchronized void registerObserverIfNeeded(Context context) {
         if (context == null || mObserverRegistered) return;
+        reconcileStaleLockState(context);
         if (mLastLockedState == null) {
             mLastLockedState = getLockApp(context) != -1;
         }
