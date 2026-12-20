@@ -21,38 +21,32 @@ package com.sevtinge.hyperceiler.libhook.rules.systemui.lockscreen
 import android.content.ComponentName
 import android.content.Context
 import android.content.ContextWrapper
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.graphics.drawable.Drawable
-import android.provider.MediaStore
-import android.view.MotionEvent
 import android.view.View
 import com.sevtinge.hyperceiler.common.log.XposedLog
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
 import io.github.lingqiqi5211.ezhooktool.core.callMethod
 import io.github.lingqiqi5211.ezhooktool.core.callMethodOrNull
-import io.github.lingqiqi5211.ezhooktool.core.callStaticMethod
 import io.github.lingqiqi5211.ezhooktool.core.findMethodOrNull
 import io.github.lingqiqi5211.ezhooktool.core.loadClassOrNull
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createAfterHook
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createBeforeHook
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createHook
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.getBooleanFieldOrNull
-import io.github.lingqiqi5211.ezhooktool.xposed.dsl.getFloatField
-import io.github.lingqiqi5211.ezhooktool.xposed.dsl.getIntField
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.getObjectFieldOrNull
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.getStaticObjectFieldOrNull
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.setBooleanField
-import io.github.lingqiqi5211.ezhooktool.xposed.dsl.setFloatField
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.setObjectField
 import java.lang.ref.WeakReference
 import java.lang.reflect.Proxy
 import java.util.WeakHashMap
 
+/** Enables the bottom-right lock screen camera shortcut on tablet default themes. */
 object PadLockScreenCamera : BaseHook() {
     private const val SHORTCUT_PLUGIN_CLASS = "com.miui.keyguard.shortcuts.ShortcutPluginImpl"
-    private const val CAMERA_PACKAGE = "com.android.camera"
-    private const val CAMERA_TAG = "CAMERA_CAPTURE"
+    private const val FIELD_PLUGIN = "miuiShortcutPlugin"
+    private const val FIELD_DRAWABLE = "drawable"
+    private const val FIELD_IS_AVAILABLE = "isAvailable"
+    private const val FIELD_EMPTY_ENTITY = "EMPTY_ENTITY"
 
     private val inPluginOnCreate = ThreadLocal<Boolean>()
     private val hookedPluginLoaders = WeakHashMap<ClassLoader, Boolean>()
@@ -62,54 +56,48 @@ object PadLockScreenCamera : BaseHook() {
     private var shortcutControllerRef: WeakReference<Any>? = null
 
     @Volatile
-    private var panelViewInjectorRef: WeakReference<Any>? = null
+    internal var panelViewInjectorRef: WeakReference<Any>? = null
 
     @Volatile
-    private var isTouchShortcutIcon: Boolean = false
+    internal var isTouchShortcutIcon: Boolean = false
 
     @Volatile
-    private var isShortcutMoving: Boolean = false
+    internal var isShortcutMoving: Boolean = false
 
     override fun init() {
         registerHotReloadCleanup {
-            synchronized(hookedPluginLoaders) {
-                hookedPluginLoaders.clear()
-            }
-            synchronized(registeredControllers) {
-                registeredControllers.clear()
-            }
+            synchronized(hookedPluginLoaders) { hookedPluginLoaders.clear() }
+            synchronized(registeredControllers) { registeredControllers.clear() }
             inPluginOnCreate.remove()
             shortcutControllerRef = null
             panelViewInjectorRef = null
             isTouchShortcutIcon = false
             isShortcutMoving = false
         }
-
         val shortcutControllerClass =
             loadClassOrNull("com.android.keyguard.shortcut.MiuiShortcutController") ?: return
-
         hookPluginFactory()
         hookShortcutController(shortcutControllerClass)
-        hookTouchRouting()
+        PadLockScreenCameraTouch.install(TAG, lpparam.packageName)
     }
+
+    internal fun getActiveShortcutPlugin(): Any? =
+        shortcutControllerRef?.get()?.getObjectFieldOrNull(FIELD_PLUGIN)
 
     private fun hookPluginFactory() {
         val pluginFactoryClass =
             loadClassOrNull("com.android.systemui.shared.plugins.PluginInstance\$PluginFactory")
                 ?: return
-
         pluginFactoryClass.findMethodOrNull { name("createPluginContext") }
             ?.createAfterHook { param ->
                 runCatching {
                     val componentName = (param.thisObject.getObjectFieldOrNull("componentName")
                         ?: param.thisObject.getObjectFieldOrNull("mComponentName")) as? ComponentName
-                        ?: return@createAfterHook
-                    if (componentName.className != SHORTCUT_PLUGIN_CLASS) {
-                        return@createAfterHook
+                    val pluginCtx = param.result as? ContextWrapper
+                    val pluginClassLoader = pluginCtx?.classLoader
+                    if (componentName?.className == SHORTCUT_PLUGIN_CLASS && pluginClassLoader != null) {
+                        hookShortcutPluginClassLoader(pluginClassLoader)
                     }
-                    val pluginCtx = param.result as? ContextWrapper ?: return@createAfterHook
-                    val pluginClassLoader = pluginCtx.classLoader ?: return@createAfterHook
-                    hookShortcutPluginClassLoader(pluginClassLoader)
                 }.onFailure {
                     XposedLog.w(TAG, lpparam.packageName, "Failed to inspect shortcut plugin context", it)
                 }
@@ -118,31 +106,39 @@ object PadLockScreenCamera : BaseHook() {
 
     private fun hookShortcutPluginClassLoader(classLoader: ClassLoader) {
         val shouldHook = synchronized(hookedPluginLoaders) {
-            if (hookedPluginLoaders.containsKey(classLoader)) {
-                false
-            } else {
-                hookedPluginLoaders[classLoader] = true
-                true
+            hookedPluginLoaders.put(classLoader, true) == null
+        }
+        val pluginImplClass = if (shouldHook) loadClassOrNull(SHORTCUT_PLUGIN_CLASS, classLoader) else null
+        if (pluginImplClass == null) return
+
+        hookPluginOnCreate(pluginImplClass, classLoader)
+        val dataUtilsClass =
+            loadClassOrNull("com.miui.keyguard.shortcuts.utils.DataUtils", classLoader)
+        val shortcutEntityClass =
+            loadClassOrNull("com.miui.keyguard.shortcuts.data.ShortcutEntity", classLoader)
+        hookPluginRepositories(classLoader, dataUtilsClass, shortcutEntityClass)
+        shortcutEntityClass?.findMethodOrNull {
+            name("buildShortcutNameAndDrawable")
+            paramCount(1)
+        }?.createAfterHook { param ->
+            runCatching {
+                val entity = param.thisObject
+                if (entity.getObjectFieldOrNull("tag") == PadLockScreenCameraSupport.CAMERA_TAG) {
+                    patchCameraEntity(entity, param.args[0] as? Context)
+                }
             }
         }
-        if (!shouldHook) return
+    }
 
-        val pluginImplClass = loadClassOrNull(SHORTCUT_PLUGIN_CLASS, classLoader) ?: return
-        val deviceHelperClass = loadClassOrNull("miuix.os.DeviceHelper", classLoader)
-
+    private fun hookPluginOnCreate(pluginImplClass: Class<*>, classLoader: ClassLoader) {
         pluginImplClass.findMethodOrNull {
             name("onCreate")
             paramCount(2)
         }?.createHook {
-            before {
-                inPluginOnCreate.set(true)
-            }
-            after {
-                inPluginOnCreate.remove()
-            }
+            before { inPluginOnCreate.set(true) }
+            after { inPluginOnCreate.remove() }
         }
-
-        deviceHelperClass?.findMethodOrNull {
+        loadClassOrNull("miuix.os.DeviceHelper", classLoader)?.findMethodOrNull {
             name("isTablet")
             paramCount(0)
         }?.createBeforeHook { param ->
@@ -150,90 +146,77 @@ object PadLockScreenCamera : BaseHook() {
                 param.result = false
             }
         }
+    }
 
-        val dataUtilsClass =
-            loadClassOrNull("com.miui.keyguard.shortcuts.utils.DataUtils", classLoader)
-        val shortcutEntityClass =
-            loadClassOrNull("com.miui.keyguard.shortcuts.data.ShortcutEntity", classLoader)
+    private fun hookPluginRepositories(
+        classLoader: ClassLoader,
+        dataUtilsClass: Class<*>?,
+        shortcutEntityClass: Class<*>?
+    ) {
         val repoClass =
             loadClassOrNull("com.miui.keyguard.shortcuts.manager.ShortcutRepositoryImpl", classLoader)
         val layoutControllerClass = loadClassOrNull(
             "com.miui.keyguard.shortcuts.controller.ShortcutViewLayoutController",
             classLoader
         )
-
         // Keep bottom-left shortcut hidden on Pad so only the bottom-right camera entry is added.
         repoClass?.findMethodOrNull {
             name("updateShortcutWhenFirstLoad")
             paramCount(2)
         }?.createHook {
             before { param ->
-                val isLeft = param.args[1] as? Boolean ?: return@before
-                if (isLeft) {
-                    val emptyEntity = dataUtilsClass?.getStaticObjectFieldOrNull("EMPTY_ENTITY")
-                    if (emptyEntity != null) {
-                        param.result = emptyEntity
-                    }
-                }
+                val isLeft = param.args[1] as? Boolean
+                val emptyEntity = dataUtilsClass?.getStaticObjectFieldOrNull(FIELD_EMPTY_ENTITY)
+                if (isLeft == true && emptyEntity != null) param.result = emptyEntity
             }
             after { param ->
-                val isLeft = param.args[1] as? Boolean ?: return@after
-                if (isLeft) return@after
-                val entity = param.result
-                if (isShortcutEntityUsable(entity)) return@after
+                val isLeft = param.args[1] as? Boolean
                 val context = param.thisObject.getObjectFieldOrNull("context") as? Context
-                    ?: return@after
-                buildFallbackCameraEntity(context, shortcutEntityClass)?.let { fallback ->
-                    param.result = fallback
+                val needsFallback =
+                    isLeft == false && !PadLockScreenCameraSupport.isShortcutEntityUsable(param.result)
+                if (needsFallback && context != null) {
+                    PadLockScreenCameraSupport.buildFallbackCameraEntity(
+                        context, shortcutEntityClass, TAG, lpparam.packageName
+                    )?.let { param.result = it }
                 }
             }
         }
-
         layoutControllerClass?.findMethodOrNull {
             name("onShortcutDataChanged")
             paramCount(2)
         }?.createBeforeHook { param ->
-            val isLeft = param.args[1] as? Boolean ?: return@createBeforeHook
-            if (isLeft) {
-                val emptyEntity = dataUtilsClass?.getStaticObjectFieldOrNull("EMPTY_ENTITY")
-                if (emptyEntity != null) {
-                    param.args[0] = emptyEntity
-                }
-            }
+            val isLeft = param.args[1] as? Boolean
+            val emptyEntity = dataUtilsClass?.getStaticObjectFieldOrNull(FIELD_EMPTY_ENTITY)
+            if (isLeft == true && emptyEntity != null) param.args[0] = emptyEntity
         }
-
         dataUtilsClass?.findMethodOrNull {
             name("buildShortcutDataRightDefault")
             paramCount(1)
         }?.createAfterHook { param ->
-            if (isShortcutEntityUsable(param.result)) return@createAfterHook
-            val context = param.args[0] as? Context ?: return@createAfterHook
-            buildFallbackCameraEntity(context, shortcutEntityClass)?.let { fallback ->
-                param.result = fallback
+            val context = param.args[0] as? Context
+            if (!PadLockScreenCameraSupport.isShortcutEntityUsable(param.result) && context != null) {
+                PadLockScreenCameraSupport.buildFallbackCameraEntity(
+                    context, shortcutEntityClass, TAG, lpparam.packageName
+                )?.let { param.result = it }
             }
         }
+    }
 
-        shortcutEntityClass?.findMethodOrNull {
-            name("buildShortcutNameAndDrawable")
-            paramCount(1)
-        }?.createAfterHook { param ->
-            runCatching {
-                val entity = param.thisObject
-                val tag = entity.getObjectFieldOrNull("tag") as? String ?: return@createAfterHook
-                if (tag != CAMERA_TAG) return@createAfterHook
-                if (entity.getObjectFieldOrNull("drawable") == null) {
-                    val context = param.args[0] as? Context ?: return@createAfterHook
-                    val fallbackDrawable =
-                        loadSystemUiCameraDrawable(context) ?: return@createAfterHook
-                    entity.setObjectField("drawable", fallbackDrawable)
-                    if ((entity.getObjectFieldOrNull("shortcutName") as? String).isNullOrEmpty()) {
-                        entity.setObjectField("shortcutName", resolveCameraLabel(context))
-                    }
-                    entity.setBooleanField("isAvailable", true)
-                } else if (entity.getBooleanFieldOrNull("isAvailable") == false) {
-                    entity.setBooleanField("isAvailable", true)
+    private fun patchCameraEntity(entity: Any, context: Context?) {
+        if (entity.getObjectFieldOrNull(FIELD_DRAWABLE) == null && context != null) {
+            val fallbackDrawable = PadLockScreenCameraSupport.loadSystemUiCameraDrawable(context)
+            if (fallbackDrawable != null) {
+                entity.setObjectField(FIELD_DRAWABLE, fallbackDrawable)
+                if ((entity.getObjectFieldOrNull("shortcutName") as? String).isNullOrEmpty()) {
+                    entity.setObjectField(
+                        "shortcutName",
+                        PadLockScreenCameraSupport.resolveCameraLabel(context)
+                    )
                 }
+                entity.setBooleanField(FIELD_IS_AVAILABLE, true)
             }
+        } else if (entity.getBooleanFieldOrNull(FIELD_IS_AVAILABLE) == false) {
+            entity.setBooleanField(FIELD_IS_AVAILABLE, true)
         }
     }
 
@@ -245,11 +228,13 @@ object PadLockScreenCamera : BaseHook() {
             runCatching {
                 val controller = param.thisObject
                 shortcutControllerRef = WeakReference(controller)
-                val plugin = param.args[0] ?: return@createAfterHook
-                if (controller.getObjectFieldOrNull("miuiShortcutPlugin") == null) {
-                    controller.callMethod("setMiuiShortcutPlugin", plugin)
+                val plugin = param.args[0]
+                if (plugin != null) {
+                    if (controller.getObjectFieldOrNull(FIELD_PLUGIN) == null) {
+                        controller.callMethod("setMiuiShortcutPlugin", plugin)
+                    }
+                    ensureShortcutCallbackRegistered(controller)
                 }
-                ensureShortcutCallbackRegistered(controller)
             }.onFailure {
                 XposedLog.w(TAG, lpparam.packageName, "Failed to bind shortcut plugin on Pad", it)
             }
@@ -263,59 +248,30 @@ object PadLockScreenCamera : BaseHook() {
                 val controller = param.thisObject
                 shortcutControllerRef = WeakReference(controller)
                 ensureShortcutCallbackRegistered(controller)
-                val plugin = controller.getObjectFieldOrNull("miuiShortcutPlugin")
-                    ?: return@createAfterHook
-                val contentView = plugin.callMethodOrNull("getShortcutContentView") as? View
-                    ?: return@createAfterHook
-                val visible = shouldShowShortcutContentView(controller)
-                contentView.visibility = if (visible) View.VISIBLE else View.GONE
+                val contentView = controller.getObjectFieldOrNull(FIELD_PLUGIN)
+                    ?.callMethodOrNull("getShortcutContentView") as? View
+                if (contentView != null) {
+                    val visible = PadLockScreenCameraSupport.shouldShowShortcutContentView(controller)
+                    contentView.visibility = if (visible) View.VISIBLE else View.GONE
+                }
             }.onFailure {
                 XposedLog.w(TAG, lpparam.packageName, "Failed to update shortcut visibility on Pad", it)
             }
         }
     }
 
-    private fun shouldShowShortcutContentView(controller: Any): Boolean {
-        val isDefaultTheme = controller.getBooleanFieldOrNull("isDefaultTheme") ?: false
-        if (!isDefaultTheme) return false
-
-        val keyguardUpdateMonitor = getLazyValue(controller, "keyguardUpdateMonitor\$delegate")
-        val deviceProvisioned =
-            keyguardUpdateMonitor?.getBooleanFieldOrNull("mDeviceProvisioned") ?: true
-        if (!deviceProvisioned) return false
-
-        val superSaveController = getLazyValue(controller, "superSaveModeController\$delegate")
-        val superSaveActive = (superSaveController?.callMethodOrNull("isActive") as? Boolean) ?: false
-        if (superSaveActive) return false
-
-        val userId = getCurrentUserId()
-        val userManager = keyguardUpdateMonitor?.getObjectFieldOrNull("mUserManager")
-        val userUnlocked =
-            (userManager?.callMethodOrNull("isUserUnlocked", userId) as? Boolean) ?: true
-        if (!userUnlocked) return false
-
-        val deviceProvisionedController =
-            getLazyValue(controller, "deviceProvisionedController\$delegate")
-        val userSetup =
-            (deviceProvisionedController?.callMethodOrNull("isUserSetup", userId) as? Boolean)
-                ?: true
-        return userSetup
-    }
-
     private fun ensureShortcutCallbackRegistered(controller: Any) {
         val shouldRegister = synchronized(registeredControllers) {
-            if (registeredControllers.containsKey(controller)) {
-                false
-            } else {
-                registeredControllers[controller] = true
-                true
-            }
+            registeredControllers.put(controller, true) == null
         }
-        if (!shouldRegister) return
-
-        val callbackInterface = loadClassOrNull(
-            "com.miui.interfaces.keyguard.IMiuiShortcutController\$SystemUIShortcutPluginCallback"
-        ) ?: return
+        val callbackInterface = if (shouldRegister) {
+            loadClassOrNull(
+                "com.miui.interfaces.keyguard.IMiuiShortcutController\$SystemUIShortcutPluginCallback"
+            )
+        } else {
+            null
+        }
+        if (callbackInterface == null) return
 
         val proxy = Proxy.newProxyInstance(
             callbackInterface.classLoader,
@@ -323,11 +279,9 @@ object PadLockScreenCamera : BaseHook() {
         ) { self, method, args ->
             when (method.name) {
                 "onMoveDistanceUpdate" -> {
-                    val distance = (args?.firstOrNull() as? Number)?.toFloat() ?: 0f
-                    dispatchHorizontalMove(distance)
+                    dispatchHorizontalMove((args?.firstOrNull() as? Number)?.toFloat() ?: 0f)
                     null
                 }
-
                 "onBackAnimationEnd",
                 "onDismissAnimationEnd",
                 "onOccludedAnimationEnd" -> {
@@ -335,341 +289,29 @@ object PadLockScreenCamera : BaseHook() {
                     isTouchShortcutIcon = false
                     null
                 }
-
                 "equals" -> self === args?.firstOrNull()
                 "hashCode" -> System.identityHashCode(self)
                 "toString" -> "PadLockScreenCameraShortcutCallback"
-                else -> defaultReturnValue(method.returnType)
+                else -> PadLockScreenCameraSupport.defaultReturnValue(method.returnType)
             }
         }
-
         controller.callMethodOrNull("registerSystemUIShortcutPluginCallback", proxy)
     }
 
     private fun dispatchHorizontalMove(distance: Float) {
         val panelInjector = panelViewInjectorRef?.get() ?: return
         runCatching {
-            val doubleTapHelper = panelInjector.getObjectFieldOrNull("doubleTapHelper")
-            val listener = doubleTapHelper?.getObjectFieldOrNull("mDoubleTapListener")
-            if (listener != null) {
-                val method = listener.javaClass.methods.firstOrNull {
-                    it.name == "onHorizontalMove" && it.parameterTypes.size == 1 &&
-                        it.parameterTypes[0] == Float::class.javaPrimitiveType
-                }
-                if (method != null) {
-                    method.invoke(listener, distance)
-                    return
-                }
+            val listener = panelInjector.getObjectFieldOrNull("doubleTapHelper")
+                ?.getObjectFieldOrNull("mDoubleTapListener")
+            val method = listener?.javaClass?.methods?.firstOrNull {
+                it.name == "onHorizontalMove" && it.parameterTypes.size == 1 &&
+                    it.parameterTypes[0] == Float::class.javaPrimitiveType
             }
-            panelInjector.callMethodOrNull("onHorizontalMove", distance)
-        }
-    }
-
-    private fun hookTouchRouting() {
-        val touchHandlerClass =
-            loadClassOrNull("com.android.systemui.shade.NotificationPanelViewController\$TouchHandler")
-        val panelInjectorClass =
-            loadClassOrNull("com.android.keyguard.injector.KeyguardPanelViewInjector")
-
-        touchHandlerClass?.findMethodOrNull {
-            name("onInterceptTouchEvent")
-            paramCount(1)
-        }?.createAfterHook { param ->
-            runCatching {
-                val event = param.args[0] as? MotionEvent ?: return@createAfterHook
-                if (event.actionMasked != MotionEvent.ACTION_DOWN) return@createAfterHook
-
-                val npvc = param.thisObject.getObjectFieldOrNull("this\$0") ?: return@createAfterHook
-                val touchHandlerInjector = npvc.getObjectFieldOrNull("mTouchHandlerInjector")
-                    ?: return@createAfterHook
-                val kgTouchInjector =
-                    touchHandlerInjector.getObjectFieldOrNull("keyguardPanelViewTouchHandlerInjector")
-                        ?: return@createAfterHook
-
-                if (kgTouchInjector.getIntField("barState") != 1) return@createAfterHook
-                val qsExpanded = (kgTouchInjector.getObjectFieldOrNull("qsController")
-                    ?.callMethodOrNull("getExpanded") as? Boolean) ?: false
-                if (qsExpanded) return@createAfterHook
-
-                val panelInjector = kgTouchInjector.getObjectFieldOrNull("keyguardPanelViewInjector")
-                    ?: return@createAfterHook
-                if (panelInjector.getObjectFieldOrNull("keyguardMoveHelper") != null) {
-                    return@createAfterHook
-                }
-                panelViewInjectorRef = WeakReference(panelInjector)
-
-                if ((panelInjector.callMethodOrNull("isShowEditLoading") as? Boolean) == true) {
-                    return@createAfterHook
-                }
-                val bottomAreaInjector =
-                    getLazyValue(panelInjector, "keyguardBottomAreaInjector\$delegate")
-                val inEditorMode = (bottomAreaInjector?.getObjectFieldOrNull("keyguardEditor")
-                    ?.callMethodOrNull("isInEnterAndExitEditorMode") as? Boolean) ?: false
-                if (inEditorMode) return@createAfterHook
-
-                val kpvc = panelInjector.callMethodOrNull("getKeyguardPanelViewController")
-                    ?: return@createAfterHook
-                if (kpvc.getBooleanFieldOrNull("isDefaultTheme") != true) return@createAfterHook
-
-                val plugin = getActiveShortcutPlugin() ?: return@createAfterHook
-                val touched = (plugin.callMethodOrNull("onTouchEvent", event) as? Boolean) ?: false
-                isTouchShortcutIcon = touched
-                if (touched && bottomAreaInjector != null) {
-                    bottomAreaInjector.setFloatField("mTouchDownX", event.x)
-                    bottomAreaInjector.setFloatField("mTouchDownY", event.y)
-                    bottomAreaInjector.setBooleanField("mTouchAtKeyguardBottomArea", true)
-                }
-            }.onFailure {
-                XposedLog.w(TAG, lpparam.packageName, "Failed to forward shortcut touch down", it)
+            if (listener != null && method != null) {
+                method.invoke(listener, distance)
+            } else {
+                panelInjector.callMethodOrNull("onHorizontalMove", distance)
             }
-        }
-
-        panelInjectorClass?.findMethodOrNull {
-            name("onTouchEvent")
-            paramCount(7)
-        }?.createBeforeHook { param ->
-            runCatching {
-                val panelInjector = param.thisObject
-                if (panelInjector.getObjectFieldOrNull("keyguardMoveHelper") != null) {
-                    return@createBeforeHook
-                }
-                panelViewInjectorRef = WeakReference(panelInjector)
-
-                val event = param.args[0] as? MotionEvent ?: return@createBeforeHook
-                val action = event.actionMasked
-                if (!isShortcutMoving && !isTouchShortcutIcon && action != MotionEvent.ACTION_DOWN) {
-                    return@createBeforeHook
-                }
-
-                val plugin = getActiveShortcutPlugin() ?: return@createBeforeHook
-                val kpvc = panelInjector.callMethodOrNull("getKeyguardPanelViewController")
-                    ?: return@createBeforeHook
-                if (kpvc.getBooleanFieldOrNull("isDefaultTheme") != true) {
-                    if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
-                        isShortcutMoving = false
-                        isTouchShortcutIcon = false
-                    }
-                    return@createBeforeHook
-                }
-
-                val isExpandingOrCollapsing = param.args[4] as? Boolean ?: false
-                val qsExpanded = param.args[5] as? Boolean ?: false
-                val dozing = param.args[6] as? Boolean ?: false
-                val bouncerShowing = kpvc.getBooleanFieldOrNull("keyguardBouncerShowing") ?: false
-                val editor = panelInjector.getObjectFieldOrNull("safemodeKeyguardEditor")
-                    ?.callMethodOrNull("getEditor")
-                val inEditorMode =
-                    (editor?.callMethodOrNull("isInEnterAndExitEditorMode") as? Boolean) ?: false
-                val magazineVisible =
-                    panelInjector.getObjectFieldOrNull("lockScreenMagazineController")
-                        ?.getBooleanFieldOrNull("mLockScreenMagazinePreViewVisible") ?: false
-
-                val blocked = (!isShortcutMoving && isExpandingOrCollapsing) ||
-                    qsExpanded || dozing || bouncerShowing || editor == null ||
-                    inEditorMode || magazineVisible || isSafemodeLevel()
-
-                if (blocked) {
-                    if (isShortcutMoving &&
-                        (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL)
-                    ) {
-                        plugin.callMethodOrNull("onTouchEvent", event)
-                        isShortcutMoving = false
-                        isTouchShortcutIcon = false
-                    }
-                    return@createBeforeHook
-                }
-
-                val npvc = panelInjector.callMethodOrNull("getNotificationPanelViewController")
-                val expandedFraction = runCatching {
-                    npvc?.getFloatField("mExpandedFraction") ?: 1.0f
-                }.getOrDefault(1.0f)
-                val flinging = (npvc?.callMethodOrNull("isFlinging") as? Boolean) ?: false
-                val canHandle = expandedFraction >= 1.0f && !flinging
-
-                if (isShortcutMoving || canHandle) {
-                    val handled =
-                        (plugin.callMethodOrNull("onTouchEvent", event) as? Boolean) ?: false
-                    isTouchShortcutIcon = handled
-                    isShortcutMoving = handled
-                    if (handled) {
-                        editor.callMethodOrNull("cancelLongPressAction", true)
-                        param.result = true
-                        return@createBeforeHook
-                    }
-                    if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
-                        isTouchShortcutIcon = false
-                        isShortcutMoving = false
-                    }
-                }
-            }.onFailure {
-                XposedLog.w(TAG, lpparam.packageName, "Failed to handle shortcut touch event", it)
-            }
-        }
-
-        panelInjectorClass?.findMethodOrNull {
-            name("resetWindowAnimationAlpha")
-            paramCount(1)
-        }?.createBeforeHook { param ->
-            runCatching {
-                val panelInjector = param.thisObject
-                if (panelInjector.getObjectFieldOrNull("keyguardMoveHelper") != null) {
-                    return@createBeforeHook
-                }
-                if (!isShortcutMoving) return@createBeforeHook
-
-                val wakefulness = panelInjector.getObjectFieldOrNull("wakefulnessLifecycle")
-                    ?.getIntField("mWakefulness") ?: return@createBeforeHook
-                val kpvc = panelInjector.callMethodOrNull("getKeyguardPanelViewController")
-                    ?: return@createBeforeHook
-                val bouncerShowing = kpvc.getBooleanFieldOrNull("keyguardBouncerShowing") ?: false
-                val occluded = kpvc.getBooleanFieldOrNull("keyguardOccluded") ?: false
-                if (wakefulness == 2 && !bouncerShowing && !occluded) {
-                    param.result = null
-                }
-            }
-        }
-    }
-
-    private fun getActiveShortcutPlugin(): Any? {
-        val controller = shortcutControllerRef?.get() ?: return null
-        return controller.getObjectFieldOrNull("miuiShortcutPlugin")
-    }
-
-    private fun isShortcutEntityUsable(entity: Any?): Boolean {
-        if (entity == null) return false
-        val emptyOrUnknown = (entity.callMethodOrNull("isEmptyOrUnknown") as? Boolean) ?: true
-        if (emptyOrUnknown) return false
-        return entity.callMethodOrNull("getDrawableWithAvailable") != null
-    }
-
-    private fun buildFallbackCameraEntity(
-        context: Context,
-        shortcutEntityClass: Class<*>?
-    ): Any? {
-        if (shortcutEntityClass == null) return null
-        return runCatching {
-            val (cameraPkg, action) = resolveCameraIntentTarget(context) ?: return null
-            val drawable = loadSystemUiCameraDrawable(context) ?: return null
-            val label = resolveCameraLabel(context)
-            val ctor = shortcutEntityClass.getDeclaredConstructor(
-                Int::class.javaPrimitiveType,
-                String::class.java,
-                String::class.java,
-                String::class.java,
-                String::class.java,
-                String::class.java,
-                String::class.java,
-                String::class.java,
-                String::class.java,
-                Boolean::class.javaPrimitiveType,
-                Boolean::class.javaPrimitiveType,
-                String::class.java,
-                String::class.java,
-                Drawable::class.java,
-                Boolean::class.javaPrimitiveType
-            )
-            ctor.isAccessible = true
-            ctor.newInstance(
-                0,
-                cameraPkg,
-                null,
-                action,
-                null,
-                null,
-                CAMERA_TAG,
-                null,
-                cameraPkg,
-                true,
-                false,
-                label,
-                label,
-                drawable,
-                true
-            )
-        }.onFailure {
-            XposedLog.w(TAG, lpparam.packageName, "Failed to build fallback camera shortcut", it)
-        }.getOrNull()
-    }
-
-    private fun resolveCameraIntentTarget(context: Context): Pair<String, String>? {
-        val pm = context.packageManager
-        val actions = arrayOf(
-            MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA_SECURE,
-            MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA
-        )
-        for (action in actions) {
-            val explicit = Intent(action).setPackage(CAMERA_PACKAGE)
-            if (pm.resolveActivity(explicit, PackageManager.MATCH_DEFAULT_ONLY) != null) {
-                return CAMERA_PACKAGE to action
-            }
-        }
-        for (action in actions) {
-            val resolved = pm.resolveActivity(Intent(action), PackageManager.MATCH_DEFAULT_ONLY)
-            val pkg = resolved?.activityInfo?.packageName
-            if (!pkg.isNullOrEmpty()) {
-                return pkg to action
-            }
-        }
-        return null
-    }
-
-    private fun loadSystemUiCameraDrawable(context: Context): Drawable? {
-        val res = context.resources
-        val candidates = arrayOf("camera_icon", "ic_camera")
-        for (name in candidates) {
-            val id = res.getIdentifier(name, "drawable", "com.android.systemui")
-            if (id != 0) {
-                val drawable = runCatching {
-                    res.getDrawable(id, context.theme)
-                }.getOrNull()
-                if (drawable != null) return drawable
-            }
-        }
-        return null
-    }
-
-    private fun resolveCameraLabel(context: Context): String {
-        return runCatching {
-            val pm = context.packageManager
-            val appInfo = pm.getApplicationInfo(CAMERA_PACKAGE, 0)
-            pm.getApplicationLabel(appInfo).toString()
-        }.getOrDefault("Camera")
-    }
-
-    private fun getLazyValue(target: Any, fieldName: String): Any? {
-        val lazyObj = target.getObjectFieldOrNull(fieldName) ?: return null
-        return lazyObj.callMethodOrNull("getValue")
-    }
-
-    private fun getCurrentUserId(): Int {
-        return runCatching {
-            val userUtils = loadClassOrNull("com.miui.systemui.utils.UserUtils")
-            (userUtils?.callStaticMethod("getCurrentUserId") as? Int) ?: 0
-        }.getOrDefault(0)
-    }
-
-    private fun isSafemodeLevel(): Boolean {
-        return runCatching {
-            val depClass = loadClassOrNull("com.miui.systemui.safemode.dagger.SafemodeDependency")
-                ?: return false
-            val ctrlClass = loadClassOrNull("com.miui.systemui.safemode.SafemodeController")
-                ?: return false
-            val ctrl = depClass.callStaticMethod("get", ctrlClass) ?: return false
-            (ctrl.callMethodOrNull("isSafemodeLevel") as? Boolean) ?: false
-        }.getOrDefault(false)
-    }
-
-    private fun defaultReturnValue(returnType: Class<*>): Any? {
-        return when (returnType) {
-            Boolean::class.javaPrimitiveType -> false
-            Int::class.javaPrimitiveType -> 0
-            Long::class.javaPrimitiveType -> 0L
-            Float::class.javaPrimitiveType -> 0f
-            Double::class.javaPrimitiveType -> 0.0
-            Byte::class.javaPrimitiveType -> 0.toByte()
-            Short::class.javaPrimitiveType -> 0.toShort()
-            Char::class.javaPrimitiveType -> '\u0000'
-            else -> null
         }
     }
 }

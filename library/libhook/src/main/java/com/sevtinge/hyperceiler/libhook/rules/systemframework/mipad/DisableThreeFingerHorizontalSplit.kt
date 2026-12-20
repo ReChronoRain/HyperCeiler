@@ -24,6 +24,7 @@ import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createBeforeHooks
 import io.github.lingqiqi5211.ezhooktool.xposed.java.Deoptimizers
 import java.lang.reflect.Method
 
+/** Disables the horizontal three-finger split-screen gesture while keeping vertical gestures. */
 object DisableThreeFingerHorizontalSplit : BaseHook() {
     override fun init() {
         val horizontalGestureClass = findClassIfExists(

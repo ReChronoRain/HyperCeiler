@@ -27,10 +27,29 @@ import io.github.lingqiqi5211.ezhooktool.xposed.dsl.getBooleanFieldOrNull
 import io.github.lingqiqi5211.ezhooktool.xposed.java.Deoptimizers
 import java.lang.reflect.Method
 
+/** Restores META (WIN) key and META combinations by bypassing MIUI and AOSP interception. */
 object RestoreMetaKey : BaseHook() {
     private const val TYPE_INTERCEPT_MIUI_AND_AOSP = 1
 
     override fun init() {
+        hookBasePwm()
+        hookInterceptExtend()
+        findClassIfExists("com.android.server.input.InputManagerServiceStubImpl")?.let { imsStub ->
+            deoptimizeByNames(imsStub, "shouldSkipShortcutForFocusedApp")
+        }
+        hookComboStub()
+        hookKeyGestureController()
+        findClassIfExists("com.android.server.policy.PhoneWindowManagerStubImpl")?.let { pwmStub ->
+            pwmStub.findAllMethods {
+                name("interceptKeyWithMeta")
+                notAbstract()
+            }.createHooks {
+                returnConstant(false)
+            }
+        }
+    }
+
+    private fun hookBasePwm() {
         findClassIfExists("com.android.server.policy.BaseMiuiPhoneWindowManager")?.let { basePwm ->
             deoptimizeByNames(
                 basePwm,
@@ -44,7 +63,9 @@ object RestoreMetaKey : BaseHook() {
                 param.result = null
             }
         }
+    }
 
+    private fun hookInterceptExtend() {
         findClassIfExists("com.android.server.policy.MiuiKeyInterceptExtend")?.let { interceptExtend ->
             interceptExtend.findAllMethods {
                 name("getKeyInterceptTypeBeforeQueueing")
@@ -74,11 +95,9 @@ object RestoreMetaKey : BaseHook() {
                 }
             }
         }
+    }
 
-        findClassIfExists("com.android.server.input.InputManagerServiceStubImpl")?.let { imsStub ->
-            deoptimizeByNames(imsStub, "shouldSkipShortcutForFocusedApp")
-        }
-
+    private fun hookComboStub() {
         findClassIfExists("com.android.server.input.KeyboardCombinationManagerStubImpl")?.let { comboStub ->
             comboStub.findAllMethods {
                 name("interceptKey")
@@ -99,7 +118,9 @@ object RestoreMetaKey : BaseHook() {
                 }
             }
         }
+    }
 
+    private fun hookKeyGestureController() {
         findClassIfExists("com.android.server.input.KeyGestureController")?.let { keyGestureController ->
             keyGestureController.findAllMethods {
                 name("interceptKeyBeforeDispatching")
@@ -127,15 +148,6 @@ object RestoreMetaKey : BaseHook() {
                 if (isMetaKeyEvent(event)) {
                     param.result = false
                 }
-            }
-        }
-
-        findClassIfExists("com.android.server.policy.PhoneWindowManagerStubImpl")?.let { pwmStub ->
-            pwmStub.findAllMethods {
-                name("interceptKeyWithMeta")
-                notAbstract()
-            }.createHooks {
-                returnConstant(false)
             }
         }
     }

@@ -23,6 +23,7 @@ import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createHook
 import org.luckypray.dexkit.query.enums.StringMatchType
 import java.lang.reflect.Method
 
+/** Unlocks the global floating app sidebar on tablet builds. */
 object UnlockPadSidebar : BaseHook() {
     override fun useDexKit() = true
 

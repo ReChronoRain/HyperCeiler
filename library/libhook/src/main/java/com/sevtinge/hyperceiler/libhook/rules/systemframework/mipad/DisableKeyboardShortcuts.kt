@@ -26,13 +26,20 @@ import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createBeforeHooks
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createHooks
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.getBooleanFieldOrNull
 import io.github.lingqiqi5211.ezhooktool.xposed.java.Deoptimizers
-import java.lang.reflect.Method
 
+/** Disables system keyboard shortcut interception on tablets while preserving hardware keys. */
 object DisableKeyboardShortcuts : BaseHook() {
     private const val TYPE_INTERCEPT_NULL = 0
     private const val TYPE_INTERCEPT_MIUI_AND_AOSP = 1
 
     override fun init() {
+        hookBasePwm()
+        hookInterceptExtend()
+        hookKeyGestureController()
+        hookShortcutStubs()
+    }
+
+    private fun hookBasePwm() {
         findClassIfExists("com.android.server.policy.BaseMiuiPhoneWindowManager")?.let { basePwm ->
             deoptimizeByNames(
                 basePwm,
@@ -46,7 +53,9 @@ object DisableKeyboardShortcuts : BaseHook() {
                 param.result = null
             }
         }
+    }
 
+    private fun hookInterceptExtend() {
         findClassIfExists("com.android.server.policy.MiuiKeyInterceptExtend")?.let { interceptExtend ->
             deoptimizeByNames(interceptExtend, "getKeyInterceptType")
             interceptExtend.findAllMethods {
@@ -59,22 +68,26 @@ object DisableKeyboardShortcuts : BaseHook() {
                 name("getKeyInterceptTypeBeforeQueueing")
                 notAbstract()
             }.createBeforeHooks { param ->
-                val event = param.args.firstOrNull() as? KeyEvent ?: return@createBeforeHooks
-                if (isHardwareControlKey(event.keyCode)) {
-                    param.result = TYPE_INTERCEPT_NULL
-                } else if (shouldPassShortcutToApp(event) && isScreenOn(param.thisObject)) {
-                    param.result = TYPE_INTERCEPT_MIUI_AND_AOSP
+                val event = param.args.firstOrNull() as? KeyEvent
+                if (event != null) {
+                    if (isHardwareControlKey(event.keyCode)) {
+                        param.result = TYPE_INTERCEPT_NULL
+                    } else if (shouldPassShortcutToApp(event) && isScreenOn(param.thisObject)) {
+                        param.result = TYPE_INTERCEPT_MIUI_AND_AOSP
+                    }
                 }
             }
             interceptExtend.findAllMethods {
                 name("getKeyInterceptTypeBeforeDispatching")
                 notAbstract()
             }.createBeforeHooks { param ->
-                val event = param.args.firstOrNull() as? KeyEvent ?: return@createBeforeHooks
-                if (isHardwareControlKey(event.keyCode)) {
-                    param.result = TYPE_INTERCEPT_NULL
-                } else if (shouldPassShortcutToApp(event)) {
-                    param.result = TYPE_INTERCEPT_MIUI_AND_AOSP
+                val event = param.args.firstOrNull() as? KeyEvent
+                if (event != null) {
+                    if (isHardwareControlKey(event.keyCode)) {
+                        param.result = TYPE_INTERCEPT_NULL
+                    } else if (shouldPassShortcutToApp(event)) {
+                        param.result = TYPE_INTERCEPT_MIUI_AND_AOSP
+                    }
                 }
             }
             interceptExtend.findAllMethods {
@@ -87,20 +100,9 @@ object DisableKeyboardShortcuts : BaseHook() {
                 }
             }
         }
+    }
 
-        findClassIfExists("com.android.server.input.InputManagerServiceStubImpl")?.let { imsStub ->
-            deoptimizeByNames(imsStub, "shouldSkipShortcutForFocusedApp")
-        }
-
-        findClassIfExists("com.android.server.input.KeyboardCombinationManagerStubImpl")?.let { comboStub ->
-            comboStub.findAllMethods {
-                name("interceptKey")
-                notAbstract()
-            }.createHooks {
-                returnConstant(false)
-            }
-        }
-
+    private fun hookKeyGestureController() {
         findClassIfExists("com.android.server.input.KeyGestureController")?.let { keyGestureController ->
             keyGestureController.findAllMethods {
                 name("interceptKeyBeforeDispatching")
@@ -130,7 +132,20 @@ object DisableKeyboardShortcuts : BaseHook() {
                 }
             }
         }
+    }
 
+    private fun hookShortcutStubs() {
+        findClassIfExists("com.android.server.input.InputManagerServiceStubImpl")?.let { imsStub ->
+            deoptimizeByNames(imsStub, "shouldSkipShortcutForFocusedApp")
+        }
+        findClassIfExists("com.android.server.input.KeyboardCombinationManagerStubImpl")?.let { comboStub ->
+            comboStub.findAllMethods {
+                name("interceptKey")
+                notAbstract()
+            }.createHooks {
+                returnConstant(false)
+            }
+        }
         findClassIfExists("com.android.server.policy.PhoneWindowManagerStubImpl")?.let { pwmStub ->
             pwmStub.findAllMethods {
                 filter { name == "interceptKeyWithMeta" || name == "triggerModifierShortcut" }
@@ -184,10 +199,6 @@ object DisableKeyboardShortcuts : BaseHook() {
         clazz.findAllMethods {
             filter { name in targetNames }
             notAbstract()
-        }.forEach(::deoptimizeSafe)
-    }
-
-    private fun deoptimizeSafe(method: Method) {
-        runCatching { Deoptimizers.deoptimize(method) }
+        }.forEach { method -> runCatching { Deoptimizers.deoptimize(method) } }
     }
 }

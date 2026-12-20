@@ -26,12 +26,23 @@ import io.github.lingqiqi5211.ezhooktool.xposed.dsl.getBooleanFieldOrNull
 import io.github.lingqiqi5211.ezhooktool.xposed.java.Deoptimizers
 import java.lang.reflect.Method
 
+/** Bypasses MIUI and AOSP Alt+Tab / Alt+Shift+Tab shortcut interception on tablet builds. */
 object DisableAltTab : BaseHook() {
     private const val TYPE_INTERCEPT_MIUI_AND_AOSP = 1
     private const val SHIFT_MASK =
         KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON or KeyEvent.META_SHIFT_RIGHT_ON
 
     override fun init() {
+        hookBasePwm()
+        hookInterceptExtend()
+        findClassIfExists("com.android.server.input.InputManagerServiceStubImpl")?.let { imsStub ->
+            deoptimizeByNames(imsStub, "shouldSkipShortcutForFocusedApp")
+        }
+        hookComboStub()
+        hookKeyGestureController()
+    }
+
+    private fun hookBasePwm() {
         findClassIfExists("com.android.server.policy.BaseMiuiPhoneWindowManager")?.let { basePwm ->
             deoptimizeByNames(
                 basePwm,
@@ -45,7 +56,9 @@ object DisableAltTab : BaseHook() {
                 param.result = null
             }
         }
+    }
 
+    private fun hookInterceptExtend() {
         findClassIfExists("com.android.server.policy.MiuiKeyInterceptExtend")?.let { interceptExtend ->
             interceptExtend.findAllMethods {
                 name("getKeyInterceptTypeBeforeQueueing")
@@ -75,11 +88,9 @@ object DisableAltTab : BaseHook() {
                 }
             }
         }
+    }
 
-        findClassIfExists("com.android.server.input.InputManagerServiceStubImpl")?.let { imsStub ->
-            deoptimizeByNames(imsStub, "shouldSkipShortcutForFocusedApp")
-        }
-
+    private fun hookComboStub() {
         findClassIfExists("com.android.server.input.KeyboardCombinationManagerStubImpl")?.let { comboStub ->
             comboStub.findAllMethods {
                 name("interceptKey")
@@ -91,7 +102,9 @@ object DisableAltTab : BaseHook() {
                 }
             }
         }
+    }
 
+    private fun hookKeyGestureController() {
         findClassIfExists("com.android.server.input.KeyGestureController")?.let { keyGestureController ->
             keyGestureController.findAllMethods {
                 name("interceptKeyBeforeDispatching")
