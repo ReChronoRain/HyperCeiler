@@ -46,6 +46,7 @@ import com.sevtinge.hyperceiler.libhook.rules.systemframework.input.MiuiImeUnloc
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.mipad.IgnoreStylusKeyGesture;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.mipad.RemoveStylusBluetoothRestriction;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.mipad.RestoreEsc;
+import com.sevtinge.hyperceiler.libhook.rules.systemframework.mipad.RestoreMetaKey;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.mipad.SetGestureNeedFingerNum;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.AllowDisableProtectedPackage;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.AllowManageAllNotifications;
@@ -197,6 +198,7 @@ public class SystemFrameworkB extends BaseLoad {
             initHook(IgnoreStylusKeyGesture.INSTANCE, PrefsBridge.getBoolean("mipad_input_ingore_gesture"));
             initHook(RemoveStylusBluetoothRestriction.INSTANCE, PrefsBridge.getBoolean("mipad_input_disable_bluetooth_new"));
             initHook(RestoreEsc.INSTANCE, PrefsBridge.getBoolean("mipad_input_restore_esc"));
+            initHook(RestoreMetaKey.INSTANCE, PrefsBridge.getBoolean("mipad_input_restore_meta"));
             initHook(SetGestureNeedFingerNum.INSTANCE, PrefsBridge.getBoolean("mipad_input_need_finger_num"));
         }
 
