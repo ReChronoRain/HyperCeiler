@@ -46,6 +46,7 @@ import com.sevtinge.hyperceiler.libhook.rules.systemframework.freeform.StickyFlo
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.freeform.UnForegroundPin;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.input.MiAospImeSystem;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.input.MiuiImeUnlockSystem;
+import com.sevtinge.hyperceiler.libhook.rules.systemframework.mipad.DisableAltTab;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.mipad.IgnoreStylusKeyGesture;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.mipad.RemoveStylusBluetoothRestriction;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.mipad.RestoreEsc;
@@ -190,6 +191,7 @@ public class SystemFrameworkV extends BaseLoad {
             initHook(RemoveStylusBluetoothRestriction.INSTANCE, PrefsBridge.getBoolean("mipad_input_disable_bluetooth_new"));
             initHook(RestoreEsc.INSTANCE, PrefsBridge.getBoolean("mipad_input_restore_esc"));
             initHook(RestoreMetaKey.INSTANCE, PrefsBridge.getBoolean("mipad_input_restore_meta"));
+            initHook(DisableAltTab.INSTANCE, PrefsBridge.getBoolean("mipad_input_disable_alt_tab"));
             initHook(SetGestureNeedFingerNum.INSTANCE, PrefsBridge.getBoolean("mipad_input_need_finger_num"));
         }
     }
