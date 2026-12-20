@@ -33,6 +33,7 @@ import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.CustomCarri
 import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.DisableTransparent;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.ExpandNotificationKt;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.MuteVisibleNotifications;
+import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.HideHeadsUpMiniBar;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.NotificationColor;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.NotificationImportanceHyperOSFix;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.NotificationWeather;
@@ -217,6 +218,7 @@ public class SystemUIB extends BaseLoad {
         initHook(new MuteVisibleNotifications(), PrefsBridge.getBoolean("system_ui_control_center_mute_visible_notice"));
         initHook(new ZenModeFix(), PrefsBridge.getBoolean("system_ui_control_center_zen_fix"));
         initHook(new DisableTransparent(), PrefsBridge.getBoolean("system_ui_control_center_notification_disable_transparent"));
+        initHook(HideHeadsUpMiniBar.INSTANCE, PrefsBridge.getBoolean("system_ui_hide_heads_up_mini_bar"));
         initHook(ControlCenterStyle.INSTANCE, PrefsBridge.getBoolean("system_control_center_unlock_old"));
         initHook(CustomCarrierText.INSTANCE, PrefsBridge.getStringAsInt("system_ui_control_center_hide_operator", 0) != 0);
         initHook(new NotificationColor(), PrefsBridge.getBoolean("system_ui_control_center_opt_notification_element_background_color"));

@@ -39,6 +39,7 @@ import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.DisableTran
 import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.ExpandNotificationKt;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.HideDelimiter;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.MuteVisibleNotifications;
+import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.HideHeadsUpMiniBar;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.NotificationColor;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.NotificationImportanceHyperOSFix;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.NotificationWeather;
@@ -255,6 +256,7 @@ public class SystemUIV extends BaseLoad {
         initHook(new MoreNotificationSettings(), PrefsBridge.getBoolean("system_settings_more_notification_settings"));
         initHook(new FixTilesList(), PrefsBridge.getBoolean("system_ui_control_center_fix_tiles_list"));
         initHook(new DisableTransparent(), PrefsBridge.getBoolean("system_ui_control_center_notification_disable_transparent"));
+        initHook(HideHeadsUpMiniBar.INSTANCE, PrefsBridge.getBoolean("system_ui_hide_heads_up_mini_bar"));
         initHook(new DisableDeviceManaged(), PrefsBridge.getBoolean("system_ui_control_center_disable_device_managed"));
         initHook(new RemoveNotifNumLimit(), PrefsBridge.getBoolean("system_ui_control_center_remove_notif_num_limit"));
         initHook(new NotificationColor(), PrefsBridge.getBoolean("system_ui_control_center_opt_notification_element_background_color"));

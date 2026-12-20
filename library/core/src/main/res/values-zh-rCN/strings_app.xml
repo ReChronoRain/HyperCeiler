@@ -968,6 +968,7 @@
     <string name="system_ui_disable_miui_multi_win_switch_desc">隐藏常驻的三个小点，包括小窗顶部和 HyperOS for Pad 横屏顶部中间的按钮 (不影响功能使用)</string>
     <string name="system_ui_disable_bottombar">隐藏小窗的手势提示线</string>
     <string name="system_ui_notification_freeform">更多应用通知栏下拉打开小窗</string>
+    <string name="system_ui_hide_heads_up_mini_bar">隐藏悬浮通知底部小白条</string>
     <string name="system_ui_others_pct_title">数据显示</string>
     <string name="system_cc_showpct_style">数据百分比显示样式</string>
     <string name="system_showpct_title">显示亮度百分比</string>
