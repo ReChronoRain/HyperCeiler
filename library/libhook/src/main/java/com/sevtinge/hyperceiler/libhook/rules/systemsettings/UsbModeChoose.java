@@ -141,104 +141,101 @@ public class UsbModeChoose extends BaseHook {
             && findMethodExactIfExists(usbModeChooser, "getTitleMiui12", long.class) == null) return;
 
         if (mChoose != 0 || modes) {
-            findAndHookMethod(usbModeChooser,
-                "onCreate", Bundle.class, new IMethodHook() {
-                    @Override
-                    public void before(HookParam param) {
-                        activity = (Activity) param.getThisObject();
-                    }
+            findAndHookMethod(usbModeChooser, "onCreate", Bundle.class, new IMethodHook() {
+                @Override
+                public void before(HookParam param) {
+                    activity = (Activity) param.getThisObject();
                 }
-            );
+            });
         }
 
         if (mChoose != 0) {
-            findAndHookMethod(usbModeChooser,
-                "initModesList", long[].class, new IMethodHook() {
-                    @Override
-                    public void before(HookParam param) {
-                        // XposedLog.e(TAG, "long: " + param.args[0]);
-                        long[] jArr = {0, 8, 4, 16, 128};
-                        if (addAll || activity == null) return;
-                        setLanguage(activity);
-                        try {
-                            for (long l : jArr) {
-                                int getTitle = (int) callStaticMethod(
-                                    usbModeChooser, "getTitleMiui12", l);
-                                if (getTitle != 0) {
-                                    String get = (String) callMethod(
-                                        param.getThisObject(), "getString", getTitle
-                                    );
-                                    mode.put(get, (int) l);
-                                    // XposedLog.e(TAG, "get: " + get);
-                                }
-                            }
-                            if (mode.size() == jArr.length) {
-                                mode.put("USB 网络共享", -1);
-                                addAll = true;
-                            }
-                        } finally {
-                            revertLanguage();
-                        }
-                    }
-                }
-            );
-
-            findAndHookMethod(usbModeChooser,
-                "initDialog", new IMethodHook() {
-                    @SuppressLint("WrongConstant")
-                    @Override
-                    public void before(HookParam param) {
-                        if (activity == null) return;
-                        String action = activity.getIntent().getAction();
-                        // XposedLog.e(TAG, "ac: " + action);
-                        if (getMode.isEmpty())
-                            setAllMode();
-                        if (action == null) {
-                            Integer choose = mode.get(getMode.get(mChoose));
-                            if (choose == null) return;
-                            // XposedLog.e(TAG, "choose: " + choose);
-                            if (choose != -1) {
-                                Object mBackend = getObjectField(param.getThisObject(), "mBackend");
-                                // XposedLog.e(TAG, "cc: " + getMode.get(mChoose));
-                                if (getMode.get(mChoose).equals("反向充电")) {
-                                    if ((boolean) callMethod(param.getThisObject(), "isSupportReverseCharging")) {
-                                        callMethod(mBackend, SET_CURRENT_FUNCTIONS, (long) choose);
-                                    } else {
-                                        XposedLog.e(TAG, "Your phone can't reverse charging.");
-                                    }
-                                } else {
-                                    callMethod(mBackend, SET_CURRENT_FUNCTIONS, (long) choose);
-                                    // XposedLog.e(TAG, "set: " + choose + " name: " + getMode.get(mChoose));
-                                }
-                            } else if (choose == -1) {
-                                Object tethering = activity.getSystemService(TETHERING_SERVICE);
-                                int end = (int) callMethod(tethering, "setUsbTethering", true);
-                                XposedLog.i(TAG, "tethering: " + end);
-                            }
-                            if (modes) {
-                                param.setResult(null);
-                                activity.finish();
-                            }
-                            // XposedLog.e(TAG, "finish");
-                        }
-                    }
-                }
-            );
+            hookLegacyModesList(usbModeChooser);
+            hookLegacyDialogWithMode(usbModeChooser);
         } else if (modes) {
-            findAndHookMethod(usbModeChooser,
-                "initDialog", new IMethodHook() {
-                    @Override
-                    public void before(HookParam param) {
-                        if (activity == null) return;
-                        String action = activity.getIntent().getAction();
-                        if (action == null) {
-                            param.setResult(null);
-                            activity.finish();
-                        }
-                    }
-                }
-            );
+            hookLegacyDialogHide(usbModeChooser);
         }
+    }
+
+    private void hookLegacyModesList(Class<?> usbModeChooser) {
+        findAndHookMethod(usbModeChooser, "initModesList", long[].class, new IMethodHook() {
+            @Override
+            public void before(HookParam param) {
+                populateLegacyModes(usbModeChooser, param.getThisObject());
+            }
+        });
+    }
+
+    private void populateLegacyModes(Class<?> usbModeChooser, Object instance) {
+        long[] jArr = {0, 8, 4, 16, 128};
+        if (addAll || activity == null) return;
+        setLanguage(activity);
+        try {
+            for (long l : jArr) {
+                int getTitle = (int) callStaticMethod(usbModeChooser, "getTitleMiui12", l);
+                if (getTitle != 0) {
+                    String get = (String) callMethod(instance, "getString", getTitle);
+                    mode.put(get, (int) l);
+                }
+            }
+            if (mode.size() == jArr.length) {
+                mode.put("USB 网络共享", -1);
+                addAll = true;
+            }
+        } finally {
+            revertLanguage();
+        }
+    }
+
+    private void hookLegacyDialogWithMode(Class<?> usbModeChooser) {
+        findAndHookMethod(usbModeChooser, "initDialog", new IMethodHook() {
+            @SuppressLint("WrongConstant")
+            @Override
+            public void before(HookParam param) {
+                applyLegacyDialogMode(param);
+            }
+        });
+    }
+
+    private void applyLegacyDialogMode(HookParam param) {
+        if (activity == null) return;
+        if (getMode.isEmpty()) setAllMode();
+        if (activity.getIntent().getAction() != null) return;
+        String targetName = getMode.get(mChoose);
+        Integer choose = mode.get(targetName);
+        if (choose == null) return;
+        applyLegacySelection(param.getThisObject(), targetName, choose);
+        if (modes) {
+            param.setResult(null);
+            activity.finish();
+        }
+    }
+
+    private void applyLegacySelection(Object instance, String targetName, int choose) {
+        if (choose == -1) {
+            Object tethering = activity.getSystemService(TETHERING_SERVICE);
+            int end = (int) callMethod(tethering, "setUsbTethering", true);
+            XposedLog.i(TAG, "tethering: " + end);
+            return;
+        }
+        Object mBackend = getObjectField(instance, "mBackend");
+        if ("反向充电".equals(targetName)
+            && !(boolean) callMethod(instance, "isSupportReverseCharging")) {
+            XposedLog.e(TAG, "Your phone can't reverse charging.");
+            return;
+        }
+        callMethod(mBackend, SET_CURRENT_FUNCTIONS, (long) choose);
+    }
+
+    private void hookLegacyDialogHide(Class<?> usbModeChooser) {
+        findAndHookMethod(usbModeChooser, "initDialog", new IMethodHook() {
+            @Override
+            public void before(HookParam param) {
+                if (activity == null || activity.getIntent().getAction() != null) return;
+                param.setResult(null);
+                activity.finish();
+            }
+        });
     }
 
     public void setAllMode() {
