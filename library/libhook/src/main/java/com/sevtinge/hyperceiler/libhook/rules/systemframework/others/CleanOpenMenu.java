@@ -127,7 +127,7 @@ public class CleanOpenMenu extends BaseHook {
 
         hookAllMethods("com.android.server.pm.ComputerEngine", "queryIntentActivitiesInternal", hook);
 
-        com.sevtinge.hyperceiler.libhook.base.BaseHook.hookAllMethods("miui.securityspace.XSpaceResolverActivityHelper.ResolverActivityRunner", null, "run", new IMethodHook() {
+        com.sevtinge.hyperceiler.libhook.base.BaseHook.hookAllMethods("miui.securityspace.XSpaceResolverActivityHelper$ResolverActivityRunner", null, "run", new IMethodHook() {
             @Override
             public void after(HookParam param) {
                 Intent mOriginalIntent = (Intent) getObjectField(param.getThisObject(), "mOriginalIntent");
