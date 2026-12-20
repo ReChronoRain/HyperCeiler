@@ -37,6 +37,7 @@ object OpenSearchesInDefaultBrowser : BaseHook() {
     private const val FULL_SEARCH_ACTIVITY = "com.android.browser.fullsearch.FullSearchActivity"
     private const val SEARCH_ENGINE = "com.android.quicksearchbox.xiaomi.searchengine.f"
     private const val DEFAULT_SEARCH_URL = "https://www.baidu.com/s?wd={searchTerms}"
+    private const val START_ACTIVITY_NO_THROW = "startActivityNoThrow"
     private val browserCapabilities = setOf(
         "support_fullsearch_ai",
         "support_fullsearch_ai_sugwords",
@@ -50,12 +51,19 @@ object OpenSearchesInDefaultBrowser : BaseHook() {
     override fun useDexKit() = true
 
     override fun initDexKit(): Boolean {
-        startActivityNoThrow = optionalMember("startActivityNoThrow") { bridge ->
+        startActivityNoThrow = optionalMember(START_ACTIVITY_NO_THROW) { bridge ->
             bridge.findMethod {
                 matcher {
                     returnType = "boolean"
                     paramTypes("android.content.Context", "android.content.Intent")
-                    addUsingString("startActivityNoThrow")
+                    addUsingString(START_ACTIVITY_NO_THROW)
+                }
+            }.singleOrNull() ?: bridge.findMethod {
+                matcher {
+                    declaredClass = "com.android.quicksearchbox.util.Util"
+                    name = START_ACTIVITY_NO_THROW
+                    returnType = "boolean"
+                    paramTypes("android.content.Context", "android.content.Intent")
                 }
             }.singleOrNull()
         }
