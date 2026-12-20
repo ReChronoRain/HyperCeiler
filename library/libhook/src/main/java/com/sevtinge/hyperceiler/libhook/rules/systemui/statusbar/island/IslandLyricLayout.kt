@@ -67,6 +67,7 @@ object IslandLyricLayout {
     private val lyricKeyToken = "|com.android.systemui|${MusicBaseHook.CHANNEL_ID.hashCode()}|"
     private val inFocusLyricScope = ThreadLocal<Boolean>()
 
+    /** Returns whether any Super Island lyric layout or tablet max-width preference is enabled. */
     fun isAnyEnabled(): Boolean {
         val removeGap = PrefsBridge.getBoolean(PREF_REMOVE_CUTOUT_GAP)
         val customMargin = PrefsBridge.getBoolean(PREF_MARGIN_HORIZONTAL_SWITCH)
@@ -74,6 +75,7 @@ object IslandLyricLayout {
         return removeGap || customMargin || customPadWidth
     }
 
+    /** Installs Dynamic Island layout hooks into the plugin [classLoader] when any option is enabled. */
     fun initLoader(classLoader: ClassLoader) {
         if (!isAnyEnabled()) return
         hookPadHelpers(classLoader)
