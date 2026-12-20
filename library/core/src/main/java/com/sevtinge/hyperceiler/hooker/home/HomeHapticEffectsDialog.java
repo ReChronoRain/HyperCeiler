@@ -294,7 +294,7 @@ final class HomeHapticEffectsDialog {
                 row=new LinearLayout(context);row.setGravity(Gravity.CENTER_VERTICAL);
                 var text=new LinearLayout(context);text.setOrientation(LinearLayout.VERTICAL);
                 var title=new TextView(context);title.setTextSize(16);title.setMaxLines(2);
-                title.setTypeface(null,Typeface.NORMAL);textColor(title,fan.appcompat.R.attr.textColorDialogListItem);
+                title.setTypeface(null,Typeface.NORMAL);textColor(title,fan.appcompat.R.attr.textColorAlertDialogListItem);
                 var detail=new TextView(context);detail.setTextSize(12);
                 textColor(detail,fan.appcompat.R.attr.textColorListSecondary);detail.setPadding(0,dp(context,3),0,0);
                 text.addView(title);text.addView(detail);row.addView(text,new LinearLayout.LayoutParams(0,-2,1));

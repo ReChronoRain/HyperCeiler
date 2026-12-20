@@ -62,7 +62,7 @@ jobs:
           cache-overwrite-existing: true
 
       - name: Create Sign File
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/os4_ui_test')
         run: |
           touch signing.properties
           echo storePassword=${{ secrets.KEY_STORE_PASSWORD }} >> signing.properties
@@ -74,7 +74,7 @@ jobs:
           echo "GIT_TOKEN=${{ secrets.GIT_TOKEN }}" >> $GITHUB_ENV
 
       - name: Build with Gradle (Canary)
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/os4_ui_test')
         shell: bash
         run: |
           ./gradlew assembleCanary
@@ -123,7 +123,7 @@ jobs:
   push_to_canary_group:
     if: |
       github.event_name == 'push' &&
-      github.ref == 'refs/heads/main' &&
+      (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/os4_ui_test') &&
       github.ref_type != 'tag' &&
       !contains(github.event.head_commit.message, '[skp]') &&
       !contains(github.event.head_commit.message, 's#') &&
