@@ -49,6 +49,18 @@
             android:summary="@string/system_framework_other_thermal_brightness_more"
             android:title="@string/system_framework_other_thermal_brightness" />
 
+        <SeekBarPreferenceCompat
+            android:key="prefs_key_system_framework_min_auto_brightness"
+            android:summary="@string/system_framework_min_auto_brightness_desc"
+            android:title="@string/system_framework_min_auto_brightness"
+            app:defaultValue="0"
+            app:defaultValueTitle="@string/array_default"
+            app:format="%s%%"
+            app:maxValue="50"
+            app:minValue="0"
+            app:showSeekBarValue="true"
+            app:stepValue="1" />
+
         <SwitchPreference
             android:defaultValue="false"
             android:key="prefs_key_system_framework_disable_app_link_verify"
