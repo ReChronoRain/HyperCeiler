@@ -72,6 +72,7 @@ import com.sevtinge.hyperceiler.libhook.rules.securitycenter.other.SimplifyMainF
 import com.sevtinge.hyperceiler.libhook.rules.securitycenter.other.SkipCountDownLimit;
 import com.sevtinge.hyperceiler.libhook.rules.securitycenter.sidebar.AddSideBarExpandReceiver;
 import com.sevtinge.hyperceiler.libhook.rules.securitycenter.sidebar.BlurSecurity;
+import com.sevtinge.hyperceiler.libhook.rules.securitycenter.sidebar.FixSidebarPosition;
 import com.sevtinge.hyperceiler.libhook.rules.securitycenter.sidebar.RedirectBgmRecognition;
 import com.sevtinge.hyperceiler.libhook.rules.securitycenter.sidebar.game.GamePerformanceWildMode;
 import com.sevtinge.hyperceiler.libhook.rules.securitycenter.sidebar.game.RemoveGameToast;
@@ -195,6 +196,7 @@ public class SecurityCenter extends BaseLoad {
         initHook(RemoveVideoTempLimit.INSTANCE, PrefsBridge.getBoolean("security_center_remove_vb_temp_limit"));
         initHook(new VideoDolbyOpen(), PrefsBridge.getBoolean("security_center_dolby_open"));
         initHook(new VBVideoMode(), PrefsBridge.getBoolean("security_center_unlock_new_vb"));
+        initHook(FixSidebarPosition.INSTANCE, PrefsBridge.getBoolean("security_center_fix_sidebar_position"));
         initHook(new GamePerformanceWildMode(), PrefsBridge.getBoolean("security_center_game_performance_wild_mode"));
     }
 }
