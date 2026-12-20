@@ -47,6 +47,7 @@ import com.sevtinge.hyperceiler.libhook.rules.securitycenter.app.AddAppManagerEn
 import com.sevtinge.hyperceiler.libhook.rules.securitycenter.app.AppDefaultSort;
 import com.sevtinge.hyperceiler.libhook.rules.securitycenter.app.AppDetails;
 import com.sevtinge.hyperceiler.libhook.rules.securitycenter.app.AppDisable;
+import com.sevtinge.hyperceiler.libhook.rules.securitycenter.app.AppPrivacyThumbnailBlur;
 import com.sevtinge.hyperceiler.libhook.rules.securitycenter.app.AppRestrict;
 import com.sevtinge.hyperceiler.libhook.rules.securitycenter.app.OpenByDefaultSetting;
 import com.sevtinge.hyperceiler.libhook.rules.securitycenter.battery.BatteryHealth;
@@ -142,6 +143,7 @@ public class SecurityCenter extends BaseLoad {
         // ==================== DexKit 规则（集中入队，统一并行解析） ====================
         // 应用管理
         initHook(new AppDisable(), PrefsBridge.getBoolean("security_center_app_disable"));
+        initHook(AppPrivacyThumbnailBlur.INSTANCE, PrefsBridge.getBoolean("security_center_app_privacy_thumbnail_blur"));
         initHook(DisableReport.INSTANCE, PrefsBridge.getBoolean("security_center_disable_ban"));
         initHook(new OpenByDefaultSetting(), PrefsBridge.getBoolean("security_center_app_default_setting"));
 
