@@ -242,11 +242,10 @@ bool decompress_xz(const std::vector<uint8_t> &packed, std::vector<uint8_t> *out
     buf.in_size = packed.size();
     buf.out = out->data();
     buf.out_size = out->size();
-    enum xz_ret ret = XZ_OK;
     for (unsigned round = 0; round < 512; ++round) {
         const size_t prev_in = buf.in_pos;
         const size_t prev_out = buf.out_pos;
-        ret = xz_dec_run(dec, &buf);
+        const enum xz_ret ret = xz_dec_run(dec, &buf);
         if (ret == XZ_UNSUPPORTED_CHECK) continue;
         if (ret == XZ_STREAM_END) {
             out->resize(buf.out_pos);
