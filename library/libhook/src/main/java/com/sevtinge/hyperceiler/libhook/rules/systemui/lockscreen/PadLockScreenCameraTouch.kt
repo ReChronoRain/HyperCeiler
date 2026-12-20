@@ -147,7 +147,7 @@ internal object PadLockScreenCameraTouch {
             }
             return
         }
-        forwardActivePanelTouch(param, panelInjector, plugin, editor, event, action)
+        forwardActivePanelTouch(param, plugin, editor, event)
     }
 
     private fun isPanelTouchBlocked(
@@ -171,13 +171,11 @@ internal object PadLockScreenCameraTouch {
 
     private fun forwardActivePanelTouch(
         param: HookParam,
-        panelInjector: Any,
         plugin: Any,
         editor: Any?,
-        event: MotionEvent,
-        action: Int
+        event: MotionEvent
     ) {
-        val npvc = panelInjector.callMethodOrNull("getNotificationPanelViewController")
+        val npvc = param.thisObject.callMethodOrNull("getNotificationPanelViewController")
         val expandedFraction = runCatching {
             npvc?.getFloatField("mExpandedFraction") ?: 1.0f
         }.getOrDefault(1.0f)
@@ -191,7 +189,7 @@ internal object PadLockScreenCameraTouch {
             editor?.callMethodOrNull("cancelLongPressAction", true)
             param.result = true
         } else {
-            resetTouchFlagsOnEnd(action)
+            resetTouchFlagsOnEnd(event.actionMasked)
         }
     }
 
@@ -206,7 +204,8 @@ internal object PadLockScreenCameraTouch {
         val kpvc = panelInjector.callMethodOrNull(METHOD_GET_PANEL_VC)
         val bouncerShowing = kpvc?.getBooleanFieldOrNull(FIELD_BOUNCER_SHOWING) ?: false
         val occluded = kpvc?.getBooleanFieldOrNull("keyguardOccluded") ?: false
-        if (wakefulness == WAKEFULNESS_AWAKE && kpvc != null && !bouncerShowing && !occluded) {
+        val canKeepAlpha = kpvc != null && !bouncerShowing && !occluded
+        if (wakefulness == WAKEFULNESS_AWAKE && canKeepAlpha) {
             param.result = null
         }
     }
