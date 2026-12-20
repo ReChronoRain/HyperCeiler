@@ -24,7 +24,7 @@
     android:background="@null">
 
 
-    <fan.viewpager2.widget.ViewPager2
+    <com.sevtinge.hyperceiler.common.view.DraggableViewPager
         android:id="@+id/vp_fragments"
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
@@ -42,13 +42,4 @@
         app:blurRadius="60dp"
         app:blurSelfBackground="true"
         app:navigationStyle="bottom_nav"/>-->
-
-    <Switch
-        android:id="@+id/update"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_gravity="center"
-        android:text="启用悬浮底栏"
-        android:layout_marginHorizontal="30dp"
-        android:layout_marginTop="60dp"/>
 </FrameLayout>

@@ -52,3 +52,13 @@
 # --- fan.provider ---
 -keep class fan.provider.Settings** { *; }
 -keep class fan.provider.SettingsLiveData** { *; }
+
+# 忽略 fan.autodensity 库引用的 Android 内部类
+-dontwarn android.app.ResourcesManager
+-dontwarn android.content.res.CompatibilityInfo
+-dontwarn android.content.res.ResourcesImpl
+-dontwarn android.content.res.ResourcesKey
+-dontwarn android.view.ViewRootImpl$ActivityConfigCallback
+
+# 也可以更简洁地忽略整个库或包
+-dontwarn fan.autodensity.**

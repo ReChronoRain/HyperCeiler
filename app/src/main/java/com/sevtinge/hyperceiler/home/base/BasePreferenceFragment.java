@@ -17,6 +17,7 @@ import com.sevtinge.hyperceiler.home.adapter.HeaderAdapter;
 import com.sevtinge.hyperceiler.home.adapter.ProxyHeaderViewAdapter;
 import com.sevtinge.hyperceiler.home.utils.HeaderUtils;
 import com.sevtinge.hyperceiler.home.widget.SwitchManager;
+import com.sevtinge.hyperceiler.tab.BasePagerFragment;
 import com.sevtinge.hyperceiler.ui.HomePageActivity;
 
 import java.util.ArrayList;
@@ -25,7 +26,7 @@ import java.util.List;
 import fan.appcompat.app.Fragment;
 import fan.recyclerview.widget.RecyclerView;
 
-public abstract class BasePreferenceFragment extends Fragment {
+public abstract class BasePreferenceFragment extends BasePagerFragment {
 
     protected List<Header> mHeaders;
     private RecyclerView mList;

@@ -106,6 +106,8 @@
             </intent-filter>
         </activity>
 
+        <activity android:theme="@style/HyperCeilerTabActivityTheme" android:name=".ui.HyperCeilerTabActivity" />
+
         <activity android:theme="@style/HomePageTheme" android:name=".ui.HomePageActivity" />
 
         <activity-alias

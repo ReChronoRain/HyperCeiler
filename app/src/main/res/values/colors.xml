@@ -59,4 +59,7 @@
     <color name="textview_white">#F1FFFFFF</color>
     <color name="textview_blue">#0D84FF</color>
 
+
+    <color name="sys_bg_color">@color/miuix_default_color_surface_low_light</color>
+    <color name="navigation_icon_tint_color">@color/miuix_appcompat_black</color>
 </resources>

@@ -217,7 +217,7 @@ public class HomePageActivity extends AppCompatActivity
         }
         Fragment fragment = getPageFragment(position);
         if (fragment instanceof SettingsPageFragment settingsPage) {
-            settingsPage.ensureContentLoaded();
+            //settingsPage.ensureContentLoaded();
         } else if (fragment instanceof AboutPageFragment aboutPage) {
             aboutPage.ensureContentLoaded();
         }

@@ -173,7 +173,6 @@ public class HomePageFragment extends BasePreferenceFragment implements OnComple
 
         @Override
         public boolean onCreateActionMode(ActionMode mode, Menu menu) {
-            getSwitchManager().hide();
             SearchActionMode searchActionMode = getSearchActionMode((SearchActionMode) mode);
             //searchActionMode.setSearchMaskAlwaysHidden(true);
             searchActionMode.setAnchorView(mAnchorView);
@@ -199,7 +198,7 @@ public class HomePageFragment extends BasePreferenceFragment implements OnComple
 
         @Override
         public void onDestroyActionMode(ActionMode mode) {
-            getSwitchManager().show();
+            //getSwitchManager().show();
             mIsInActionMode = false;
             if (mSearchInput != null) {
                 mSearchInput.removeTextChangedListener(mTextWatcher);
@@ -263,7 +262,7 @@ public class HomePageFragment extends BasePreferenceFragment implements OnComple
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setThemeRes(R.style.HomeNavigatorContentTheme);
+        setThemeRes(R.style.HomePageFragmentTheme);
 
         mSearchHistorySPUtils = new SearchHistorySPUtils(requireContext(), "search_history");
         mSearchAdapter = new SearchResultAdapter();
@@ -427,16 +426,14 @@ public class HomePageFragment extends BasePreferenceFragment implements OnComple
     @Override
     public void onViewInflated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewInflated(view, savedInstanceState);
-        getActionBar().setTitle(com.sevtinge.hyperceiler.core.R.string.app_name);
         setExtraHorizontalPaddingEnable(true);
-        mNestedHeaderLayout = view.findViewById(R.id.nestedheaderlayout);
         registerCoordinateScrollView(mNestedHeaderLayout);
     }
 
     @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
-        mAnchorView = view.findViewById(R.id.header_view);
+        mAnchorView = view.findViewById(R.id.search_bar);
         HomePageBannerManager.setRefreshCallback(this::scheduleHeaderRefresh);
         mAnchorView.setOnClickListener(v -> {
             if (isClicking || mIsInActionMode) return;
@@ -460,6 +457,8 @@ public class HomePageFragment extends BasePreferenceFragment implements OnComple
         boolean effectEnabled = context != null && MiuiBlurUtils.isEffectEnable(context);
         mNestedHeaderLayout.setOverlayMode(effectEnabled);
         mNestedHeaderLayout.setEnableBlur(effectEnabled);
+
+        registerCoordinateScrollView(mNestedHeaderLayout);
     }
 
     @Override
@@ -604,22 +603,13 @@ public class HomePageFragment extends BasePreferenceFragment implements OnComple
         }
     }
 
-
     @Override
-    public boolean onCreateOptionsMenu(Menu menu) {
-        getMenuInflater().inflate(R.menu.home_menu, menu);
-        return super.onCreateOptionsMenu(menu);
-    }
-
-    @Override
-    public boolean onOptionsItemSelected(@NonNull MenuItem item) {
-        int itemId = item.getItemId();
+    public void onMenuItemSelected(int itemId) {
         if (itemId == R.id.function_setting) {
             IntentUtils.goToCustomOrderDialog(requireActivity(), this);
         } else if (itemId == R.id.quick_restart) {
             DialogHelper.showRestartDialog(requireContext());
         }
-        return super.onOptionsItemSelected(item);
     }
 
     @Override

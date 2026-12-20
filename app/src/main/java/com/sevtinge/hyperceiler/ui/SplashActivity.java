@@ -50,7 +50,7 @@ public class SplashActivity extends AppCompatActivity {
         // 根据逻辑分发
         if (OobeUtils.isProvisioned(this)) {
             // 跳转到主页
-            intent = new Intent(this, HomePageActivity.class);
+            intent = new Intent(this, HyperCeilerTabActivity.class);
         } else {
             // 跳转到引导页
             intent = new Intent(this, DefaultActivity.class);

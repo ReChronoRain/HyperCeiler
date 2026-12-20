@@ -51,7 +51,7 @@ public class AboutPageFragment extends Fragment {
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setThemeRes(R.style.AboutNavigatorContentTheme);
+        setThemeRes(R.style.AboutPageTheme);
         getChildFragmentManager().registerFragmentLifecycleCallbacks(mChildLifecycleCallbacks, false);
     }
 

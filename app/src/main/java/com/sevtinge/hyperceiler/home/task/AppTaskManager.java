@@ -6,12 +6,14 @@ import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
 
+import androidx.fragment.app.FragmentActivity;
+
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
+import com.sevtinge.hyperceiler.common.utils.shell.IResult;
 import com.sevtinge.hyperceiler.common.utils.shell.ShellInit;
 import com.sevtinge.hyperceiler.home.manager.PageDecorator;
 import com.sevtinge.hyperceiler.libhook.utils.pkg.CheckModifyUtils;
 import com.sevtinge.hyperceiler.search.SearchHelper;
-import com.sevtinge.hyperceiler.ui.HomePageActivity;
 import com.sevtinge.hyperceiler.utils.LSPosedScopeHelper;
 import com.sevtinge.hyperceiler.utils.LanguageHelper;
 import com.sevtinge.hyperceiler.utils.LogServiceUtils;
@@ -73,7 +75,7 @@ public class AppTaskManager {
     /**
      * 第二阶段任务定义：Activity 首帧前必需的轻量 UI 初始化
      */
-    public static void setupActivityTasks(HomePageActivity activity, Context context) {
+    public static void setupActivityTasks(FragmentActivity activity, Context context) {
         TaskRunner runner = TaskRunner.getInstance();
 
         runner.addTask(new Task("UI_Theme", false) {
@@ -88,7 +90,7 @@ public class AppTaskManager {
     /**
      * 第三阶段任务定义：首帧绘制后再启动的异步任务，避免冷启动首帧 CPU 与锁竞争
      */
-    public static void setupDeferredActivityTasks(HomePageActivity activity, Context context) {
+    public static void setupDeferredActivityTasks(FragmentActivity activity, Context context) {
         TaskRunner runner = TaskRunner.getInstance();
         Context appContext = context.getApplicationContext();
 
@@ -118,7 +120,7 @@ public class AppTaskManager {
         runner.addTask(new Task("BusinessLogic", true, "BaseEnv", "attachBaseContext") {
             @Override
             public void execute() {
-                ShellInit.init(activity);
+                ShellInit.init((IResult) activity);
                 for (String pkg : CHECK_LIST) {
                     checkAppMod(appContext, pkg);
                 }

@@ -2,7 +2,7 @@ package com.sevtinge.hyperceiler.home.task;
 
 import android.content.Context;
 
-import com.sevtinge.hyperceiler.ui.HomePageActivity;
+import androidx.fragment.app.FragmentActivity;
 
 /**
  * 初始化调度中心
@@ -19,12 +19,12 @@ public class AppInitializer {
         TaskRunner.getInstance().start();
     }
 
-    public static void initOnActivityCreate(HomePageActivity activity, Context context) {
+    public static void initOnActivityCreate(FragmentActivity activity, Context context) {
         AppTaskManager.setupActivityTasks(activity, context);
         TaskRunner.getInstance().start();
     }
 
-    public static void initOnActivityPostFirstFrame(HomePageActivity activity, Context context) {
+    public static void initOnActivityPostFirstFrame(FragmentActivity activity, Context context) {
         AppTaskManager.setupDeferredActivityTasks(activity, context);
         TaskRunner.getInstance().start();
     }

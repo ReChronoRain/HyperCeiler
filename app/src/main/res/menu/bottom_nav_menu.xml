@@ -26,6 +26,7 @@
             android:title="@string/navigation_home_title"
             android:visible="true"
             app:miuixNavigationId="1000" />
+
         <item
             android:id="@+id/settings_page"
             android:enabled="true"

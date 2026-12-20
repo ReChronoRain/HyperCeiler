@@ -273,4 +273,88 @@
         <item name="actionBarTitleEnableEllipsis">true</item>
         <item name="android:windowBackground">@color/miuix_default_color_surface_low_light</item>
     </style>
+
+
+
+    <style name="HyperCeilerTabActivityTheme" parent="@style/Theme.DayNight.Navigator">
+
+        <!--<item name="android:navigationBarColor">@color/navigation_bar_color</item>-->
+        <item name="android:windowLayoutInDisplayCutoutMode">always</item>
+        <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
+        <item name="android:useLocalePreferredLineHeightForMinimum">false</item>
+        <item name="actionBarTitleEnableEllipsis">true</item>
+        <item name="arrowRightFillColor">@color/miuix_appcompat_arrow_right_fill_color_light</item>
+        <item name="clearableEditTextIcon">@drawable/miuix_appcompat_edit_text_clear_btn_light</item>
+        <item name="preferenceCategoryPaddingStart">@dimen/miuix_preference_category_padding_start</item>
+        <item name="preferenceCategoryPaddingEnd">@dimen/miuix_preference_category_padding_end</item>
+        <item name="preferenceCategoryBackground">@drawable/miuix_preference_category_background</item>
+        <item name="preferenceCategoryTextColor">@color/miuix_preference_category_text_color_light</item>
+        <item name="preferenceItemBackground">@drawable/miuix_preference_item_background</item>
+        <item name="preferencePrimaryTextColor">@color/miuix_preference_primary_text_light</item>
+        <item name="preferenceRightTextColor">@color/miuix_preference_right_text_color_light</item>
+        <item name="preferenceSecondaryTextColor">@color/miuix_preference_secondary_text_light</item>
+        <item name="preferenceTheme">@style/ThemeOverlay.Preference.Light.OS2</item>
+        <item name="recyclerViewCardStyle">@style/RecyclerViewCardStyle.DayNight</item>
+
+        <item name="seekBarPreferenceStyle">@style/Preference.SeekBarPreference</item>
+        <item name="seekBarStyle">@style/Widget.SeekBar.DayNight</item>
+
+
+        <item name="textColorAlertDialogListItem">@color/miuix_appcompat_dialog_list_text_light</item>
+        <item name="dialogListPreferredItemHeight">@dimen/miuix_appcompat_dialog_list_preferred_item_height</item>
+
+        <item name="dialogListItemBackground">@drawable/miuix_appcompat_list_item_bg_dialog_dark</item>
+        <item name="dialogMultiChoiceListItemBackground">@drawable/miuix_appcompat_list_item_bg_multichoice_light</item>
+        <item name="dialogMultiChoiceListItemForeground">@drawable/miuix_appcompat_list_item_fg_multichoice_light</item>
+    </style>
+
+    <style name="TabContentFragmentTheme" parent="@style/Theme.DayNight.Content">
+        <item name="android:windowBackground">@color/sys_bg_color</item>
+        <item name="actionBarButtonMaterial">true</item>
+        <!--<item name="actionBarFloatingMaskColor">@android:color/transparent</item>-->
+        <item name="bgBlurOptions">splitActionBar</item>
+        <item name="contentAutoFitSystemWindow">false</item>
+        <item name="immersionMenuEnabled">true</item>
+        <item name="miuixColorPrimary">@color/miuix_default_color_surface_low_light</item>
+        <item name="showOptionIcons">true</item>
+        <item name="windowActionBarOverlay">true</item>
+        <item name="endActionMenuEnabled">true</item>
+
+        <item name="bottomSheetDialogTheme">@style/MiuixBottomSheetDialog</item>
+
+    </style>
+
+    <style name="PageFragmentTheme" parent="@style/Theme.DayNight.ContentChild">
+        <item name="android:windowBackground">@color/sys_bg_color</item>
+        <item name="bgBlurOptions">splitActionBar</item>
+        <item name="contentAutoFitSystemWindow">false</item>
+        <item name="miuixColorPrimary">@color/sys_bg_color</item>
+        <item name="windowExtraPaddingApplyToContentEnable">false</item>
+        <item name="windowExtraPaddingHorizontalEnable">true</item>
+
+    </style>
+
+
+    <style name="HomePageFragmentTheme" parent="@style/PageFragmentTheme">
+        <item name="actionbarSearchMaskColor">@android:color/transparent</item>
+        <item name="searchActionModeInputBackground">@drawable/settings_search_mode_input_bg</item>
+        <item name="endActionMenuEnabled">true</item>
+    </style>
+
+    <style name="SettingsPageTheme" parent="@style/PageFragmentTheme"/>
+
+    <style name="AboutPageTheme" parent="@style/PageFragmentTheme">
+        <item name="windowSplitActionBar">true</item>
+        <item name="contentAutoFitSystemWindow">false</item>
+
+        <item name="android:actionModeBackground">@color/miuix_default_color_surface_low_light</item>
+        <item name="actionBarBackground">@color/miuix_appcompat_transparent</item>
+
+        <item name="android:actionBarStyle">@style/ActionBar.ShowTitle</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">always</item>
+        <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
+        <item name="android:useLocalePreferredLineHeightForMinimum">false</item>
+        <item name="actionBarTitleEnableEllipsis">true</item>
+        <item name="android:windowBackground">@color/miuix_default_color_surface_low_light</item>
+    </style>
 </resources>

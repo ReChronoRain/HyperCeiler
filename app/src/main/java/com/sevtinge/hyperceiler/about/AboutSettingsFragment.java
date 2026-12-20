@@ -352,7 +352,12 @@ public class AboutSettingsFragment extends BasePreferenceFragment
     public ActionBar getAppCompatActionBar() {
         Fragment parent = getParentFragment();
         if (parent instanceof fan.appcompat.app.Fragment fragment) {
-            return fragment.getActionBar();
+            if (fragment.getActionBar() != null) {
+                return fragment.getActionBar();
+            } else {
+                Fragment content = parent.getParentFragment();
+                return ((fan.appcompat.app.Fragment) content).getActionBar();
+            }
         } else {
             return null;
         }

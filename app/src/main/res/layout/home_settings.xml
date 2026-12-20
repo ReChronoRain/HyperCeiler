@@ -8,12 +8,12 @@
         android:id="@+id/nestedheaderlayout"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        app:headerView="@id/header_view"
+        app:headerView="@id/search_bar"
         app:rangeOffset="0px"
         app:scrollableView="@id/springbacklayout">
 
         <include
-            android:id="@+id/header_view"
+            android:id="@+id/search_bar"
             layout="@layout/miuix_appcompat_search_stub" />
 
         <fan.springback.view.SpringBackLayout
