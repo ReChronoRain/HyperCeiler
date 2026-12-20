@@ -22,30 +22,68 @@ import com.sevtinge.hyperceiler.common.log.XposedLog
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
 import io.github.lingqiqi5211.ezhooktool.core.findMethod
-import io.github.lingqiqi5211.ezhooktool.core.loadClass
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createHook
+import org.luckypray.dexkit.query.enums.StringMatchType
+import java.lang.reflect.Method
 
+/** Unlocks legacy and AI Text features in Notes across legacy and obfuscated OS4 builds. */
 object UnlockAI : BaseHook() {
+    private const val OLD_ROM_UTILS = "com.miui.common.tool.RomUtils"
+    private const val NEW_ROM_UTILS = "com.miui.notes.ai.utils.RomUtils"
+    private const val AI_TEXT_MARKER = "isSupportAiText context is null, return false"
+
+    private var aiTextMethod: Method? = null
 
     private val mode by lazy {
         PrefsBridge.getStringAsInt("notes_unlock_ai_mode", 0)
     }
 
+    override fun useDexKit(): Boolean = true
+
+    override fun initDexKit(): Boolean {
+        if (findClassIfExists(NEW_ROM_UTILS) != null) {
+            return true
+        }
+        aiTextMethod = optionalMember("isSupportAiText") { bridge ->
+            bridge.findMethod {
+                matcher {
+                    returnType = "boolean"
+                    paramTypes("android.content.Context")
+                    addUsingString(AI_TEXT_MARKER, StringMatchType.Contains)
+                }
+            }.singleOrNull()
+        }
+        return true
+    }
+
     override fun init() {
+        hookOldAi()
+        hookNewAiText()
+    }
+
+    private fun hookOldAi() {
+        val oldClass = findClassIfExists(OLD_ROM_UTILS) ?: return
         runCatching {
-            loadClass("com.miui.common.tool.RomUtils").findMethod { name("isSupportAi") }
+            oldClass.findMethod { name("isSupportAi") }
                 .createHook {
-                    // 老的 AI 功能
                     returnConstant(mode == 1)
                 }
         }.onFailure {
-            XposedLog.e(TAG, lpparam.packageName, "is not support old ai")
+            XposedLog.i(TAG, lpparam.packageName, "old ai method unavailable")
         }
+    }
 
-        loadClass("com.miui.notes.ai.utils.RomUtils").findMethod { name("isSupportAiText") }
-            .createHook {
-                // 新的 AI 功能
-                returnConstant(mode == 2)
-            }
+    private fun hookNewAiText() {
+        val newClass = findClassIfExists(NEW_ROM_UTILS)
+        val target = newClass?.let { clazz ->
+            runCatching { clazz.findMethod { name("isSupportAiText") } }.getOrNull()
+        } ?: aiTextMethod
+        if (target == null) {
+            XposedLog.i(TAG, lpparam.packageName, "ai text method unavailable; skipping")
+            return
+        }
+        target.createHook {
+            returnConstant(mode == 2)
+        }
     }
 }
