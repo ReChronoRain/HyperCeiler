@@ -34,7 +34,10 @@ import io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam;
 
 public class MoreNotificationSettings extends BaseHook {
 
-    private static final String[] VISIBLE_PREF_KEYS = {"importance", "badge", "allow_keyguard"};
+    // HyperOS uses "setting_badge" in channel notification settings; keep "badge" for legacy builds.
+    private static final String[] VISIBLE_PREF_KEYS = {
+        "importance", "badge", "setting_badge", "allow_keyguard"
+    };
 
     @Override
     public void init() {
