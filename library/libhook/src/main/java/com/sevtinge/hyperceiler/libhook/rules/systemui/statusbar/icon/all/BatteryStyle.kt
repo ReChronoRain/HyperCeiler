@@ -26,11 +26,13 @@ import com.sevtinge.hyperceiler.common.utils.PrefsBridge
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
 import com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreHyperOSVersion
 import com.sevtinge.hyperceiler.libhook.utils.api.DisplayUtils.dp2px
-import io.github.lingqiqi5211.ezhooktool.core.findMethod
+import io.github.lingqiqi5211.ezhooktool.core.findMethodOrNull
 import io.github.lingqiqi5211.ezhooktool.core.loadClass
 import io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createAfterHook
+import io.github.lingqiqi5211.ezhooktool.xposed.dsl.getObjectFieldOrNullAs
 
+/** Customizes status bar battery percentage text style and margins. */
 object BatteryStyle : BaseHook() {
     private val fontSize by lazy {
         PrefsBridge.getInt("system_ui_status_bar_battery_style_font_size", 15) * 0.5f
@@ -65,9 +67,11 @@ object BatteryStyle : BaseHook() {
     }
 
     override fun init() {
-        mBatteryMeterViewClass.findMethod { name("updateAll$1") }.createAfterHook { param ->
-                hookStatusBattery(param)
-            }
+        val updateAllMethod = mBatteryMeterViewClass.findMethodOrNull { name("updateAll") }
+            ?: mBatteryMeterViewClass.findMethodOrNull { name("updateAll$1") }
+        updateAllMethod?.createAfterHook { param ->
+            hookStatusBattery(param)
+        }
     }
 
     private fun changeLocation(
@@ -129,11 +133,11 @@ object BatteryStyle : BaseHook() {
     private fun hookStatusBattery(param: HookParam) {
         val batteryView = param.thisObject as LinearLayout
         val mBatteryPercentView =
-            getObjectField(param.thisObject, "mBatteryPercentView") as TextView
+            param.thisObject.getObjectFieldOrNullAs<TextView>("mBatteryPercentView") ?: return
         val mBatteryPercentMarkView =
-            getObjectField(param.thisObject, "mBatteryPercentMarkView") as TextView
+            param.thisObject.getObjectFieldOrNullAs<TextView>("mBatteryPercentMarkView") ?: return
         val mBatteryTextDigitView =
-            getObjectField(param.thisObject, "mBatteryTextDigitView") as TextView
+            param.thisObject.getObjectFieldOrNullAs<TextView>("mBatteryTextDigitView")
 
         // 交换电池图标与电量位置（电量外显下才能正常交换）
         // Todo：HyperOS3 因为修改了布局，需要重新适配
@@ -144,7 +148,7 @@ object BatteryStyle : BaseHook() {
         // 以下功能需要启用修改
         if (!isHideText && isEnableCustom) {
             if (fontSize > 7.5) {
-                setBatterySize(mBatteryTextDigitView, fontSize)
+                mBatteryTextDigitView?.let { setBatterySize(it, fontSize) }
                 setBatterySize(mBatteryPercentView, fontSize)
             }
             if (fontSizeMark > 7.5) {
@@ -152,7 +156,7 @@ object BatteryStyle : BaseHook() {
             }
 
             if (isEnableBold) {
-                mBatteryTextDigitView.typeface = Typeface.DEFAULT_BOLD
+                mBatteryTextDigitView?.typeface = Typeface.DEFAULT_BOLD
                 mBatteryPercentView.typeface = Typeface.DEFAULT_BOLD
             }
 
