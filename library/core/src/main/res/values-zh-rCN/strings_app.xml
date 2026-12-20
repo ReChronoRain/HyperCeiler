@@ -771,6 +771,10 @@
     <string name="system_ui_status_bar_wifi_at_left">WIFI</string>
     <string name="system_ui_status_bar_mobile_network_at_left">移动网络</string>
     <string name="system_ui_status_bar_swap_wifi_and_mobile_network">交换 WIFI 与移动网络</string>
+    <string name="system_ui_status_bar_auto_front_hidden_icons">自动前移不可见状态栏图标</string>
+    <string name="system_ui_status_bar_auto_front_hidden_icons_summary">将隐藏的状态栏图标移至左侧，使展开控制中心时的图标动画更连贯</string>
+    <string name="system_ui_status_bar_custom_icon_order">自定义状态栏图标顺序</string>
+    <string name="system_ui_status_bar_custom_icon_order_summary">输入逗号分隔的图标槽位名（从左到右排列在右侧），如：network_speed,vpn,alarm_clock,zen,volume,bluetooth,hotspot,hd,mobile,wifi</string>
     <string name="system_ui_status_bar_network_speed_at_right">网速</string>
     <string name="system_ui_status_bar_volume_at_right">声音情景</string>
     <string name="system_ui_status_bar_hide_icon">截屏时隐藏状态栏</string>
