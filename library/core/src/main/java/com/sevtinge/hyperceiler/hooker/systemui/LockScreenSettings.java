@@ -32,6 +32,7 @@ import fan.preference.DropDownPreference;
 
 public class LockScreenSettings extends DashboardFragment {
     SwitchPreference mHideRightButton; // 隐藏右侧按钮
+    SwitchPreference mPadCamera; // 平板锁屏相机快捷入口
     SwitchPreference mBlurButton; // 锁屏模糊按钮
     SwitchPreference mChangeCV; // 显示充电动画
     SwitchPreference mAnim; // 联动动画
@@ -45,10 +46,15 @@ public class LockScreenSettings extends DashboardFragment {
     @Override
     public void initPrefs() {
         mHideRightButton = findPreference("prefs_key_system_ui_lock_screen_hide_camera");
+        mPadCamera = findPreference("prefs_key_system_ui_lock_screen_pad_camera");
         mHideLeftButtonNew = findPreference("prefs_key_system_ui_lock_screen_bottom_left_button");
         mBlurButton = findPreference("prefs_key_system_ui_lock_screen_blur_button");
         mChangeCV = findPreference("prefs_key_system_ui_lock_screen_show_charging_cv");
         mAnim = findPreference("prefs_key_system_ui_lock_screen_linkage_anim");
+
+        if (mPadCamera != null) {
+            mPadCamera.setVisible(isPad());
+        }
 
         if (isPad()) {
             setFuncHint(mHideLeftButtonNew, 1);
