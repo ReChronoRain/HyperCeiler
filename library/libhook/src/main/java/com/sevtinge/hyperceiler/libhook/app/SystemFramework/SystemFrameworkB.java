@@ -59,6 +59,7 @@ import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.BypassUnkno
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.BypassWakePathChecker;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.CleanOpenMenu;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.CleanProcessTextMenu;
+import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.DisableAiWritingMenu;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.CleanShareMenu;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.ClipboardWhitelist;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.DeleteOnPostNotification;
@@ -191,6 +192,7 @@ public class SystemFrameworkB extends BaseLoad {
         initHook(new CleanShareMenu(), PrefsBridge.getBoolean("system_framework_clean_share_menu"));
         initHook(new CleanOpenMenu(), PrefsBridge.getBoolean("system_framework_clean_open_menu"));
         initHook(new CleanProcessTextMenu(), PrefsBridge.getBoolean("system_framework_clean_process_text_menu"));
+        initHook(new DisableAiWritingMenu(), PrefsBridge.getBoolean("system_framework_disable_ai_writing_menu"));
 
         if (isPad()) {
             // 小米/红米平板设置相关

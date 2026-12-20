@@ -490,6 +490,7 @@
     <string name="system_framework_clean_process_text_menu">Clean up text context menu</string>
     <string name="system_framework_clean_process_text_apps">Selected apps</string>
     <string name="system_framework_clean_process_text_apps_desc">The selected app won\'t appear in the text context menu</string>
+    <string name="system_framework_disable_ai_writing_menu">Remove AI Writing from text selection menu</string>
     <string name="system_framework_auto_start_menu">Restriction chain exemptions</string>
     <string name="system_framework_auto_start_apps">Selected apps</string>
     <string name="system_framework_auto_start_apps_desc">The selected app won\'t be restricted by the restriction chain and can start automatically</string>
