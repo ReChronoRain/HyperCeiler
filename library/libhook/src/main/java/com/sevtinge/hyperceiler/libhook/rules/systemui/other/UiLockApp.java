@@ -422,7 +422,7 @@ public class UiLockApp extends BaseHook {
         if (proxyService == null) return;
         synchronized (mLauncherProxyServices) {
             for (WeakReference<Object> reference : mLauncherProxyServices) {
-                if (reference.get() == proxyService) return;
+                if (proxyService.equals(reference.get())) return;
             }
             mLauncherProxyServices.add(new WeakReference<>(proxyService));
         }
