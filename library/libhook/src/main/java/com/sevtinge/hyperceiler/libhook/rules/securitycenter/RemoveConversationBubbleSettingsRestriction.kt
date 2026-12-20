@@ -20,42 +20,45 @@ package com.sevtinge.hyperceiler.libhook.rules.securitycenter
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
 import android.util.ArrayMap
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
 import io.github.lingqiqi5211.ezhooktool.core.findMethod
-import io.github.lingqiqi5211.ezhooktool.xposed.dsl.getObjectField
 import io.github.lingqiqi5211.ezhooktool.core.loadClass
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createHook
-import org.lsposed.hiddenapibypass.HiddenApiBypass
+import io.github.lingqiqi5211.ezhooktool.xposed.dsl.getObjectField
 
+/**
+ * Allows all launchable installed apps in SecurityCenter bubble notification settings.
+ */
 class RemoveConversationBubbleSettingsRestriction : BaseHook() {
     @SuppressLint("PrivateApi")
     override fun init() {
-        loadClass("com.miui.bubbles.settings.BubblesSettings").findMethod { name("getDefaultBubbles") }.createHook {
-                before { param ->
-                    val classBubbleApp = loadClass("com.miui.bubbles.settings.BubbleApp")
-                    val arrayMap = ArrayMap<String, Any>()
-                    val mContext =
-                        param.thisObject.getObjectField("mContext") as Context
-                    val mCurrentUserId =
-                        param.thisObject.getObjectField("mCurrentUserId") as Int
-                    val freeformSuggestionList = HiddenApiBypass.invoke(
-                        Class.forName("android.util.MiuiMultiWindowUtils"),
-                        null,
-                        "getFreeformSuggestionList",
-                        mContext
-                    ) as List<*>
-                    if (freeformSuggestionList.isNotEmpty()) {
-                        for (str in freeformSuggestionList) {
-                            val bubbleApp = classBubbleApp.getConstructor(
-                                String::class.java, Int::class.java
-                            ).newInstance(str, mCurrentUserId)
-                            classBubbleApp.getMethod("setChecked", Boolean::class.java)
-                                .invoke(bubbleApp, true)
-                            arrayMap[str as String] = bubbleApp
+        val classBubbleApp = loadClass("com.miui.bubbles.settings.BubbleApp")
+        val bubbleAppCtor = classBubbleApp.getConstructor(String::class.java, Int::class.java)
+        val setChecked = classBubbleApp.getMethod("setChecked", Boolean::class.java)
+
+        loadClass("com.miui.bubbles.settings.BubblesSettings")
+            .findMethod { name("getDefaultBubbles") }
+            .createHook {
+                after { param ->
+                    val context = param.thisObject.getObjectField("mContext") as? Context
+                    if (context != null) {
+                        val userId = param.thisObject.getObjectField("mCurrentUserId") as Int
+                        @Suppress("UNCHECKED_CAST")
+                        val resultMap = (param.result as? ArrayMap<String, Any>) ?: ArrayMap()
+                        val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                        val launchableApps = context.packageManager.queryIntentActivities(launcherIntent, 0)
+                        for (resolveInfo in launchableApps) {
+                            val pkg = resolveInfo.activityInfo?.packageName
+                            if (!pkg.isNullOrEmpty() && !resultMap.containsKey(pkg)) {
+                                val bubbleApp = bubbleAppCtor.newInstance(pkg, userId)
+                                setChecked.invoke(bubbleApp, true)
+                                resultMap[pkg] = bubbleApp
+                            }
                         }
+                        param.result = resultMap
                     }
-                    param.result = arrayMap
                 }
             }
     }
