@@ -18,12 +18,26 @@
 */
 package com.sevtinge.hyperceiler.hooker.securitycenter;
 
+import static com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.Miui.isPad;
+
+import androidx.preference.SwitchPreference;
+
 import com.sevtinge.hyperceiler.core.R;
 import com.sevtinge.hyperceiler.dashboard.DashboardFragment;
 
 public class SidebarSettings extends DashboardFragment {
+    SwitchPreference mUnlockPadSidebar;
+
     @Override
     public int getPreferenceScreenResId() {
         return R.xml.security_center_sidebar;
+    }
+
+    @Override
+    public void initPrefs() {
+        mUnlockPadSidebar = findPreference("prefs_key_security_center_unlock_pad_sidebar");
+        if (mUnlockPadSidebar != null) {
+            mUnlockPadSidebar.setVisible(isPad());
+        }
     }
 }
