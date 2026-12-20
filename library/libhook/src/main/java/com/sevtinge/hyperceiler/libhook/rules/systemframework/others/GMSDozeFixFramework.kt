@@ -307,9 +307,10 @@ object GMSDozeFixFramework : BaseHook() {
                 }
                 val name = chain.args.firstOrNull() as? String
                 if (name == GMS_PACKAGE_NAME || name == GMS_PERSISTENT_PROCESS_NAME) {
-                    return@createInterceptHook true
+                    true
+                } else {
+                    chain.proceed()
                 }
-                chain.proceed()
             }
             Deoptimizers.deoptimize(isInWhiteListMethod)
         } catch (e: Exception) {

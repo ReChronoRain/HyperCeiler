@@ -140,40 +140,43 @@ public class AppRestrict extends BaseHook {
     }
 
     private void restoreProtectedWifiRules(Object firewallService, Map<?, ?> wifiMap) {
-        List<String> keysToRemove = null;
-        List<String> pkgsToAllow = null;
-        for (Map.Entry<?, ?> entry : wifiMap.entrySet()) {
-            if (!(entry.getKey() instanceof String rawKey)) continue;
-            Object rule = entry.getValue();
-            if (rule == null || !"Restrict".equals(String.valueOf(rule))) continue;
-            String realPkg = getRealPackageName(rawKey);
-            if (!PROTECTED_WIFI_PACKAGES.contains(realPkg)) continue;
-            if (keysToRemove == null) {
-                keysToRemove = new ArrayList<>();
-                pkgsToAllow = new ArrayList<>();
-            }
-            keysToRemove.add(rawKey);
-            pkgsToAllow.add(realPkg);
-        }
-        if (keysToRemove == null) return;
+        List<String> keysToRemove = new ArrayList<>();
+        List<String> pkgsToAllow = new ArrayList<>();
+        collectProtectedWifiEntries(wifiMap, keysToRemove, pkgsToAllow);
+        if (keysToRemove.isEmpty()) return;
 
         try {
-            Object firewall = BaseHook.getObjectField(firewallService, "mFirewall");
-            Object allowRule = getFirewallRuleAllow();
-            if (firewall != null && allowRule != null) {
-                for (String pkg : pkgsToAllow) {
-                    BaseHook.callMethod(firewall, "setWifiRule", pkg, allowRule);
-                }
-            }
-            Object wifiConfig = BaseHook.getObjectField(firewallService, "mWifiFirewallConfig");
-            if (wifiConfig != null) {
-                for (String rawKey : keysToRemove) {
-                    BaseHook.callMethod(wifiConfig, "remove", rawKey);
-                }
-            }
-            BaseHook.callMethod(firewallService, "saveRuleDataDelay");
+            applyProtectedWifiRestore(firewallService, keysToRemove, pkgsToAllow);
         } catch (Throwable t) {
             XposedLog.e(TAG, getPackageName(), "Failed to restore protected Wi-Fi rules", t);
         }
+    }
+
+    private void collectProtectedWifiEntries(Map<?, ?> wifiMap, List<String> keysToRemove, List<String> pkgsToAllow) {
+        for (Map.Entry<?, ?> entry : wifiMap.entrySet()) {
+            if (!(entry.getKey() instanceof String rawKey)) continue;
+            if (!"Restrict".equals(String.valueOf(entry.getValue()))) continue;
+            String realPkg = getRealPackageName(rawKey);
+            if (!PROTECTED_WIFI_PACKAGES.contains(realPkg)) continue;
+            keysToRemove.add(rawKey);
+            pkgsToAllow.add(realPkg);
+        }
+    }
+
+    private void applyProtectedWifiRestore(Object firewallService, List<String> keysToRemove, List<String> pkgsToAllow) {
+        Object firewall = BaseHook.getObjectField(firewallService, "mFirewall");
+        Object allowRule = getFirewallRuleAllow();
+        if (firewall != null && allowRule != null) {
+            for (String pkg : pkgsToAllow) {
+                BaseHook.callMethod(firewall, "setWifiRule", pkg, allowRule);
+            }
+        }
+        Object wifiConfig = BaseHook.getObjectField(firewallService, "mWifiFirewallConfig");
+        if (wifiConfig != null) {
+            for (String rawKey : keysToRemove) {
+                BaseHook.callMethod(wifiConfig, "remove", rawKey);
+            }
+        }
+        BaseHook.callMethod(firewallService, "saveRuleDataDelay");
     }
 }

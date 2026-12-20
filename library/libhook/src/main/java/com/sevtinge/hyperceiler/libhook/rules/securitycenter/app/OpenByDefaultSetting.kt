@@ -103,9 +103,11 @@ class OpenByDefaultSetting : BaseHook() {
     }
 
     companion object {
+        private const val EXTRA_PACKAGE_NAME = "package_name"
+
         @JvmStatic
         private fun openDefaultOnClick(activity: Activity): Boolean {
-            val pkgName = activity.intent?.getStringExtra("package_name")
+            val pkgName = activity.intent?.getStringExtra(EXTRA_PACKAGE_NAME)
                 ?.takeIf { it.isNotEmpty() }
                 ?: return false
             XposedLog.d("OpenByDefaultSetting open default: $pkgName")
@@ -178,7 +180,7 @@ class OpenByDefaultSetting : BaseHook() {
 
     // v1, v2
     fun handleActivityOnLoadDataFinish(activity: Activity) {
-        val pkgName = activity.intent?.getStringExtra("package_name")
+        val pkgName = activity.intent?.getStringExtra(EXTRA_PACKAGE_NAME)
             ?.takeIf { it.isNotEmpty() }
             ?: return
         var openDefaultView: View? = null
@@ -260,7 +262,7 @@ class OpenByDefaultSetting : BaseHook() {
     // v3
     fun handleFragmentOnLoadDataFinish(prefFrag: Any) {
         val activity = callMethod(prefFrag, "getActivity") as? Activity ?: return
-        val pkgName = activity.intent?.getStringExtra("package_name")
+        val pkgName = activity.intent?.getStringExtra(EXTRA_PACKAGE_NAME)
             ?.takeIf { it.isNotEmpty() }
             ?: return
         val pref = callMethod(prefFrag, "findPreference", "app_default_pref") ?: return
