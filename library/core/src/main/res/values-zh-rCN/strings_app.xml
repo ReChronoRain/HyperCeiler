@@ -1798,6 +1798,8 @@
     <string name="various_mipad_input_title">输入</string>
     <string name="various_mipad_input_restore_esc_title">恢复 ESC 键功能</string>
     <string name="various_mipad_input_restore_esc_desc">恢复被 Xiaomi Pad 系统强硬射为 \"返回\" 功能的 ESC 键</string>
+    <string name="various_mipad_input_restore_meta_title">恢复 WIN 键功能</string>
+    <string name="various_mipad_input_restore_meta_desc">取消系统对 WIN (Meta) 键及组合键的拦截，避免触发 Dock 栏或快捷键菜单</string>
     <string name="various_mipad_input_disable_bluetooth_title">移除触控笔蓝牙限制</string>
     <string name="various_mipad_input_disable_bluetooth_desc">无需链接小米灵感触控笔的蓝牙即可使用兼容的触控笔</string>
     <string name="various_mipad_input_bluetooth_version_title">驱动版本</string>

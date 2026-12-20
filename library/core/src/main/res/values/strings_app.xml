@@ -1843,6 +1843,8 @@
     <string name="various_mipad_input_title">Input</string>
     <string name="various_mipad_input_restore_esc_title">Restore ESC function</string>
     <string name="various_mipad_input_restore_esc_desc">Restore ESC function which has been hard-mapped to \"Back\" function by Xiaomi Pad system.</string>
+    <string name="various_mipad_input_restore_meta_title">Restore WIN key function</string>
+    <string name="various_mipad_input_restore_meta_desc">Stop the system from intercepting the WIN (Meta) key and its combinations</string>
     <string name="various_mipad_input_disable_bluetooth_title">Remove stylus Bluetooth restriction</string>
     <string name="various_mipad_input_disable_bluetooth_desc">Make all compatible stylus work without the need of Bluetooth connection to official stylus.</string>
     <string name="various_mipad_input_bluetooth_version_title">Driver version</string>
