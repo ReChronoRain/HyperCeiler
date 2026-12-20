@@ -1802,6 +1802,8 @@
     <string name="various_mipad_input_ingore_gesture_desc">忽略触控笔长按按键时的手势</string>
     <string name="various_mipad_input_need_finger_num_title">交换手势所需的手指数量</string>
     <string name="various_mipad_input_need_finger_num_desc">将三指截屏、三指长按区域截屏、三指横向分屏手势更改为四指触发，切换应用手势更改为三指触发</string>
+    <string name="various_mipad_input_disable_three_finger_split_title">禁止三指横划分屏</string>
+    <string name="various_mipad_input_disable_three_finger_split_desc">完全禁用三指横向滑动分屏手势，保留其他多指手势</string>
     <string name="custom_background">自定义弹窗背景</string>
     <string name="custom_background_blur_enabled">背景模糊</string>
     <string name="custom_background_blur_radius">模糊半径</string>
