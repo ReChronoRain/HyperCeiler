@@ -69,19 +69,20 @@ object MediaControlBgFactory : BaseHook() {
     )
 
     val conColorScheme: Constructor<*>? by lazy {
-        val colorSchemeClass = ColorSchemeClass ?: return@lazy null
-        runCatching {
-            Constructors.find(colorSchemeClass)
-                .filterByParamCount(3)
-                .toList()
-                .first { it.parameterTypes.firstOrNull() == WallpaperColors::class.java }
-        }.getOrElse {
+        ColorSchemeClass?.let { colorSchemeClass ->
             runCatching {
                 Constructors.find(colorSchemeClass)
-                    .filterByParamCount(2)
+                    .filterByParamCount(3)
                     .toList()
                     .first { it.parameterTypes.firstOrNull() == WallpaperColors::class.java }
-            }.getOrNull()
+            }.getOrElse {
+                runCatching {
+                    Constructors.find(colorSchemeClass)
+                        .filterByParamCount(2)
+                        .toList()
+                        .first { it.parameterTypes.firstOrNull() == WallpaperColors::class.java }
+                }.getOrNull()
+            }
         }
     }
 

@@ -59,40 +59,40 @@ object RedirectToNotificationChannelSetting : BaseHook() {
             .createHook {
                 after { param ->
                     val menuRow = param.thisObject
-                    val mSbn =
-                        menuRow.getObjectFieldOrNullAs<StatusBarNotification>("mSbn") ?: return@after
-                    val mInfoItem =
-                        menuRow.getObjectFieldOrNull("mInfoItem") ?: return@after
-                    val mIcon = mInfoItem.getObjectFieldOrNullAs<ImageView>("mIcon") ?: return@after
-                    mIcon.setOnClickListener {
-                        val currentSbn =
-                            menuRow.getObjectFieldOrNullAs<StatusBarNotification>("mSbn") ?: mSbn
-                        val context = resolveMenuContext(menuRow)
-                        runCatching {
-                            menuRow.getObjectFieldOrNull("mBlendBlurController")?.let {
-                                callMethod(it, "onShadeActivityTransition")
+                    val mSbn = menuRow.getObjectFieldOrNullAs<StatusBarNotification>("mSbn")
+                    val mInfoItem = menuRow.getObjectFieldOrNull("mInfoItem")
+                    val mIcon = mInfoItem?.getObjectFieldOrNullAs<ImageView>("mIcon")
+                    if (mSbn != null && mIcon != null) {
+                        mIcon.setOnClickListener {
+                            val currentSbn =
+                                menuRow.getObjectFieldOrNullAs<StatusBarNotification>("mSbn") ?: mSbn
+                            val context = resolveMenuContext(menuRow)
+                            runCatching {
+                                menuRow.getObjectFieldOrNull("mBlendBlurController")?.let {
+                                    callMethod(it, "onShadeActivityTransition")
+                                }
                             }
-                        }
-                        startChannelNotificationSettings(context, currentSbn)
-                        runCatching {
-                            val modalController =
-                                menuRow.getObjectFieldOrNull("mModalController")
-                                    ?: clazzModalController?.let { Dependency.getDependencyInner(it) }
-                            if (modalController != null) {
-                                callMethod(
-                                    modalController, "animExitModal", 50L, true, "MORE", false
-                                )
+                            startChannelNotificationSettings(context, currentSbn)
+                            runCatching {
+                                val modalController =
+                                    menuRow.getObjectFieldOrNull("mModalController")
+                                        ?: clazzModalController?.let { Dependency.getDependencyInner(it) }
+                                if (modalController != null) {
+                                    callMethod(
+                                        modalController, "animExitModal", 50L, true, "MORE", false
+                                    )
+                                }
+                                val commandQueue =
+                                    modalController?.getObjectFieldOrNull("commandQueue")
+                                        ?: clazzCommandQueue?.let { Dependency.getDependencyInner(it) }
+                                if (commandQueue != null) {
+                                    callMethod(
+                                        commandQueue, "animateCollapsePanels", 0, false
+                                    )
+                                }
+                            }.onFailure {
+                                XposedLog.w(TAG, lpparam.packageName, "RedirectToNotificationChannelSetting: ", it)
                             }
-                            val commandQueue =
-                                modalController?.getObjectFieldOrNull("commandQueue")
-                                    ?: clazzCommandQueue?.let { Dependency.getDependencyInner(it) }
-                            if (commandQueue != null) {
-                                callMethod(
-                                    commandQueue, "animateCollapsePanels", 0, false
-                                )
-                            }
-                        }.onFailure {
-                            XposedLog.w(TAG, lpparam.packageName, "RedirectToNotificationChannelSetting: ", it)
                         }
                     }
                 }
@@ -183,9 +183,12 @@ object RedirectToNotificationChannelSetting : BaseHook() {
         }
         val startedAsUser = runCatching {
             val userHandleCurrent = getStaticObjectField(UserHandle::class.java, "CURRENT") as? UserHandle
-                ?: return@runCatching false
-            callMethod(context, "startActivityAsUser", intent, userHandleCurrent)
-            true
+            if (userHandleCurrent != null) {
+                callMethod(context, "startActivityAsUser", intent, userHandleCurrent)
+                true
+            } else {
+                false
+            }
         }.getOrDefault(false)
         if (!startedAsUser) {
             context.startActivity(intent)

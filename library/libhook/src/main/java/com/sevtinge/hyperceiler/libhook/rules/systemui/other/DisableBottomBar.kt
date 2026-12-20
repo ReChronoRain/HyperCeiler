@@ -53,7 +53,7 @@ object DisableBottomBar : BaseHook() {
             decorationBottomClass?.findMethodOrNull { name("shouldShowCaption") }
                 ?.createHook {
                     before {
-                        val mode = it.thisObject.getObjectFieldOrNullAs<Int>("mWindowingMode") ?: return@before
+                        val mode = it.thisObject.getObjectFieldOrNullAs<Int>("mWindowingMode")
                         if (mode == WINDOWING_MODE_FREEFORM) {
                             it.result = false
                         }
@@ -63,20 +63,19 @@ object DisableBottomBar : BaseHook() {
             decorationBottomClass?.findMethodOrNull { name("getBottomCaptionHeight") }
                 ?.createHook {
                     after {
-                        val mode = it.thisObject.getObjectFieldOrNullAs<Int>("mWindowingMode") ?: return@after
-                        val host = it.thisObject.getObjectFieldOrNull("mMiuiDecorationRootViewHost") ?: return@after
-                        val view = host.getObjectFieldOrNullAs<View>("mMiuiDecorationBottomView")
-                            ?: host.getObjectFieldOrNullAs<View>("mRootView")
-                            ?: return@after
-
-                        val desiredAlpha = if (mode == WINDOWING_MODE_FREEFORM) 0f else 1f
-
-                        val prev = lastAlpha[view]
-                        if (prev != null && prev == desiredAlpha) return@after
-                        lastAlpha[view] = desiredAlpha
-
-                        view.post {
-                            view.alpha = desiredAlpha
+                        val mode = it.thisObject.getObjectFieldOrNullAs<Int>("mWindowingMode")
+                        val host = it.thisObject.getObjectFieldOrNull("mMiuiDecorationRootViewHost")
+                        val view = host?.getObjectFieldOrNullAs<View>("mMiuiDecorationBottomView")
+                            ?: host?.getObjectFieldOrNullAs<View>("mRootView")
+                        if (mode != null && view != null) {
+                            val desiredAlpha = if (mode == WINDOWING_MODE_FREEFORM) 0f else 1f
+                            val prev = lastAlpha[view]
+                            if (prev == null || prev != desiredAlpha) {
+                                lastAlpha[view] = desiredAlpha
+                                view.post {
+                                    view.alpha = desiredAlpha
+                                }
+                            }
                         }
                     }
                 }

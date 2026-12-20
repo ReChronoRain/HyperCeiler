@@ -92,6 +92,24 @@ public class NotificationFreeform extends BaseHook {
     }
 
     private boolean hookMiniWindowSlideAllowList() {
+        Method canSlideMethod = findCanSlideMethod();
+        if (canSlideMethod == null) {
+            return false;
+        }
+        hookMethod(canSlideMethod, new IMethodHook() {
+            @Override
+            public void before(HookParam param) {
+                Object settingsManager = getObjectField(param.getThisObject(), "notificationSettingsManager");
+                if (settingsManager != null) {
+                    wrapSlideAllowListField(settingsManager, "mAllowNotificationSlide");
+                    wrapSlideAllowListField(settingsManager, "mAllowNotificationSlideLocal");
+                }
+            }
+        });
+        return true;
+    }
+
+    private Method findCanSlideMethod() {
         Class<?> managerClass = findClassIfExists(
                 "com.android.systemui.statusbar.notification.policy.AppMiniWindowManagerImpl"
         );
@@ -99,45 +117,27 @@ public class NotificationFreeform extends BaseHook {
                 "com.miui.systemui.notification.NotificationSettingsManager"
         );
         if (managerClass == null || settingsManagerClass == null) {
-            return false;
+            return null;
         }
-        Method canSlideMethod = findMethodExactIfExists(
+        boolean hasFields = findFieldIfExists(managerClass, "notificationSettingsManager") != null
+                && findFieldIfExists(settingsManagerClass, "mAllowNotificationSlide") != null
+                && findFieldIfExists(settingsManagerClass, "mAllowNotificationSlideLocal") != null;
+        if (!hasFields) {
+            return null;
+        }
+        return findMethodExactIfExists(
                 managerClass,
                 "canNotificationSlide",
                 String.class,
                 PendingIntent.class
         );
-        if (canSlideMethod == null
-                || findFieldIfExists(managerClass, "notificationSettingsManager") == null
-                || findFieldIfExists(settingsManagerClass, "mAllowNotificationSlide") == null
-                || findFieldIfExists(settingsManagerClass, "mAllowNotificationSlideLocal") == null) {
-            return false;
+    }
+
+    private void wrapSlideAllowListField(Object settingsManager, String fieldName) {
+        Object existing = getObjectField(settingsManager, fieldName);
+        if (!(existing instanceof AllowAllSlideList)) {
+            List<?> source = existing instanceof List<?> list ? list : null;
+            setObjectField(settingsManager, fieldName, new AllowAllSlideList(source));
         }
-        hookMethod(canSlideMethod, new IMethodHook() {
-            @Override
-            public void before(HookParam param) {
-                Object settingsManager = getObjectField(param.getThisObject(), "notificationSettingsManager");
-                if (settingsManager == null) {
-                    return;
-                }
-                Object cloudList = getObjectField(settingsManager, "mAllowNotificationSlide");
-                if (!(cloudList instanceof AllowAllSlideList)) {
-                    setObjectField(
-                            settingsManager,
-                            "mAllowNotificationSlide",
-                            new AllowAllSlideList(cloudList instanceof List ? (List<?>) cloudList : null)
-                    );
-                }
-                Object localList = getObjectField(settingsManager, "mAllowNotificationSlideLocal");
-                if (!(localList instanceof AllowAllSlideList)) {
-                    setObjectField(
-                            settingsManager,
-                            "mAllowNotificationSlideLocal",
-                            new AllowAllSlideList(localList instanceof List ? (List<?>) localList : null)
-                    );
-                }
-            }
-        });
-        return true;
     }
 }

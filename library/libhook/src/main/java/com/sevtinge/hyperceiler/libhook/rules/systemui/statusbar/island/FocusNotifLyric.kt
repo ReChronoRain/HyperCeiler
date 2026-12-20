@@ -196,9 +196,10 @@ object FocusNotifLyric : MusicBaseHook() {
                     before { param ->
                         val obj = param.thisObject
                         // 访问字段 "$authBundle"
-                        val bundle = obj.getObjectFieldOrNull($$"$authBundle") as? Bundle ?: return@before
-                        XposedLog.d(TAG, "authBundle result_code:${bundle.getInt("result_code", 114514)}")
-                        bundle.putInt("result_code", 0)
+                        (obj.getObjectFieldOrNull($$"$authBundle") as? Bundle)?.let { bundle ->
+                            XposedLog.d(TAG, "authBundle result_code:${bundle.getInt("result_code", 114514)}")
+                            bundle.putInt("result_code", 0)
+                        }
                     }
                 }
         }.onFailure {

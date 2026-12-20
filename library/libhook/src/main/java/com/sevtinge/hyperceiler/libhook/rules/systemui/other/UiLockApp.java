@@ -574,8 +574,7 @@ public class UiLockApp extends BaseHook {
                 Method setCaptionVisibility = findMethodExactIfExists(
                     decor.getClass(), "setCaptionVisibility", new Class<?>[]{boolean.class});
                 if (setCaptionVisibility != null) {
-                    setCaptionVisibility.setAccessible(true);
-                    setCaptionVisibility.invoke(decor, !isLocked);
+                    callMethod(decor, "setCaptionVisibility", !isLocked);
                     continue;
                 }
                 boolean visible = !isLocked;
@@ -583,8 +582,7 @@ public class UiLockApp extends BaseHook {
                     Method shouldShowCaption = findMethodExactIfExists(
                         decor.getClass(), "shouldShowCaption", new Class<?>[0]);
                     if (shouldShowCaption != null) {
-                        shouldShowCaption.setAccessible(true);
-                        visible = Boolean.TRUE.equals(shouldShowCaption.invoke(decor));
+                        visible = Boolean.TRUE.equals(callMethod(decor, "shouldShowCaption"));
                     }
                 }
                 try {

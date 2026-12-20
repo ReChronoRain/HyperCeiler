@@ -25,20 +25,23 @@ import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createAfterHook
 import org.json.JSONObject
 
 object FlashLightNotificationColor : BaseHook() {
+    private const val METHOD_GET_EXTRA_MIUI_FOCUS_PARAM = "getExtraMiuiFocusParam"
+
     override fun init() {
         val targetClass = loadClassOrNull("miui.systemui.flashlight.NotificationManager")
-            ?.takeIf { it.findMethodOrNull { name("getExtraMiuiFocusParam") } != null }
+            ?.takeIf { it.findMethodOrNull { name(METHOD_GET_EXTRA_MIUI_FOCUS_PARAM) } != null }
             ?: loadClassOrNull("miui.systemui.flashlight.MiFlashlightManager")
-                ?.takeIf { it.findMethodOrNull { name("getExtraMiuiFocusParam") } != null }
+                ?.takeIf { it.findMethodOrNull { name(METHOD_GET_EXTRA_MIUI_FOCUS_PARAM) } != null }
             ?: return
 
-        val targetMethod = targetClass.findMethodOrNull { name("getExtraMiuiFocusParam") } ?: return
+        val targetMethod = targetClass.findMethodOrNull { name(METHOD_GET_EXTRA_MIUI_FOCUS_PARAM) } ?: return
         runCatching { deoptimizeMethods(targetClass, "showNotification") }
 
         targetMethod.createAfterHook { param ->
-            val raw = param.result as? String ?: return@createAfterHook
-            stripHardcodedColors(raw)?.let { updated ->
-                param.result = updated
+            (param.result as? String)?.let { raw ->
+                stripHardcodedColors(raw)?.let { updated ->
+                    param.result = updated
+                }
             }
         }
     }
@@ -46,29 +49,29 @@ object FlashLightNotificationColor : BaseHook() {
     private fun stripHardcodedColors(raw: String): String? {
         return runCatching {
             val root = JSONObject(raw)
-            val paramV2 = root.optJSONObject("param_v2") ?: return@runCatching null
+            root.optJSONObject("param_v2")?.let { paramV2 ->
+                paramV2.optJSONObject("baseInfo")?.apply {
+                    put("colorTitle", "")
+                    put("colorContent", "")
+                    put("colorSubContent", "")
+                }
 
-            paramV2.optJSONObject("baseInfo")?.apply {
-                put("colorTitle", "")
-                put("colorContent", "")
-                put("colorSubContent", "")
-            }
+                paramV2.optJSONObject("bgInfo")?.apply {
+                    put("colorBg", "")
+                }
 
-            paramV2.optJSONObject("bgInfo")?.apply {
-                put("colorBg", "")
-            }
-
-            paramV2.optJSONArray("actions")?.let { actions ->
-                for (i in 0 until actions.length()) {
-                    actions.optJSONObject(i)?.apply {
-                        remove("actionTitleColor")
-                        remove("actionBgColor")
-                        remove("actionBgPressColor")
+                paramV2.optJSONArray("actions")?.let { actions ->
+                    for (i in 0 until actions.length()) {
+                        actions.optJSONObject(i)?.apply {
+                            remove("actionTitleColor")
+                            remove("actionBgColor")
+                            remove("actionBgPressColor")
+                        }
                     }
                 }
-            }
 
-            root.toString()
+                root.toString()
+            }
         }.getOrNull()
     }
 }
