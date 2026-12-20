@@ -36,6 +36,9 @@ extern "C" void hc_home_diagnostic_sample();
 #include "home_layout_config.h"
 #include "home_back_gesture.h"
 #include "home_back_region_hooks.h"
+#ifndef HYPERCEILER_HYOS_BACKEND
+#include "home_slideup_search.h"
+#endif
 #ifdef HYPERCEILER_HYOS_BACKEND
 #include "targets/hyos/hyos_control.h"
 #include "home_startup.h"
@@ -4664,6 +4667,16 @@ bool sync_dock_titles(bool enabled) {
     return applied;
 }
 
+void sync_slideup_search(const home_layout::Config &config) {
+#ifndef HYPERCEILER_HYOS_BACKEND
+    const bool enabled = (config.policies & home_layout::kSlideUpSearchPolicy) != 0;
+    home_slideup::set_enabled(enabled);
+    if (enabled) home_slideup::install(g_hook_function);
+#else
+    (void)config;
+#endif
+}
+
 bool sync_folder_auto_close(bool enabled) {
     if (g_auto_close_busy.test_and_set(std::memory_order_acquire)) return false;
     struct Release { ~Release() { g_auto_close_busy.clear(std::memory_order_release); } } release;
@@ -6103,6 +6116,7 @@ void *worker(void *) {
     if (queried) {
         sync_title_config(config);
         if(!config.dock_show_title)(void)sync_dock_titles(false);
+        sync_slideup_search(config);
     }
     if (!queried && !has_direct_request()) {
         __android_log_print(ANDROID_LOG_WARN, kTag,
@@ -6178,7 +6192,7 @@ void *worker(void *) {
         || config.tweaks.fold_enabled || config.tweaks.icon_scale_enabled
         || config.object_scales[0].enabled || config.object_scales[1].enabled || config.object_scales[2].enabled
         || config.object_scales[3].enabled || config.object_scales[4].enabled
-        || config.recent.requested() || (config.policies&home_layout::kDismissAnimationPolicy) || config.drawer_hide_search || config.dock_horizontal!=0 || config.infinite_scroll
+        || config.recent.requested() || (config.policies&home_layout::kDismissAnimationPolicy) || (config.policies&home_layout::kSlideUpSearchPolicy) || config.drawer_hide_search || config.dock_horizontal!=0 || config.infinite_scroll
         || shortcut_actions_requested(config)
         || hyperceiler_home_prestart_disabled() || hc_recents_haptic_enabled()
         || config.tweaks.recents_hide_clear || config.tweaks.recents_no_clear
@@ -6774,6 +6788,7 @@ void *worker(void *) {
                 (void) sync_widget_move(config.widget_allow_move);
                 (void) sync_folder_auto_close(config.folder_auto_close);
                 (void) sync_dock_titles(config.dock_show_title);
+                sync_slideup_search(config);
                 (void) knobs_changed;
             }
             resume_sync = false;
@@ -8767,6 +8782,7 @@ void prime_home_layout_knobs(HookFunction hook, UnhookFunction unhook) {
         (void) sync_widget_move(config.widget_allow_move);
         (void) sync_folder_auto_close(config.folder_auto_close);
         (void) sync_dock_titles(config.dock_show_title);
+        sync_slideup_search(config);
     }
     g_loader_prime_finished.store(true, std::memory_order_release);
 }

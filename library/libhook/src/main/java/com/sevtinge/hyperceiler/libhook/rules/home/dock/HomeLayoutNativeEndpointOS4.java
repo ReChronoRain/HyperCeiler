@@ -58,6 +58,7 @@ public final class HomeLayoutNativeEndpointOS4 {
     private static final long SHORTCUT_MENU_POLICY = 4;
     private static final long SHARE_APK_POLICY = 8;
     private static final long FREEFORM_SHORTCUT_POLICY = 16;
+    private static final long SLIDEUP_SEARCH_POLICY = 32;
     private static final long SHORTCUT_ACTION_POLICIES = SHARE_APK_POLICY | FREEFORM_SHORTCUT_POLICY;
     private static final String DESCRIPTOR = "android.view.IWindowManager";
     /**
@@ -233,6 +234,7 @@ public final class HomeLayoutNativeEndpointOS4 {
             || HomeLayoutPrefsSnapshot.FREEFORM_SHORTCUT_KEY.equals(key)
             || HomeLayoutPrefsSnapshot.SHARE_APK_KEY.equals(key)
             || HomeLayoutPrefsSnapshot.SHORTCUT_MENU_KEY.equals(key)
+            || HomeLayoutPrefsSnapshot.SLIDEUP_SEARCH_KEY.equals(key)
             || HomeLayoutPrefsSnapshot.RECENT_ICON_KEY.equals(key)
             || HomeLayoutPrefsSnapshot.RECENT_TEXT_KEY.equals(key)
             || HomeLayoutPrefsSnapshot.INFINITE_KEY.equals(key)
@@ -638,7 +640,8 @@ public final class HomeLayoutNativeEndpointOS4 {
             int colorOverride = extras.getInt(colorKey, -1);
             if (colorOverride == 0 || colorOverride == 1) values.put(colorKey, colorOverride);
             for (String key : new String[] {HomeLayoutPrefsSnapshot.SHORTCUT_MENU_KEY,
-                    HomeLayoutPrefsSnapshot.SHARE_APK_KEY, HomeLayoutPrefsSnapshot.FREEFORM_SHORTCUT_KEY}) {
+                    HomeLayoutPrefsSnapshot.SHARE_APK_KEY, HomeLayoutPrefsSnapshot.FREEFORM_SHORTCUT_KEY,
+                    HomeLayoutPrefsSnapshot.SLIDEUP_SEARCH_KEY}) {
                 if (extras.getInt(key, 0) == 1) values.put(key, 1);
             }
         }
@@ -1164,7 +1167,7 @@ public final class HomeLayoutNativeEndpointOS4 {
                 return denied("title size out of range");
             }
             if (read.dockHorizontalDelta() < -20 || read.dockHorizontalDelta() > 80) return denied("dock horizontal margin out of range");
-            if ((read.policies() & ~(3L | SHORTCUT_MENU_POLICY | SHORTCUT_ACTION_POLICIES)) != 0) return denied("unsupported layout policy bits");
+            if ((read.policies() & ~(3L | SHORTCUT_MENU_POLICY | SHORTCUT_ACTION_POLICIES | SLIDEUP_SEARCH_POLICY)) != 0) return denied("unsupported layout policy bits");
             final Snapshot accepted = new Snapshot(ACK, read.gridEnabled(), read.cellX(), read.cellY(),
             read.knobEnabled(), read.knobDeltaDp(), read.tweaks(), read.title(), read.customTitles(),
             read.widgetAllowMove(), read.folder().clone(), read.backGesture().clone(), read.folderAutoClose(), read.objectScales().clone(), read.dockShowTitle(), read.recent().clone(), read.drawerHideSearch(), read.policies(), read.dockHorizontalDelta(), read.infiniteScroll(), read.titleForceWhite());
@@ -1276,7 +1279,8 @@ public final class HomeLayoutNativeEndpointOS4 {
                 | (readBoolean(values, HomeLayoutPrefsSnapshot.DISMISS_KEY, false) ? 2L : 0L)
                 | (readBoolean(values, HomeLayoutPrefsSnapshot.SHORTCUT_MENU_KEY, false) ? SHORTCUT_MENU_POLICY : 0L)
                 | (readBoolean(values, HomeLayoutPrefsSnapshot.SHARE_APK_KEY, false) ? SHARE_APK_POLICY : 0L)
-                | (readBoolean(values, HomeLayoutPrefsSnapshot.FREEFORM_SHORTCUT_KEY, false) ? FREEFORM_SHORTCUT_POLICY : 0L),
+                | (readBoolean(values, HomeLayoutPrefsSnapshot.FREEFORM_SHORTCUT_KEY, false) ? FREEFORM_SHORTCUT_POLICY : 0L)
+                | (readBoolean(values, HomeLayoutPrefsSnapshot.SLIDEUP_SEARCH_KEY, false) ? SLIDEUP_SEARCH_POLICY : 0L),
             readDockHorizontal(values), readBoolean(values, HomeLayoutPrefsSnapshot.INFINITE_KEY, false), overrideColor && color == -1);
     }
 
