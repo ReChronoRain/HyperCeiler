@@ -49,20 +49,47 @@ public final class RestoreLocalThemeImport extends BaseHook {
 
     @Override
     public void init() {
+        Targets targets;
+        try {
+            targets = resolveTargets();
+        } catch (ReflectiveOperationException | IllegalStateException error) {
+            if (hasNativeImportSupport()) {
+                XposedLog.i(TAG, getPackageName(),
+                    "Local theme import footer already managed natively; skipping hook");
+                return;
+            }
+            XposedLog.i(TAG, getPackageName(),
+                "Local theme import restoration targets unavailable; skipping hook");
+            return;
+        }
         List<HookHandle> handles = new ArrayList<>();
         try {
-            Targets targets = resolveTargets();
             handles.add(Objects.requireNonNull(hookFooter(targets)));
             handles.add(Objects.requireNonNull(hookVisibility(targets.show())));
             handles.add(Objects.requireNonNull(hookVisibility(targets.hide())));
             // The footer builder may be inlined into this known caller.
             if (!xposed().deoptimize(targets.refresh())) {
-                throw new IllegalStateException("Cannot deoptimize local theme refresh");
+                rollback(handles);
+                XposedLog.w(TAG, getPackageName(), "Cannot deoptimize local theme refresh");
             }
         } catch (Throwable error) {
             rollback(handles);
             throw new IllegalStateException("Local theme import restoration unavailable", error);
         }
+    }
+
+    private boolean hasNativeImportSupport() {
+        Class<?> fragment = findClassIfExists(FRAGMENT);
+        if (fragment == null) {
+            return false;
+        }
+        int viewFieldCount = 0;
+        for (java.lang.reflect.Field field : fragment.getDeclaredFields()) {
+            if (field.getType() == View.class) {
+                viewFieldCount++;
+            }
+        }
+        return viewFieldCount >= 2;
     }
 
     private static void rollback(List<HookHandle> handles) {
