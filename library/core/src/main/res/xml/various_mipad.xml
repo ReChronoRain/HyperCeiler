@@ -58,6 +58,12 @@
             android:defaultValue="false" />
 
         <SwitchPreference
+            android:title="@string/various_mipad_input_disable_three_finger_split_title"
+            android:summary="@string/various_mipad_input_disable_three_finger_split_desc"
+            android:key="prefs_key_mipad_input_disable_three_finger_split"
+            android:defaultValue="false" />
+
+        <SwitchPreference
             android:title="@string/various_mipad_input_disable_bluetooth_title"
             android:summary="@string/various_mipad_input_disable_bluetooth_desc"
             android:key="prefs_key_mipad_input_disable_bluetooth_new"
