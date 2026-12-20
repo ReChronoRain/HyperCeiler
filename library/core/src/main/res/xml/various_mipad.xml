@@ -28,6 +28,24 @@
             android:defaultValue="false" />
 
         <SwitchPreference
+            android:title="@string/various_mipad_input_restore_meta_title"
+            android:summary="@string/various_mipad_input_restore_meta_desc"
+            android:key="prefs_key_mipad_input_restore_meta"
+            android:defaultValue="false" />
+
+        <SwitchPreference
+            android:title="@string/various_mipad_input_disable_alt_tab_title"
+            android:summary="@string/various_mipad_input_disable_alt_tab_desc"
+            android:key="prefs_key_mipad_input_disable_alt_tab"
+            android:defaultValue="false" />
+
+        <SwitchPreference
+            android:title="@string/various_mipad_input_disable_keyboard_shortcuts_title"
+            android:summary="@string/various_mipad_input_disable_keyboard_shortcuts_desc"
+            android:key="prefs_key_mipad_input_disable_keyboard_shortcuts"
+            android:defaultValue="false" />
+
+        <SwitchPreference
             android:title="@string/various_mipad_input_ingore_gesture_title"
             android:summary="@string/various_mipad_input_ingore_gesture_desc"
             android:key="prefs_key_mipad_input_ingore_gesture"
