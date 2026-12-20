@@ -33,6 +33,8 @@ import android.graphics.Paint
 import android.graphics.Shader
 import android.graphics.drawable.Icon
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.Base64
 import android.util.TypedValue
 import android.view.View
@@ -138,27 +140,71 @@ abstract class MusicBaseHook : BaseHook() {
         }
     }
 
+    private val registerRetryDelaysMs = longArrayOf(500L, 1500L, 3000L, 5000L, 10000L, 15000L)
+    private val registerHandler by lazy { Handler(Looper.getMainLooper()) }
+    private var registerAttempt = 0
+    private var registerRetryRunnable: Runnable? = null
     private var lyricReceiverRegistered = false
+    private var hotReloadCleanupRegistered = false
 
     init {
         com.sevtinge.hyperceiler.libhook.base.BaseHook.runOnApplicationAttach {
+            ensureHotReloadCleanup()
+            registerAttempt = 0
             registerLyricReceiver()
         }
+    }
+
+    private fun ensureHotReloadCleanup() {
+        if (hotReloadCleanupRegistered) return
+        hotReloadCleanupRegistered = true
+        BaseHook.registerHotReloadCleanup {
+            registerRetryRunnable?.let(registerHandler::removeCallbacks)
+            registerRetryRunnable = null
+            if (lyricReceiverRegistered) {
+                runCatching { SuperLyricHelper.unregisterReceiver(receiver) }
+                lyricReceiverRegistered = false
+            }
+            hotReloadCleanupRegistered = false
+        }
+    }
+
+    private fun scheduleLyricRegisterRetry(reason: String) {
+        if (lyricReceiverRegistered || registerRetryRunnable != null) return
+        if (registerAttempt >= registerRetryDelaysMs.size) {
+            XposedLog.w(TAG, lpparam.packageName, "SuperLyric receiver registration gave up after $registerAttempt retries: $reason")
+            return
+        }
+        val delayMs = registerRetryDelaysMs[registerAttempt++]
+        XposedLog.d(TAG, lpparam.packageName, "SuperLyric receiver deferred ($reason), retrying in ${delayMs}ms (#$registerAttempt)")
+        val task = Runnable {
+            registerRetryRunnable = null
+            registerLyricReceiver()
+        }
+        registerRetryRunnable = task
+        registerHandler.postDelayed(task, delayMs)
     }
 
     private fun registerLyricReceiver() {
         if (lyricReceiverRegistered) return
         runCatching {
+            if (!SuperLyricHelper.isAvailable()) {
+                scheduleLyricRegisterRetry("service unavailable")
+                return
+            }
             SuperLyricHelper.registerReceiver(receiver)
-            lyricReceiverRegistered = true
-            BaseHook.registerHotReloadCleanup {
-                if (lyricReceiverRegistered) {
-                    SuperLyricHelper.unregisterReceiver(receiver)
-                    lyricReceiverRegistered = false
-                }
+            if (SuperLyricHelper.isReceiverRegistered(receiver)) {
+                lyricReceiverRegistered = true
+                registerAttempt = 0
+                registerRetryRunnable?.let(registerHandler::removeCallbacks)
+                registerRetryRunnable = null
+                XposedLog.d(TAG, lpparam.packageName, "SuperLyric receiver registered")
+            } else {
+                scheduleLyricRegisterRetry("receiver not registered yet")
             }
         }.onFailure {
-            XposedLog.e(TAG, lpparam.packageName, "registerLyricListener not found: ${it.message}")
+            XposedLog.e(TAG, lpparam.packageName, "registerLyricListener failed: ${it.message}")
+            scheduleLyricRegisterRetry(it.javaClass.simpleName)
         }
     }
 
