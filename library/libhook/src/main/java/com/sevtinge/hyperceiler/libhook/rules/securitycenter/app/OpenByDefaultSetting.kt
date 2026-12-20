@@ -34,9 +34,7 @@ import com.sevtinge.hyperceiler.libhook.R
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
 import io.github.lingqiqi5211.ezhooktool.xposed.java.IMethodHook
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.tool.AppsTool
-import io.github.lingqiqi5211.ezhooktool.core.newInstanceAuto
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.tool.getIdByName
-import io.github.lingqiqi5211.ezhooktool.xposed.EzXposed.appContext
 import io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam
 import java.lang.reflect.Method
 
@@ -52,24 +50,22 @@ class OpenByDefaultSetting : BaseHook() {
         return true
     }
 
-    private val domainVerificationManager: DomainVerificationManager by lazy(LazyThreadSafetyMode.NONE) {
-        appContext.getSystemService(
-            DomainVerificationManager::class.java
-        )
-    }
-    private val moduleContext by lazy {
-        AppsTool.getModuleRes(appContext)
-    }
-
-    private fun getOpenDefaultState(pkgName: String): String {
-        val isLinkHandlingAllowed = domainVerificationManager.getDomainVerificationUserState(
-            pkgName
-        )?.isLinkHandlingAllowed ?: false
+    private fun getOpenDefaultState(context: Context, pkgName: String): String {
+        val hostContext = context.applicationContext ?: context
+        val domainVerificationManager =
+            hostContext.getSystemService(DomainVerificationManager::class.java)
+        val isLinkHandlingAllowed = runCatching {
+            domainVerificationManager?.getDomainVerificationUserState(pkgName)?.isLinkHandlingAllowed
+        }.getOrNull() ?: false
         val subTextId =
             if (isLinkHandlingAllowed) R.string.app_link_open_always else R.string.app_link_open_never
-        return moduleContext.getString(subTextId)
+        return AppsTool.getModuleRes(hostContext).getString(subTextId)
     }
-    private fun getOpenDefaultTitle(): String = moduleContext.getString(R.string.open_by_default)
+
+    private fun getOpenDefaultTitle(context: Context): String {
+        val hostContext = context.applicationContext ?: context
+        return AppsTool.getModuleRes(hostContext).getString(R.string.open_by_default)
+    }
 
     private val appDetailsViewClass by lazy<Class<*>>(LazyThreadSafetyMode.NONE) {
         // getClassData 很便宜，不需要前置
@@ -99,7 +95,7 @@ class OpenByDefaultSetting : BaseHook() {
                 matcher {
                     addEqString("enter_way")
                     returnType = "void"
-                    paramTypes = listOf("", "")
+                    paramCount = 2
                 }
                 findFirst = true
             }.single()
@@ -108,8 +104,10 @@ class OpenByDefaultSetting : BaseHook() {
 
     companion object {
         @JvmStatic
-        private fun openDefaultOnClick(activity: Activity) {
-            val pkgName = activity.intent.getStringExtra("package_name")!!
+        private fun openDefaultOnClick(activity: Activity): Boolean {
+            val pkgName = activity.intent?.getStringExtra("package_name")
+                ?.takeIf { it.isNotEmpty() }
+                ?: return false
             XposedLog.d("OpenByDefaultSetting open default: $pkgName")
             val intent = Intent().apply {
                 action = Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS
@@ -119,6 +117,7 @@ class OpenByDefaultSetting : BaseHook() {
                 addFlags(Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
             }
             activity.startActivity(intent)
+            return true
         }
     }
 
@@ -145,14 +144,16 @@ class OpenByDefaultSetting : BaseHook() {
             // v1, v2
             hookMethod(onLoadDataFinishMethod, object : IMethodHook {
                 override fun after(param: HookParam) {
-                    handleActivityOnLoadDataFinish(param.thisObject as Activity)
+                    val activity = param.thisObject as? Activity ?: return
+                    handleActivityOnLoadDataFinish(activity)
                 }
             })
         } else {
             // v3
             hookMethod(onLoadDataFinishMethod, object : IMethodHook {
                 override fun after(param: HookParam) {
-                    handleFragmentOnLoadDataFinish(param.thisObject)
+                    val fragment = param.thisObject ?: return
+                    handleFragmentOnLoadDataFinish(fragment)
                 }
             })
 
@@ -162,11 +163,13 @@ class OpenByDefaultSetting : BaseHook() {
                 "androidx.preference.Preference",
                 object : IMethodHook {
                     override fun before(param: HookParam) {
-                        val pref = param.args[0]
+                        val pref = param.args[0] ?: return
                         if (callMethod(pref, "getKey") == "app_default_pref") {
-                            val prefFrag = callMethod(param.thisObject, "requireActivity") as Activity
-                            openDefaultOnClick(prefFrag)
-                            param.result = true
+                            val fragment = param.thisObject ?: return
+                            val activity = callMethod(fragment, "getActivity") as? Activity ?: return
+                            if (openDefaultOnClick(activity)) {
+                                param.result = true
+                            }
                         }
                     }
                 })
@@ -175,39 +178,45 @@ class OpenByDefaultSetting : BaseHook() {
 
     // v1, v2
     fun handleActivityOnLoadDataFinish(activity: Activity) {
+        val pkgName = activity.intent?.getStringExtra("package_name")
+            ?.takeIf { it.isNotEmpty() }
+            ?: return
         var openDefaultView: View? = null
         val default_id =
-            appContext.getIdByName("am_detail_default", "id", appContext.packageName)
+            activity.getIdByName("am_detail_default", "id", activity.packageName)
         if (default_id != 0) {
             openDefaultView = activity.findViewById(default_id)
         }
         // v2
-        openDefaultView = openDefaultView ?: createOpenDefaultView(activity)
+        openDefaultView = openDefaultView ?: createOpenDefaultView(activity) ?: return
         openDefaultView.setOnClickListener { openDefaultOnClick(activity) }
 
-        val pkgName = activity.intent.getStringExtra("package_name")!!
         // 加载完毕数据后，修改“清除默认操作”按钮标题和描述为“默认打开”
-        setOpenDefaultViewText(openDefaultView, pkgName)
+        setOpenDefaultViewText(activity, openDefaultView, pkgName)
     }
 
     // v2
-    private fun createOpenDefaultView(activity: Activity): View {
+    private fun createOpenDefaultView(activity: Activity): View? {
         val appmanagerTextBannerViewClass =
-            findClass("com.miui.appmanager.widget.AppDetailTextBannerView", classLoader)
+            findClassIfExists("com.miui.appmanager.widget.AppDetailTextBannerView", classLoader)
+                ?: return null
 
         val anotherTextBannerId =
-            appContext.getIdByName("am_global_perm", "id", appContext.packageName)
-        val anotherTextBanner = activity.findViewById<LinearLayout>(anotherTextBannerId)
+            activity.getIdByName("am_global_perm", "id", activity.packageName)
+        if (anotherTextBannerId == 0) return null
+        val anotherTextBanner = activity.findViewById<LinearLayout>(anotherTextBannerId) ?: return null
 
         val attributeSet = null
         val defaultView =
-            newInstance(appmanagerTextBannerViewClass, activity, attributeSet) as LinearLayout
+            newInstance(appmanagerTextBannerViewClass, activity, attributeSet) as? LinearLayout
+                ?: return null
         copyLinearLayoutStyle(defaultView, anotherTextBanner)
 
         val insertAfterViewId =
-            appContext.getIdByName("am_full_screen", "id", appContext.packageName)
-        val insertAfterView = activity.findViewById<View>(insertAfterViewId)
-        val viewGroup = insertAfterView.parent as ViewGroup
+            activity.getIdByName("am_full_screen", "id", activity.packageName)
+        if (insertAfterViewId == 0) return null
+        val insertAfterView = activity.findViewById<View>(insertAfterViewId) ?: return null
+        val viewGroup = insertAfterView.parent as? ViewGroup ?: return null
         viewGroup.addView(defaultView, viewGroup.indexOfChild(insertAfterView) + 1)
 
         return defaultView
@@ -227,34 +236,36 @@ class OpenByDefaultSetting : BaseHook() {
     }
 
     // v1, v2
-    private fun setOpenDefaultViewText(cleanDefaultView: View, pkgName: String) {
+    private fun setOpenDefaultViewText(context: Context, cleanDefaultView: View, pkgName: String) {
         // set title
         // 因为 AppDetailTextBannerView 没有 setTitle 方法，
         // 所以先将分别作为 Title 和 Summary 的两个 TextView 的文本都设为 "Open by default"
         // 之后再调用 setSummary 设置 Summary 的 TextView
+        val title = getOpenDefaultTitle(context)
         cleanDefaultView::class.java.declaredFields.forEach {
             val textView = getObjectField(cleanDefaultView, it.name)
             if (textView !is TextView) return@forEach
 
             callMethod(
-                textView, "setText", arrayOf(CharSequence::class.java), getOpenDefaultTitle()
+                textView, "setText", arrayOf(CharSequence::class.java), title
             )
         }
 
         // set summary
         callMethod(
-            cleanDefaultView, "setSummary", getOpenDefaultState(pkgName)
+            cleanDefaultView, "setSummary", getOpenDefaultState(context, pkgName)
         )
     }
 
     // v3
     fun handleFragmentOnLoadDataFinish(prefFrag: Any) {
-        val activity = callMethod(prefFrag, "requireActivity") as Activity
-        val pkgName = activity.intent.getStringExtra("package_name")!!
-        val pref = callMethod(prefFrag, "findPreference", "app_default_pref"
-        )
-        callMethod(pref, "setTitle", getOpenDefaultTitle())
-        callMethod(pref, "setSummary", getOpenDefaultState(pkgName))
+        val activity = callMethod(prefFrag, "getActivity") as? Activity ?: return
+        val pkgName = activity.intent?.getStringExtra("package_name")
+            ?.takeIf { it.isNotEmpty() }
+            ?: return
+        val pref = callMethod(prefFrag, "findPreference", "app_default_pref") ?: return
+        callMethod(pref, "setTitle", getOpenDefaultTitle(activity))
+        callMethod(pref, "setSummary", getOpenDefaultState(activity, pkgName))
     }
 
     // v3, 为了模块加载宿主 androidx 和 miuix
