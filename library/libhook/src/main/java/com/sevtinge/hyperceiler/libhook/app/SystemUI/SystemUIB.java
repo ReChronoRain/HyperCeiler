@@ -49,6 +49,7 @@ import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.media3.Medi
 import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.media3.MediaViewSize;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.media3.NewUnlockCustomActions;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.tiles.AutoCollapse;
+import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.tiles.TileOpenInFreeform;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.tiles.FiveGTile;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.tiles.FixTilesList;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.tiles.GmsTile;
@@ -223,6 +224,7 @@ public class SystemUIB extends BaseLoad {
 
         // 磁贴
         initHook(new AutoCollapse(), PrefsBridge.getBoolean("system_ui_control_auto_close"));
+        initHook(new TileOpenInFreeform(), PrefsBridge.getBoolean("system_ui_control_center_tile_freeform"));
         initHook(new SnowLeopardModeTile(), PrefsBridge.getBoolean("system_ui_control_center_snow_leopard_mode"));
         initHook(new GmsTile(), PrefsBridge.getBoolean("security_center_gms_open"));
         initHook(new ReduceBrightColorsTile(), PrefsBridge.getBoolean("security_center_reduce_bright_colors_tile"));

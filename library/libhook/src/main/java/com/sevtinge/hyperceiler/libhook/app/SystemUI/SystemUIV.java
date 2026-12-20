@@ -58,6 +58,7 @@ import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.media3.Medi
 import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.media3.MediaViewSize;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.media3.NewUnlockCustomActions;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.tiles.AutoCollapse;
+import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.tiles.TileOpenInFreeform;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.tiles.FiveGTile;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.tiles.FixTilesList;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.tiles.GmsTile;
@@ -249,6 +250,7 @@ public class SystemUIV extends BaseLoad {
         initHook(new QSGrid(), PrefsBridge.getBoolean("system_control_center_old_enable"));
         initHook(new QQSGrid(), PrefsBridge.getBoolean("system_control_center_old_enable"));
         initHook(new AutoCollapse(), PrefsBridge.getBoolean("system_ui_control_auto_close"));
+        initHook(new TileOpenInFreeform(), PrefsBridge.getBoolean("system_ui_control_center_tile_freeform"));
         initHook(RedirectToNotificationChannelSetting.INSTANCE, PrefsBridge.getBoolean("system_ui_control_center_redirect_notice"));
         initHook(ControlCenterStyle.INSTANCE, PrefsBridge.getBoolean("system_control_center_unlock_old"));
         initHook(NotificationImportanceHyperOSFix.INSTANCE, PrefsBridge.getBoolean("system_settings_more_notification_settings"));
