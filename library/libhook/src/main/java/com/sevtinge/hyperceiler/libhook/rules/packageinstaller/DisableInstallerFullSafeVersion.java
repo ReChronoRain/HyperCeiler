@@ -41,6 +41,7 @@ import io.github.lingqiqi5211.ezhooktool.xposed.java.IMethodHook;
 
 public class DisableInstallerFullSafeVersion extends BaseHook {
     private Method mIsFullSafeVersionMethod;
+    private Method mIsFullSecurityProtectVersionMethod;
     private Field mFullSecurityProtectVersionField;
 
     @Override
@@ -61,22 +62,37 @@ public class DisableInstallerFullSafeVersion extends BaseHook {
                 return methodData;
             }
         });
-        mFullSecurityProtectVersionField = optionalMember("FullSecurityProtectVersion", new IDexKit() {
+        // PackageInstaller 5.5.9+ (OS4) replaced FullSafeHelper's final boolean field
+        // with a lazy Boolean cache populated by this Settings reader ("full_security_protect_version").
+        mIsFullSecurityProtectVersionMethod = optionalMember("IsFullSecurityProtectVersion", new IDexKit() {
             @Override
             public BaseData dexkit(DexKitBridge bridge) throws ReflectiveOperationException {
-                FieldData fieldData = bridge.findClass(FindClass.create()
-                    .matcher(
-                            ClassMatcher.create().addUsingString("FullSafeHelper")
-                    )
-                ).findField(FindField.create()
-                    .matcher(
-                        FieldMatcher.create()
-                            .type(boolean.class)
-                            .modifiers(Modifier.FINAL)
-                    )).singleOrNull();
-                return fieldData;
+                MethodData methodData = bridge.findMethod(FindMethod.create()
+                        .matcher(MethodMatcher.create()
+                                .usingStrings("full_security_protect_version")
+                                .returnType(boolean.class)
+                        )).singleOrNull();
+                return methodData;
             }
         });
+        if (mIsFullSecurityProtectVersionMethod == null) {
+            mFullSecurityProtectVersionField = optionalMember("FullSecurityProtectVersion", new IDexKit() {
+                @Override
+                public BaseData dexkit(DexKitBridge bridge) throws ReflectiveOperationException {
+                    FieldData fieldData = bridge.findClass(FindClass.create()
+                        .matcher(
+                                ClassMatcher.create().addUsingString("FullSafeHelper")
+                        )
+                    ).findField(FindField.create()
+                        .matcher(
+                            FieldMatcher.create()
+                                .type(boolean.class)
+                                .modifiers(Modifier.FINAL)
+                        )).singleOrNull();
+                    return fieldData;
+                }
+            });
+        }
         return true;
     }
 
@@ -88,6 +104,14 @@ public class DisableInstallerFullSafeVersion extends BaseHook {
                 param.setResult(false);
             }
         });
+        if (mIsFullSecurityProtectVersionMethod != null) {
+            hookMethod(mIsFullSecurityProtectVersionMethod, new IMethodHook() {
+                @Override
+                public void before(HookParam param) {
+                    param.setResult(false);
+                }
+            });
+        }
         if (mFullSecurityProtectVersionField != null) {
             com.sevtinge.hyperceiler.libhook.base.BaseHook.setStaticBooleanField(mFullSecurityProtectVersionField.getDeclaringClass(), mFullSecurityProtectVersionField.getName(), false);
         }
