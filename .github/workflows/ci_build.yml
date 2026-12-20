@@ -13,7 +13,7 @@ on:
       - "app/src/assets/**"
       - "crowdin.yml"
   push:
-    branches: [main]
+    branches: [os4_ui_test]
     paths-ignore:
       - ".github/**"
       - "!.github/workflows/**"
@@ -160,7 +160,7 @@ jobs:
           commits = event.get("commits", [])
           compare_url = event.get("compare", "")
           caption_limit = 1024
-          branch_text = "Branch:\nHyperOS 3"
+          branch_text = "Branch:\nHyperOS 4 UI Test"
 
           def escape_code_block(text):
               return text.replace("\\", "\\\\").replace("`", "\\`")
