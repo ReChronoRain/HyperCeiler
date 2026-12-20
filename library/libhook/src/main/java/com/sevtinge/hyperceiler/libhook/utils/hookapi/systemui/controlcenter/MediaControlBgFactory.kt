@@ -43,16 +43,19 @@ import com.sevtinge.hyperceiler.libhook.utils.hookapi.systemui.controlcenter.Pub
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.systemui.controlcenter.PublicClass.playerTwoCircleView
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.systemui.controlcenter.media.MediaViewColorConfig
 import io.github.lingqiqi5211.ezhooktool.core.findMethod
+import io.github.lingqiqi5211.ezhooktool.core.findMethodOrNull
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.findFieldOrNull
-import io.github.lingqiqi5211.ezhooktool.core.loadClass
 import io.github.lingqiqi5211.ezhooktool.core.loadClassOrNull
 import io.github.lingqiqi5211.ezhooktool.core.java.Constructors
+import java.lang.reflect.Constructor
 import java.util.WeakHashMap
 import kotlin.math.max
 import kotlin.math.min
 
 // https://github.com/HowieHChen/XiaomiHelper/blob/6a0e424ad9276205fdf47f523cc6c8bb72e49e7f/app/src/main/kotlin/dev/lackluster/mihelper/hook/rules/systemui/media/MediaControlBgFactory.kt
 object MediaControlBgFactory : BaseHook() {
+
+    private const val STYLE_CONTENT_INT = 6
 
     val ColorSchemeClass by lazy {
         loadClassOrNull("com.android.systemui.monet.ColorScheme", lpparam.classLoader)
@@ -65,40 +68,52 @@ object MediaControlBgFactory : BaseHook() {
         Color.BLACK
     )
 
-    val conColorScheme by lazy {
+    val conColorScheme: Constructor<*>? by lazy {
+        val colorSchemeClass = ColorSchemeClass ?: return@lazy null
         runCatching {
-            Constructors.find(ColorSchemeClass!!).filterByParamCount(3).toList().single()
+            Constructors.find(colorSchemeClass)
+                .filterByParamCount(3)
+                .toList()
+                .first { it.parameterTypes.firstOrNull() == WallpaperColors::class.java }
         }.getOrElse {
-            Constructors.find(ColorSchemeClass!!).filterByParamCount(2).toList().single()
+            runCatching {
+                Constructors.find(colorSchemeClass)
+                    .filterByParamCount(2)
+                    .toList()
+                    .first { it.parameterTypes.firstOrNull() == WallpaperColors::class.java }
+            }.getOrNull()
         }
     }
 
     private val conColorSchemeParamCount by lazy {
-        conColorScheme.parameterCount
+        conColorScheme?.parameterCount ?: 0
     }
 
     val fldTonalPaletteAllShades by lazy {
-        loadClass("com.android.systemui.monet.TonalPalette")
-            .findFieldOrNull("allShades")
+        loadClassOrNull("com.android.systemui.monet.TonalPalette", lpparam.classLoader)
+            ?.findFieldOrNull("allShades")
     }
     val fldColorSchemeNeutral1 by lazy {
-        ColorSchemeClass!!.findFieldOrNull("mNeutral1")
-            ?: ColorSchemeClass!!.findFieldOrNull("neutral1")
+        ColorSchemeClass?.findFieldOrNull("mNeutral1")
+            ?: ColorSchemeClass?.findFieldOrNull("neutral1")
     }
     val fldColorSchemeNeutral2 by lazy {
-        ColorSchemeClass!!.findFieldOrNull("mNeutral2")
-            ?: ColorSchemeClass!!.findFieldOrNull("neutral2")
+        ColorSchemeClass?.findFieldOrNull("mNeutral2")
+            ?: ColorSchemeClass?.findFieldOrNull("neutral2")
     }
     val fldColorSchemeAccent1 by lazy {
-        ColorSchemeClass!!.findFieldOrNull("mAccent1")
-            ?: ColorSchemeClass!!.findFieldOrNull("accent1")
+        ColorSchemeClass?.findFieldOrNull("mAccent1")
+            ?: ColorSchemeClass?.findFieldOrNull("accent1")
     }
     val fldColorSchemeAccent2 by lazy {
-        ColorSchemeClass!!.findFieldOrNull("mAccent2")
-            ?: ColorSchemeClass!!.findFieldOrNull("accent2")
+        ColorSchemeClass?.findFieldOrNull("mAccent2")
+            ?: ColorSchemeClass?.findFieldOrNull("accent2")
     }
     val enumStyleContent: Any? by lazy {
-        loadClass("com.android.systemui.monet.Style", lpparam.classLoader).findMethod { name("valueOf") }.invoke(null, "CONTENT")
+        loadClassOrNull("com.android.systemui.monet.Style", lpparam.classLoader)
+            ?.findMethodOrNull { name("valueOf") }
+            ?.let { method -> runCatching { method.invoke(null, "CONTENT") }.getOrNull() }
+            ?: STYLE_CONTENT_INT
     }
 
     private val metIconGetBitmap by lazy {
@@ -124,14 +139,20 @@ object MediaControlBgFactory : BaseHook() {
     }
 
     /**
-     * 创建 ColorScheme 实例，自动适配 2/3 参数构造器
+     * 创建 ColorScheme 实例，自动适配 2/3 参数构造器及 OS4 int 风格参数
      */
     fun newColorScheme(wallpaperColors: WallpaperColors): Any? {
+        val constructor = conColorScheme ?: return null
+        val styleParam = if (constructor.parameterTypes.lastOrNull() == Int::class.javaPrimitiveType) {
+            STYLE_CONTENT_INT
+        } else {
+            enumStyleContent ?: return null
+        }
         return runCatching {
             if (conColorSchemeParamCount == 3) {
-                conColorScheme.newInstance(wallpaperColors, true, enumStyleContent)
+                constructor.newInstance(wallpaperColors, true, styleParam)
             } else {
-                conColorScheme.newInstance(wallpaperColors, enumStyleContent)
+                constructor.newInstance(wallpaperColors, styleParam)
             }
         }.getOrNull()
     }
