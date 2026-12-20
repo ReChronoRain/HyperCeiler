@@ -25,9 +25,10 @@ inline DropGeometryFields drop_geometry_fields(const GridFieldOffsets &found) { 
 struct DropGeometryContract {
     uint32_t site[2]{};
     int32_t receiver=0,column=0,row=0,width=0,height=0;
+    bool site0_after_helper=false;
 };
 inline bool drop_geometry_contract(const home_dynamic::Body& b,uint32_t va,uint32_t config,
-    uint32_t rx,const GridFieldOffsets& fields,DropGeometryContract& out) {
+    uint32_t rx,const GridFieldOffsets& fields,DropGeometryContract& out,uint32_t origin_helper=0) {
     using namespace home_dynamic;DropGeometryContract f;
     if(!fields.usable()||!receiver_slot(b,1,f.receiver)||!receiver_slot(b,2,f.column)
         ||!receiver_slot(b,3,f.row))return false;
@@ -44,12 +45,17 @@ inline bool drop_geometry_contract(const home_dynamic::Body& b,uint32_t va,uint3
     for(unsigned i=0;i<5;++i){if(!frame_slot(b,locals[i]))return false;
         for(unsigned j=0;j<i;++j)if(locals[i]==locals[j])return false;}
     for(size_t i=1;i+9<b.size();++i){uint32_t to=0;
-        if(target(b[i-1],va+(i-1)*4,to)&&to==config&&ldw(b[i],0,1)&&imm9(b[i])==fields.origin
+        if(origin_helper==0&&target(b[i-1],va+(i-1)*4,to)&&to==config&&ldw(b[i],0,1)&&imm9(b[i])==fields.origin
             &&b[i+1]==0x8b1c8021u&&b[i+2]==0xfc407020u
             &&ldx(b[i+3],29,0)&&imm9(b[i+3])==f.column&&b[i+4]==0x9e620001u
             &&ldd(b[i+5],29,2)&&imm9(b[i+5])==f.width&&b[i+6]==0x1e620823u
             &&b[i+7]==0x1e632801u&&std_(b[i+8],29,1)&&imm9(b[i+8])==f.width) {
-            f.site[0]=i*4;++sites[0];
+            f.site[0]=i*4;f.site0_after_helper=false;++sites[0];
+        } else if(origin_helper!=0&&target(b[i-1],va+(i-1)*4,to)&&to==origin_helper
+            &&ldx(b[i],29,0)&&imm9(b[i])==f.column&&b[i+1]==0x9e620001u
+            &&ldd(b[i+2],29,2)&&imm9(b[i+2])==f.width&&b[i+3]==0x1e620823u
+            &&b[i+4]==0x1e632801u&&std_(b[i+5],29,1)&&imm9(b[i+5])==f.width) {
+            f.site[0]=i*4;f.site0_after_helper=true;++sites[0];
         }
         if(i>=2&&target(b[i-2],va+(i-2)*4,to)&&to==rx&&b[i-1]==0xaa0003e1u
             &&ldx(b[i],29,0)&&imm9(b[i])==f.row&&b[i+1]==0x9e620000u
@@ -76,9 +82,9 @@ inline bool drop_geometry_contract(const home_dynamic::Body& b,uint32_t va,uint3
     out=f;return true;
 }
 
-// x0 is GridInfo after currentConfig returns. The stock code uses its raw
-// cell width/height to compute the drop-back center, while RenderBox may
-// already have painted the workspace with insets. Replace only local values.
+// x0 is GridInfo after currentConfig (or workspaceCellPaddingSide) returns.
+// The stock code uses its raw cell width/height to compute the drop-back center,
+// while RenderBox may already have painted the workspace with insets. Replace only local values.
 inline bool drop_geometry_body(uintptr_t fp, uint64_t heap, uintptr_t saved,
     unsigned kind, const DropGeometryFields *field, double top, double bottom, double side,
     WorkspaceRenderSnapshot *rendered,const DropGeometryContract* contract=nullptr) {
@@ -93,7 +99,9 @@ inline bool drop_geometry_body(uintptr_t fp, uint64_t heap, uintptr_t saved,
         if (field == nullptr || !field->usable()) return false;
         const uintptr_t origin = workspace_read<uint32_t>(grid, field->origin)
             + (heap << 32);
-        const double raw_x = workspace_read<double>(origin, 7);
+        const double raw_x = f.site0_after_helper
+            ? workspace_read<double>(saved, 160)
+            : workspace_read<double>(origin, 7);
         const double raw_width = workspace_read<double>(fp,f.width);
         const double raw_height = workspace_read<double>(fp,f.height);
         const int64_t column = workspace_read<int64_t>(fp,f.column);
@@ -111,6 +119,13 @@ inline bool drop_geometry_body(uintptr_t fp, uint64_t heap, uintptr_t saved,
         workspace_write(saved, 8, origin);
         d(0, raw_x + (valid ? g[0] : 0));
         workspace_write(saved, 0, column);
+        if (f.site0_after_helper) {
+            const double col_d = static_cast<double>(column);
+            const double eff_w = valid ? g[2] : raw_width;
+            d(1, col_d);
+            d(2, eff_w);
+            d(3, col_d * eff_w);
+        }
         if (valid) {
             workspace_write(fp,f.width,g[2]);
             workspace_write(fp,f.height,g[3]);

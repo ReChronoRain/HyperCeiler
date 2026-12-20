@@ -783,6 +783,7 @@ struct BackWindowState {
     BackWindowApplication applied;
 };
 BackWindowState g_back_windows[2];
+home_layout::BackGestureShape g_back_gesture_shape{};
 home_layout::BackWindowShape g_back_window_shape{};
 
 std::atomic_int g_dock_horizontal_delta{0};
@@ -947,7 +948,9 @@ extern "C" void hc_back_gesture_body(std::byte *saved) {
     const auto packed=back_gesture_config();
     const auto integer=[&](unsigned reg){int32_t value;std::memcpy(&value,saved+reg*8,4);return value;};
     float width;std::memcpy(&width,saved+256+8*16,4); // native S8 (not Dart register roles)
-    home_layout::BackGestureInputs in{integer(8),integer(21),integer(24),integer(28),integer(22),width};
+    home_layout::BackGestureInputs in{integer(8),integer(21),
+        integer(g_back_gesture_shape.screen_w_reg),integer(g_back_gesture_shape.screen_h_reg),
+        integer(22),width};
     const bool valid = home_layout::back_gesture_geometry(in, {}).has_value();
     if (!g_back_stock_writer.test_and_set(std::memory_order_acquire)) {
         g_back_stock_sequence.fetch_add(1, std::memory_order_acq_rel);
@@ -994,14 +997,23 @@ extern "C" void hc_back_window_body(std::byte *saved){
         int32_t(stock & 0xffffu), int32_t((stock >> 16) & 0xffffu),
         int32_t(stock_width >> 32), width_dp,
     };
-    uintptr_t receiver=0;std::memcpy(&receiver,saved+20*8,8);if(!receiver)return;
-    unsigned char side=0;std::memcpy(&side,reinterpret_cast<const void*>(receiver+g_back_window_shape.side_field),1);if(side>1)return;
+    auto *scratch=saved+784+g_back_window_shape.rect_sp;
+    home_layout::BackWindowRect current{};std::memcpy(&current,scratch,16);
+    uintptr_t receiver=0;
+    unsigned char side=255;
+    if (g_back_window_shape.side_field == home_layout::kBackWindowInferSide) {
+        std::memcpy(&receiver,saved+0*8,8);
+        if (current.left == 0 && current.right > 0 && current.right < input.screen_width) side = 0;
+        else if (current.right == input.screen_width && current.left > 0 && current.left < current.right) side = 1;
+    } else {
+        std::memcpy(&receiver,saved+20*8,8);
+        if (receiver) std::memcpy(&side,reinterpret_cast<const void*>(receiver+g_back_window_shape.side_field),1);
+    }
+    if(!receiver||side>1)return;
     const auto packed=back_gesture_config();
     if (packed != sampled_config && packed != kStockBackConfig) return;
     const auto desired=home_layout::back_window_rect(input,side,{int(packed&0xffffu),int(packed>>16)});
     if(!desired)return;
-    auto *scratch=saved+784+g_back_window_shape.rect_sp;
-    home_layout::BackWindowRect current{};std::memcpy(&current,scratch,16);
     const auto nominal=home_layout::back_window_rect(input,side,{});
     auto &window = g_back_windows[side];
     std::unique_lock lock(window.mutex, std::try_to_lock);
@@ -1662,9 +1674,10 @@ const char* diagnostic_feature(size_t slot) {
 
 
 bool g_runtime_features_scanned=false;
-home_layout::BindingRetry g_dart_discovery_retry,g_knob_bind_retry,g_aux_bind_retry,g_scale_bind_retry,g_capture_bind_retry;
+home_layout::BindingRetry g_dart_discovery_retry,g_rust_discovery_retry,g_knob_bind_retry,g_aux_bind_retry,g_scale_bind_retry,g_capture_bind_retry;
+std::atomic_bool g_rust_image_opened{false};
 void reset_binding_retries(){
-    g_dart_discovery_retry.reset();
+    g_dart_discovery_retry.reset();g_rust_discovery_retry.reset();
     g_knob_bind_retry.reset();g_aux_bind_retry.reset();
     g_scale_bind_retry.reset();g_capture_bind_retry.reset();
 }
@@ -2368,6 +2381,7 @@ bool bind_back_regions(const Library &library) {
     core_target.original = &hc_back_gesture_original;
     window_target.replacement = reinterpret_cast<void *>(hc_back_window_entry);
     window_target.original = &hc_back_window_original;
+    g_back_gesture_shape = *core_shape;
     g_back_window_shape = *window_shape;
     g_back_window_update = update;
     core = core_target;
@@ -2464,6 +2478,80 @@ void discover_back_regions(uint64_t now) {
     }
 }
 
+bool try_bind_rust_image(const std::vector<nhk::FileMapping> &all, const std::string &path,
+    Located &located) {
+    const char *rust_reason = "container-unresolved";
+    static std::atomic<const char *> previous_rust_reason{nullptr};
+    const auto rust = open_library(path, "libapp_launcher.so", all, &rust_reason);
+    if (!rust) {
+        if (previous_rust_reason.exchange(rust_reason, std::memory_order_relaxed) != rust_reason)
+            __android_log_print(ANDROID_LOG_WARN, kTag,
+                "layout rust image open failed reason=%s", rust_reason);
+        return false;
+    }
+    previous_rust_reason.store(nullptr, std::memory_order_relaxed);
+    g_rust_discovery_retry.reset();
+    if (!g_slots[kHomeTouchSlot].backend_owned && !g_slots[kBackTouchSlot].backend_owned) {
+        const auto gesture = home_gestures::resolve(rust->bytes);
+        uintptr_t home=0,back=0; nhk::CodeSource hs{},bs{}; Words hw{},bw{};
+        if (gesture && bind_target(*rust,gesture->home,home,hs,hw)
+            && bind_target(*rust,gesture->back,back,bs,bw)
+            && hc_gestures_bind(rust->load_base,*gesture)) {
+            g_slots[kHomeTouchSlot]={home,reinterpret_cast<void*>(hc_home_touch),&hc_home_touch_original,hs,hw};
+            g_slots[kBackTouchSlot]={back,reinterpret_cast<void*>(hc_back_touch),&hc_back_touch_original,bs,bw};
+            uintptr_t scene=0;nhk::CodeSource ss{};Words sw{};
+            if(gesture->scene&&bind_target(*rust,gesture->scene,scene,ss,sw))
+                g_slots[kWorkspaceSceneSlot]={scene,reinterpret_cast<void*>(hc_workspace_scene),&hc_workspace_scene_original,ss,sw};
+            __android_log_print(ANDROID_LOG_INFO,kTag,"native gesture dispatch resolved home=%p back=%p mode=%u",
+                reinterpret_cast<void*>(home),reinterpret_cast<void*>(back),gesture->home_mode);
+        } else __android_log_print(ANDROID_LOG_WARN,kTag,"native gesture dispatch validation declined");
+    }
+
+    if (bind_back_regions(*rust)) {
+        located.container_path = rust->path;
+        located.view_begin = rust->view_begin;
+        located.view_end = rust->view_end;
+    }
+    const auto targets = home_layout::elf_targets::resolve(rust->bytes);
+    if (targets && !g_slots[kNativeColumnsSlot].backend_owned) {
+        auto shape = home_layout::resolve_native_columns(rust->bytes, *targets);
+        uintptr_t address = 0; nhk::CodeSource source{}; Words words{};
+        if (shape && bind_target(*rust, shape->splice, address, source, words)) {
+            g_native_columns = *shape;
+            g_slots[kNativeColumnsSlot] = {address, reinterpret_cast<void*>(hc_native_columns_entry),
+                &hc_native_columns_original, source, words};
+            __android_log_print(ANDROID_LOG_INFO, kTag,
+                "native columns source resolved splice=%#llx slot=%u frame=%u",
+                (unsigned long long)shape->splice, shape->slot, shape->frame);
+        }
+    }
+    if (targets
+        && bind_target(*rust, targets->cell_count_x, located.x, located.x_source,
+            located.x_words)
+        && bind_target(*rust, targets->cell_count_y, located.y, located.y_source,
+            located.y_words)) {
+        located.container_path = rust->path;
+        located.view_begin = rust->view_begin;
+        located.view_end = rust->view_end;
+        __android_log_print(ANDROID_LOG_INFO, kTag,
+            "layout rust targets X=%p Y=%p", reinterpret_cast<void *>(located.x),
+            reinterpret_cast<void *>(located.y));
+    }
+    const auto animation_owner = home_layout::elf_targets::resolve_animation_duration_update(
+        rust->bytes);
+    if (animation_owner) {
+        located.animation_owner_va = *animation_owner;
+        located.container_path = rust->path;
+        located.view_begin = rust->view_begin;
+        located.view_end = rust->view_end;
+        __android_log_print(ANDROID_LOG_INFO, kTag,
+            "animation duration owner validated va=%#llx",
+            static_cast<unsigned long long>(*animation_owner));
+    }
+    g_rust_image_opened.store(true, std::memory_order_release);
+    return true;
+}
+
 std::optional<Located> locate() {
     std::ifstream maps("/proc/self/maps");
     if (!maps) return {};
@@ -2472,65 +2560,7 @@ std::optional<Located> locate() {
     if (!path) return {};
 
     Located located;
-    if (const auto rust = open_library(*path, "libapp_launcher.so", all)) {
-        if (!g_slots[kHomeTouchSlot].backend_owned && !g_slots[kBackTouchSlot].backend_owned) {
-            const auto gesture = home_gestures::resolve(rust->bytes);
-            uintptr_t home=0,back=0; nhk::CodeSource hs{},bs{}; Words hw{},bw{};
-            if (gesture && bind_target(*rust,gesture->home,home,hs,hw)
-                && bind_target(*rust,gesture->back,back,bs,bw)
-                && hc_gestures_bind(rust->load_base,*gesture)) {
-                g_slots[kHomeTouchSlot]={home,reinterpret_cast<void*>(hc_home_touch),&hc_home_touch_original,hs,hw};
-                g_slots[kBackTouchSlot]={back,reinterpret_cast<void*>(hc_back_touch),&hc_back_touch_original,bs,bw};
-                uintptr_t scene=0;nhk::CodeSource ss{};Words sw{};
-                if(gesture->scene&&bind_target(*rust,gesture->scene,scene,ss,sw))
-                    g_slots[kWorkspaceSceneSlot]={scene,reinterpret_cast<void*>(hc_workspace_scene),&hc_workspace_scene_original,ss,sw};
-                __android_log_print(ANDROID_LOG_INFO,kTag,"native gesture dispatch resolved home=%p back=%p mode=%u",
-                    reinterpret_cast<void*>(home),reinterpret_cast<void*>(back),gesture->home_mode);
-            } else __android_log_print(ANDROID_LOG_WARN,kTag,"native gesture dispatch validation declined");
-        }
-
-        if (bind_back_regions(*rust)) {
-            located.container_path = rust->path;
-            located.view_begin = rust->view_begin;
-            located.view_end = rust->view_end;
-        }
-        const auto targets = home_layout::elf_targets::resolve(rust->bytes);
-        if (targets && !g_slots[kNativeColumnsSlot].backend_owned) {
-            auto shape = home_layout::resolve_native_columns(rust->bytes, *targets);
-            uintptr_t address = 0; nhk::CodeSource source{}; Words words{};
-            if (shape && bind_target(*rust, shape->splice, address, source, words)) {
-                g_native_columns = *shape;
-                g_slots[kNativeColumnsSlot] = {address, reinterpret_cast<void*>(hc_native_columns_entry),
-                    &hc_native_columns_original, source, words};
-                __android_log_print(ANDROID_LOG_INFO, kTag,
-                    "native columns source resolved splice=%#llx slot=%u frame=%u",
-                    (unsigned long long)shape->splice, shape->slot, shape->frame);
-            }
-        }
-        if (targets
-            && bind_target(*rust, targets->cell_count_x, located.x, located.x_source,
-                located.x_words)
-            && bind_target(*rust, targets->cell_count_y, located.y, located.y_source,
-                located.y_words)) {
-            located.container_path = rust->path;
-            located.view_begin = rust->view_begin;
-            located.view_end = rust->view_end;
-            __android_log_print(ANDROID_LOG_INFO, kTag,
-                "layout rust targets X=%p Y=%p", reinterpret_cast<void *>(located.x),
-                reinterpret_cast<void *>(located.y));
-        }
-        const auto animation_owner = home_layout::elf_targets::resolve_animation_duration_update(
-            rust->bytes);
-        if (animation_owner) {
-            located.animation_owner_va = *animation_owner;
-            located.container_path = rust->path;
-            located.view_begin = rust->view_begin;
-            located.view_end = rust->view_end;
-            __android_log_print(ANDROID_LOG_INFO, kTag,
-                "animation duration owner validated va=%#llx",
-                static_cast<unsigned long long>(*animation_owner));
-        }
-    }
+    (void) try_bind_rust_image(all, *path, located);
     g_dart_discovery_retry.reset();
     if (ensure_dart_library()) {
         // A snapshot can appear between the worker's initial probe and locate().
@@ -6015,8 +6045,27 @@ void *worker(void *) {
     };
     home_layout::Config config;
     bool queried = false;
+    const auto has_direct_request = []() {
+        return kDockEditPolicy || back_gesture_config() != kStockBackConfig
+            || g_dock_title_requested.load(std::memory_order_acquire) == 1
+            || g_title_desktop_sp.load(std::memory_order_acquire) != 12
+            || g_title_drawer_sp.load(std::memory_order_acquire) != 12
+            || g_title_color.load(std::memory_order_acquire) != home_title::kDefaultColor
+            || __atomic_load_n(&hc_title_hide_new_install, __ATOMIC_ACQUIRE)
+            || __atomic_load_n(&hc_title_custom_enabled, __ATOMIC_ACQUIRE);
+    };
+    const auto try_query_startup_config = [&]() {
+        if (home_layout::query_config(config)) return true;
+        if (g_library_load_notified.load(std::memory_order_acquire)
+            && home_layout::query_bootstrap_config(config)) {
+            g_library_load_notified.store(false, std::memory_order_release);
+            return true;
+        }
+        return false;
+    };
     for (int attempt = 0; attempt < 20; ++attempt) {
 #ifndef HYPERCEILER_HYOS_BACKEND
+        if (attempt == 0) home_layout::refresh_config_observer();
         // A direct preference publish can be ready before the layout Binder.
         if (g_live_back_config.load(std::memory_order_acquire) != 0
             && back_gesture_config() != kStockBackConfig
@@ -6026,14 +6075,26 @@ void *worker(void *) {
             g_loader_priming.clear(std::memory_order_release);
         }
 #endif
-        if (home_layout::query_config(config)) { queried = true; break; }
-        if (g_library_load_notified.load(std::memory_order_acquire)
-            && home_layout::query_bootstrap_config(config)) {
-            queried = true;
-            g_library_load_notified.store(false, std::memory_order_release);
-            break;
-        }
+        if (try_query_startup_config()) { queried = true; break; }
         wait_layout_pass(100);
+    }
+    if (!queried && !has_direct_request()) {
+        // Early boot can leave the system_server provider cache unpopulated past
+        // the initial 2s burst. Keep this single worker alive in bounded eventfd
+        // backoff rather than exiting and exhausting kMaxWorkerAttempts until
+        // the launcher is manually restarted.
+        __android_log_print(ANDROID_LOG_WARN, kTag,
+            "layout config unavailable; waiting for endpoint publication");
+        constexpr long kStartupBackoffMs[] = {500, 2000, 10000, 30000};
+        for (size_t step = 0; !queried && !has_direct_request(); ++step) {
+            const long wait_ms = kStartupBackoffMs[std::min<size_t>(step, 3)];
+            (void) home_layout::wait_for_config_event(wait_ms);
+            home_layout::refresh_config_observer();
+            if (try_query_startup_config()) {
+                queried = true;
+                break;
+            }
+        }
     }
     hc_recents_haptic_refresh();
     hc_native_context_refresh();
@@ -6043,13 +6104,7 @@ void *worker(void *) {
         sync_title_config(config);
         if(!config.dock_show_title)(void)sync_dock_titles(false);
     }
-    if (!queried && !kDockEditPolicy && back_gesture_config() == kStockBackConfig
-        && g_dock_title_requested.load(std::memory_order_acquire) != 1
-        && g_title_desktop_sp.load(std::memory_order_acquire) == 12
-        && g_title_drawer_sp.load(std::memory_order_acquire) == 12
-        && g_title_color.load(std::memory_order_acquire) == home_title::kDefaultColor
-        && !__atomic_load_n(&hc_title_hide_new_install, __ATOMIC_ACQUIRE)
-        && !__atomic_load_n(&hc_title_custom_enabled, __ATOMIC_ACQUIRE)) {
+    if (!queried && !has_direct_request()) {
         __android_log_print(ANDROID_LOG_WARN, kTag,
             "layout config unavailable; leaving launcher unmodified");
         return attempt_finished();
@@ -6606,6 +6661,54 @@ void *worker(void *) {
                 __android_log_print(ANDROID_LOG_INFO, kTag,
                     "layout late Dart image adopted; retrying render/layout bindings; native slots retained");
                 prime_home_layout_first_render_locked();
+            }
+            if (!g_rust_image_opened.load(std::memory_order_acquire)
+                && g_rust_discovery_retry.due(monotonic_ms())) {
+                std::ifstream maps("/proc/self/maps");
+                if (maps) {
+                    const auto all = nhk::parse_file_mappings(maps);
+                    const auto path = launcher_apk(all);
+                    Located late_rust;
+                    if (path && try_bind_rust_image(all, *path, late_rust)) {
+                        if (!located) located.emplace();
+                        if (late_rust.x != 0) {
+                            located->x = late_rust.x;
+                            located->x_source = late_rust.x_source;
+                            located->x_words = late_rust.x_words;
+                        }
+                        if (late_rust.y != 0) {
+                            located->y = late_rust.y;
+                            located->y_source = late_rust.y_source;
+                            located->y_words = late_rust.y_words;
+                        }
+                        if (late_rust.animation_owner_va != 0)
+                            located->animation_owner_va = late_rust.animation_owner_va;
+                        if (!late_rust.container_path.empty()) {
+                            located->container_path = late_rust.container_path;
+                            located->view_begin = late_rust.view_begin;
+                            located->view_end = late_rust.view_end;
+                            g_container_path = located->container_path;
+                            g_view_begin = located->view_begin;
+                            g_view_end = located->view_end;
+                        }
+                        if (config.grid_enabled && located->x != 0 && located->y != 0
+                            && std::find(order.begin(), order.end(), size_t{0}) == order.end()) {
+                            if (!g_slots[0].backend_owned) g_slots[0] = {located->x,
+                                reinterpret_cast<void *>(cell_x_replacement), &g_original_x,
+                                located->x_source, located->x_words};
+                            if (!g_slots[1].backend_owned) g_slots[1] = {located->y,
+                                reinterpret_cast<void *>(cell_y_replacement), &g_original_y,
+                                located->y_source, located->y_words};
+                            order.push_back(0);
+                            order.push_back(1);
+                            g_ready.store(true, std::memory_order_release);
+                        }
+                        __android_log_print(ANDROID_LOG_INFO, kTag,
+                            "layout late Rust image adopted X=%p Y=%p",
+                            reinterpret_cast<void *>(located->x),
+                            reinterpret_cast<void *>(located->y));
+                    }
+                }
             }
             home_layout::Config latest;
             if (home_layout::query_config(latest, !resume_sync)) {
@@ -8212,6 +8315,7 @@ bool adopt_layout_state() {
     reset_binding_retries();
     g_first_render_features_scanned=false;
     g_first_render_finished.store(false,std::memory_order_release);
+    g_rust_image_opened.store(false,std::memory_order_release);
     g_config_capture_va = 0;
     g_dock_capture_va = 0;
     g_config_capture_address = 0;
