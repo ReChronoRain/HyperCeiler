@@ -28,6 +28,12 @@
             android:key="prefs_key_screenrecorder_config"
             android:defaultValue="false" />
 
+        <EditTextPreference
+            android:defaultValue=""
+            android:key="prefs_key_screenrecorder_custom_save_path"
+            android:summary="@string/screen_recorder_custom_save_path_desc"
+            android:title="@string/screen_recorder_custom_save_path" />
+
         <SwitchPreference
             android:title="@string/screen_recorder_more_volume"
             android:summary="@string/screen_recorder_more_volume_desc"

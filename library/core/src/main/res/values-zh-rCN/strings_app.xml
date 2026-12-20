@@ -1489,6 +1489,8 @@
     <string name="powerkeeper_unlock_cloud_control_desc">允许在稳定版系统中通过拨号 *#*#76937#*#* 进入神隐模式云控更新界面</string>
     <!--屏幕录制-->
     <string name="screenrecorder">屏幕录制</string>
+    <string name="screen_recorder_custom_save_path">自定义保存位置</string>
+    <string name="screen_recorder_custom_save_path_desc">填写相对路径或完整路径（支持 DCIM/、Movies/、Pictures/ 子目录，以及外接存储 /storage/卷ID/Movies/...），留空保持默认</string>
     <string name="screen_recorder_force_support_playback_capture">强制启用原生屏幕录制支持</string>
     <string name="screen_recorder_force_support_playback_capture_desc">需要屏幕录制版本支持</string>
     <string name="screen_recorder_config">添加更多帧率与码率选项</string>
