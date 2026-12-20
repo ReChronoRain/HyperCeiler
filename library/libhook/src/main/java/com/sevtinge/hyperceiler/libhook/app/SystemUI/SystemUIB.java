@@ -65,6 +65,7 @@ import com.sevtinge.hyperceiler.libhook.rules.systemui.lockscreen.HideLockscreen
 import com.sevtinge.hyperceiler.libhook.rules.systemui.lockscreen.KeepNotification;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.lockscreen.LockScreenDoubleTapToSleep;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.lockscreen.NotificationShowOnKeyguard;
+import com.sevtinge.hyperceiler.libhook.rules.systemui.lockscreen.PadLockScreenCamera;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.lockscreen.ScramblePIN;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.navigation.RotationButtonB;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.other.AutoSEffSwitchForSystemUi;
@@ -308,6 +309,8 @@ public class SystemUIB extends BaseLoad {
     }
 
     private void isPadLoaded() {
+        // 锁屏
+        initHook(PadLockScreenCamera.INSTANCE, PrefsBridge.getBoolean("system_ui_lock_screen_pad_camera"));
         // Other
         initHook(DisableInfinitymodeGesture.INSTANCE, PrefsBridge.getBoolean("system_ui_disable_infinitymode_gesture"));
         // 强制所有应用支持无极缩放 2.0
