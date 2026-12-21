@@ -50,6 +50,12 @@
         <item name="android:windowTranslucentNavigation">true</item>
         <item name="android:windowTranslucentStatus">true</item>
         <item name="endActionMenuEnabled">true</item>
+
+        <item name="actionBarButtonMaterial">true</item>
+        <item name="windowActionBarOverlay">true</item>
+
+        <item name="bgBlurOptions">actionBar|splitActionBar</item>
+        <item name="actionBarFloatingMaskColor">@android:color/transparent</item>
     </style>
 
     <style name="CrashTheme" parent="Base.Theme.HyperCeiler.DayNight">

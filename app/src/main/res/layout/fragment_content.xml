@@ -24,7 +24,7 @@
     android:background="@null">
 
 
-    <com.sevtinge.hyperceiler.common.view.DraggableViewPager
+    <com.sevtinge.hyperceiler.tab.DraggableViewPager
         android:id="@+id/vp_fragments"
         android:layout_width="match_parent"
         android:layout_height="match_parent" />

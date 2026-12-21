@@ -303,7 +303,7 @@
         <item name="textColorAlertDialogListItem">@color/miuix_appcompat_dialog_list_text_light</item>
         <item name="dialogListPreferredItemHeight">@dimen/miuix_appcompat_dialog_list_preferred_item_height</item>
 
-        <item name="dialogListItemBackground">@drawable/miuix_appcompat_list_item_bg_dialog_dark</item>
+        <item name="dialogListItemBackground">@drawable/miuix_appcompat_list_item_bg_dialog_light</item>
         <item name="dialogMultiChoiceListItemBackground">@drawable/miuix_appcompat_list_item_bg_multichoice_light</item>
         <item name="dialogMultiChoiceListItemForeground">@drawable/miuix_appcompat_list_item_fg_multichoice_light</item>
     </style>
@@ -315,10 +315,12 @@
         <item name="bgBlurOptions">splitActionBar</item>
         <item name="contentAutoFitSystemWindow">false</item>
         <item name="immersionMenuEnabled">true</item>
-        <item name="miuixColorPrimary">@color/miuix_default_color_surface_low_light</item>
+        <item name="miuixColorPrimary">@color/sys_bg_color</item>
         <item name="showOptionIcons">true</item>
         <item name="windowActionBarOverlay">true</item>
         <item name="endActionMenuEnabled">true</item>
+
+        <item name="actionbarSearchMaskColor">@color/sys_bg_color</item>
 
         <item name="bottomSheetDialogTheme">@style/MiuixBottomSheetDialog</item>
 
@@ -337,7 +339,7 @@
 
     <style name="HomePageFragmentTheme" parent="@style/PageFragmentTheme">
         <item name="actionbarSearchMaskColor">@android:color/transparent</item>
-        <item name="searchActionModeInputBackground">@drawable/settings_search_mode_input_bg</item>
+
         <item name="endActionMenuEnabled">true</item>
     </style>
 

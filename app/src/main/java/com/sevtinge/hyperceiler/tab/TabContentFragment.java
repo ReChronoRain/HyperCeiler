@@ -12,8 +12,6 @@ import androidx.annotation.Nullable;
 import androidx.viewpager.widget.ViewPagerCompat;
 
 import com.sevtinge.hyperceiler.R;
-import com.sevtinge.hyperceiler.common.view.DraggableViewPager;
-import com.sevtinge.hyperceiler.home.HomePageFragment;
 import com.sevtinge.hyperceiler.home.order.OnCompleteCallBack;
 import com.sevtinge.hyperceiler.home.utils.IntentUtils;
 import com.sevtinge.hyperceiler.utils.DialogHelper;
