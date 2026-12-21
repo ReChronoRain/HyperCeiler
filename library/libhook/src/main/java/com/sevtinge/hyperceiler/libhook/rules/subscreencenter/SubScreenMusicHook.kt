@@ -97,17 +97,13 @@ class SubScreenMusicHook : BaseHook() {
         }
     }
 
-    private fun logInfo(message: String) {
-        XposedLog.i(TAG, getPackageName(), message)
-    }
-
     private fun logError(message: String, cause: Throwable) {
         XposedLog.e(TAG, getPackageName(), message, cause)
     }
 
     private fun group(name: String, required: Boolean = true, install: () -> Unit) {
         runCatching(install)
-            .onSuccess { logInfo("$name hooks installed") }
+            .onSuccess { XposedLog.i(TAG, getPackageName(), "$name hooks installed") }
             .onFailure { t ->
                 logError("$name hooks unavailable", t)
                 if (required) {
@@ -126,7 +122,7 @@ class SubScreenMusicHook : BaseHook() {
             cache?.read()?.let {
                 val targets = MusicTargets(loader, it)
                 targets.Restore()
-                logInfo("Using cached DexKit targets")
+                XposedLog.i(TAG, getPackageName(), "Using cached DexKit targets")
                 return targets
             }
         }.onFailure { logError("Invalid target cache, scanning again", it) }
@@ -135,7 +131,7 @@ class SubScreenMusicHook : BaseHook() {
             MusicDiscovery(it).discover { cause -> logError("Could not identify switch restore", cause) }
         }
         val targets = MusicTargets(loader, names)
-        logInfo("DexKit matched ${targets.event.name} in ${targets.event.declaringClass.name}")
+        XposedLog.i(TAG, getPackageName(), "DexKit matched ${targets.event.name} in ${targets.event.declaringClass.name}")
         if (cache != null && "restore" in names) {
             runCatching {
                 targets.Restore()
@@ -157,7 +153,7 @@ class SubScreenMusicHook : BaseHook() {
                 val allow = runCatching { preferences.selection.allows(pkg, stock) }
                     .onFailure { logError("Could not check player selection", it) }.getOrDefault(stock)
                 if (allow && !stock && playerLogged.compareAndSet(false, true)) {
-                    logInfo("Accepted an unlisted media player")
+                    XposedLog.i(TAG, getPackageName(), "Accepted an unlisted media player")
                 }
                 allow
             }
@@ -248,7 +244,7 @@ class SubScreenMusicHook : BaseHook() {
             if (root is Element) {
                 runCatching {
                     if (MusicTemplate.patch(root) && patchLogged.compareAndSet(false, true)) {
-                        logInfo("Patched immersive lyrics template")
+                        XposedLog.i(TAG, getPackageName(), "Patched immersive lyrics template")
                     }
                 }.onFailure { logError("Could not patch the music template", it) }
             }
