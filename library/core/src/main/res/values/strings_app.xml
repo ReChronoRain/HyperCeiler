@@ -2217,4 +2217,10 @@
     <string name="home_recent_hide_text">Hide text</string>
     <string name="home_recent_remove_icon_summary">Hide app icons in recent task card headers; takes effect after restarting the launcher</string>
     <string name="home_recent_hide_text_summary">Hide app names in recent task card headers; takes effect after restarting the launcher</string>
+
+    <!--SubScreenCenter-->
+    <string name="subscreencenter">SubScreenCenter</string>
+    <string name="subscreencenter_music_category">Music service</string>
+    <string name="subscreencenter_custom_music_apps">Custom media playback apps &amp; immersive lyrics</string>
+    <string name="subscreencenter_custom_music_apps_desc">Add a Media playback entry under Back screen assistant → Music service to choose which apps can show playback cards, and unlock immersive lyrics for selected apps. Reboot once after first enabling the scope; restart SubScreenCenter for subsequent changes.</string>
 </resources>

@@ -79,6 +79,7 @@
         <item>com.xiaomi.misettings</item> <!--小米设置-->
         <item>com.xiaomi.mtb</item> <!--鲁班 (MTB)-->
         <item>com.xiaomi.scanner</item> <!--小爱视觉-->
+        <item>com.xiaomi.subscreencenter</item> <!--背屏-->
         <item>com.xiaomi.trustservice</item> <!--MiTrustService-->
         <item>com.xiaomi.vipaccount</item> <!--小米社区-->
         <item>com.iflytek.inputmethod.miui</item> <!--讯飞输入法小米版-->
