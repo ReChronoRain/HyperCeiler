@@ -1313,6 +1313,7 @@
     <string name="html_viewer_disable_cloud_control">禁用雲控</string>
     <!--App vault-->
     <string name="personal_assistant">智能助理</string>
+    <string name="personal_assistant_local_widget_picker">解除小部件白名單限制</string>
     <string name="personal_assistant_unlock_widget_count_limit">解除小部件數量限制</string>
     <string name="personal_assistant_disable_lite_version">禁止使用精簡版</string>
     <string name="personal_assistant_widget_widget_blur_opt">優化小部件背景模糊</string>
