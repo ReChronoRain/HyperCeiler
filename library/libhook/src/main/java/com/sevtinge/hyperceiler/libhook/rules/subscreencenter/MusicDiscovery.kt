@@ -28,24 +28,24 @@ internal class MusicDiscovery(private val bridge: DexKitBridge) {
     fun discover(onRestoreFailure: (Throwable) -> Unit): Map<String, String> {
         val event = bridge.findMethod {
             matcher {
-                usingStrings("unified.music:music_media", "packageName", "isPlaying")
-                returnType("void")
+                usingStrings("unified.music:music_media", KEY_PACKAGE_NAME, "isPlaying")
+                returnType(TYPE_VOID)
                 paramCount(0)
             }
         }.filter { !Modifier.isStatic(it.modifiers) }.unique("top media handler")
 
         val registry = event.invokes.distinctBy { it.descriptor }.filter {
-            Modifier.isStatic(it.modifiers) && it.returnTypeName == "boolean" &&
-                it.paramTypeNames == listOf("java.lang.String") && "unified.music" in it.usingStrings
+            Modifier.isStatic(it.modifiers) && it.returnTypeName == TYPE_BOOLEAN &&
+                it.paramTypeNames == listOf(TYPE_STRING) && "unified.music" in it.usingStrings
         }.unique("music package predicate")
 
         // R8 may merge Runnable classes and erase both captured objects to Object.
         // At dispatch time only the actual Bundle is accepted, regardless of field order.
-        val captures = event.reads(event.className, "android.os.Bundle", "java.lang.Object")
+        val captures = event.reads(event.className, TYPE_BUNDLE, "java.lang.Object")
         check(captures.isNotEmpty()) { "No media event captures" }
         val callers = event.callers.filter { it.name == "run" && it.paramCount == 0 } +
             event.invokes.filter {
-                it.returnTypeName == "boolean" && it.paramTypeNames.firstOrNull() == "java.lang.String" &&
+                it.returnTypeName == TYPE_BOOLEAN && it.paramTypeNames.firstOrNull() == TYPE_STRING &&
                     it.paramCount > 1 && it.invokes.any { call -> call.descriptor == registry.descriptor }
             }
         val result = mutableMapOf(
@@ -62,7 +62,7 @@ internal class MusicDiscovery(private val bridge: DexKitBridge) {
             matcher {
                 usingStrings("sub_screen_music_service_checkbox", "sub_screen_music_immersive_lyric_checkbox")
                 paramCount(0)
-                returnType("void")
+                returnType(TYPE_VOID)
             }
         }.singleOrNull()?.let { result["settings"] = it.descriptor }
         return result
@@ -70,13 +70,13 @@ internal class MusicDiscovery(private val bridge: DexKitBridge) {
 
     private fun restore(registry: MethodData): Map<String, String> {
         val method = registry.callers.distinctBy { it.descriptor }.filter {
-            !Modifier.isStatic(it.modifiers) && it.paramCount == 1 && it.returnTypeName == "void" &&
-                "com.music.service" in it.usingStrings && "packageName" in it.usingStrings
+            !Modifier.isStatic(it.modifiers) && it.paramCount == 1 && it.returnTypeName == TYPE_VOID &&
+                "com.music.service" in it.usingStrings && KEY_PACKAGE_NAME in it.usingStrings
         }.unique("music switch handler")
         return mapOf(
             "restore" to method.descriptor,
-            "service" to method.reads(method.paramTypeNames.single(), "java.lang.String").unique("service key"),
-            "cached" to method.reads(method.className, "android.os.Bundle").unique("cached media data"),
+            "service" to method.reads(method.paramTypeNames.single(), TYPE_STRING).unique("service key"),
+            "cached" to method.reads(method.className, TYPE_BUNDLE).unique("cached media data"),
         )
     }
 
@@ -90,5 +90,13 @@ internal class MusicDiscovery(private val bridge: DexKitBridge) {
     private fun <T> List<T>.unique(label: String): T {
         check(size == 1) { "Expected one $label, found $size" }
         return single()
+    }
+
+    private companion object {
+        const val KEY_PACKAGE_NAME = "packageName"
+        const val TYPE_VOID = "void"
+        const val TYPE_BOOLEAN = "boolean"
+        const val TYPE_STRING = "java.lang.String"
+        const val TYPE_BUNDLE = "android.os.Bundle"
     }
 }

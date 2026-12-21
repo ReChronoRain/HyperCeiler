@@ -51,18 +51,22 @@ internal class MusicSettingsHooks(
         val screen = MusicAppSettings(ui, targets, preferences, error, refresh)
         installHook(update) { chain ->
             val instance = chain.thisObject
-            val host = activity.get(instance) as? Activity ?: return@installHook chain.proceed()
-            val page = host.intent.getIntExtra(PAGE, 0)
-            if (page == 0) chain.proceed()
-            runCatching {
-                val group = requireNotNull(find.invoke(instance, "sub_screen_music_service_category"))
-                if (page == 0) screen.entry(host, group, chain.getArg(0) == true)
-                else screen.show(host, group, page == MORE)
-            }.onFailure {
-                error("Could not bind music settings", it)
-                if (page != 0) host.finish()
+            val host = activity.get(instance) as? Activity
+            if (host == null) {
+                chain.proceed()
+            } else {
+                val page = host.intent.getIntExtra(PAGE, 0)
+                if (page == 0) chain.proceed()
+                runCatching {
+                    val group = requireNotNull(find.invoke(instance, "sub_screen_music_service_category"))
+                    if (page == 0) screen.entry(host, group, chain.getArg(0) == true)
+                    else screen.show(host, group, page == MORE)
+                }.onFailure {
+                    error("Could not bind music settings", it)
+                    if (page != 0) host.finish()
+                }
+                null
             }
-            null
         }
     }
 

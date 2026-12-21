@@ -35,6 +35,10 @@ import java.lang.reflect.Modifier
 import java.util.WeakHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
+/**
+ * Hooks SubScreenCenter media session filtering, playback card gating, immersive lyrics template
+ * patching, and the custom playback app picker UI.
+ */
 class SubScreenMusicHook : BaseHook() {
     private val scope = MediaEventScope()
     private val patchLogged = AtomicBoolean()
@@ -102,15 +106,14 @@ class SubScreenMusicHook : BaseHook() {
     }
 
     private fun group(name: String, required: Boolean = true, install: () -> Unit) {
-        try {
-            install()
-            logInfo("$name hooks installed")
-        } catch (t: Throwable) {
-            logError("$name hooks unavailable", t)
-            if (required) {
-                BaseLoad.recordHookInitializationFailure("$TAG.$name", t)
+        runCatching(install)
+            .onSuccess { logInfo("$name hooks installed") }
+            .onFailure { t ->
+                logError("$name hooks unavailable", t)
+                if (required) {
+                    BaseLoad.recordHookInitializationFailure("$TAG.$name", t)
+                }
             }
-        }
     }
 
     private fun resolve(loader: ClassLoader, app: ApplicationInfo?): MusicTargets {
@@ -148,17 +151,20 @@ class SubScreenMusicHook : BaseHook() {
         chain(targets.registry) { chain ->
             val stock = chain.proceed() as Boolean
             val pkg = chain.getArg(0) as? String
-            if (pkg == null || !scope.matches(pkg)) return@chain stock
-            val allow = runCatching { preferences.selection.allows(pkg, stock) }
-                .onFailure { logError("Could not check player selection", it) }.getOrDefault(stock)
-            if (allow && !stock && playerLogged.compareAndSet(false, true)) {
-                logInfo("Accepted an unlisted media player")
+            if (pkg == null || !scope.matches(pkg)) {
+                stock
+            } else {
+                val allow = runCatching { preferences.selection.allows(pkg, stock) }
+                    .onFailure { logError("Could not check player selection", it) }.getOrDefault(stock)
+                if (allow && !stock && playerLogged.compareAndSet(false, true)) {
+                    logInfo("Accepted an unlisted media player")
+                }
+                allow
             }
-            allow
         }
         targets.event.isAccessible = true
         chain(targets.event) { chain ->
-            val pkg = activePlayer { targets.eventData(chain.thisObject) }
+            val pkg = readActivePlayer({ targets.eventData(chain.thisObject) }, ::logError)
             lastMediaEvent = pkg?.let { it to requireNotNull(chain.thisObject) }
             if (pkg != null) {
                 runCatching { preferences.observe(listOf(pkg)) }
@@ -171,15 +177,16 @@ class SubScreenMusicHook : BaseHook() {
     private fun refresh(targets: MusicTargets, pkg: String) {
         // Replay on the same main queue as the host. Its handler cancels pending delayed card work.
         mainHandler.post {
-            if (!active) return@post
-            val event = lastMediaEvent
-            if (event != null && event.first == pkg) {
-                runCatching { targets.event.invoke(event.second) }
-                    .onFailure { logError("Could not refresh music card", it) }
-            }
-            synchronized(sessions) { sessions.keys.toList() }.forEach { manager ->
-                runCatching { refreshSessions?.invoke(manager) }
-                    .onFailure { logError("Could not refresh media sessions", it) }
+            if (active) {
+                val event = lastMediaEvent
+                if (event != null && event.first == pkg) {
+                    runCatching { targets.event.invoke(event.second) }
+                        .onFailure { logError("Could not refresh music card", it) }
+                }
+                synchronized(sessions) { sessions.keys.toList() }.forEach { manager ->
+                    runCatching { refreshSessions?.invoke(manager) }
+                        .onFailure { logError("Could not refresh media sessions", it) }
+                }
             }
         }
     }
@@ -187,11 +194,11 @@ class SubScreenMusicHook : BaseHook() {
     private fun installRestore(targets: MusicTargets.Restore) {
         caller { targets.handler }
         chain(targets.handler) { chain ->
-            val pkg = activePlayer {
+            val pkg = readActivePlayer({
                 if (targets.service.get(chain.getArg(0)) == "com.music.service") {
                     targets.cached.get(chain.thisObject) as? Bundle
                 } else null
-            }
+            }, ::logError)
             scope.withPlayer(pkg) { chain.proceed() }
         }
     }
@@ -216,14 +223,17 @@ class SubScreenMusicHook : BaseHook() {
             val receiver = requireNotNull(chain.thisObject)
             synchronized(sessions) { sessions[receiver] = Unit }
             val controllers = (chain.getArg(0) as? List<*>)?.filterIsInstance<MediaController>()
-                ?: return@chain chain.proceed()
-            val filtered = runCatching {
-                preferences.observe(controllers.map { it.packageName })
-                val allowed = method.invoke(null) as List<*>
-                // Filter before diffing so disabling a player also releases existing records.
-                controllers.filter { it.packageName in allowed }
-            }.onFailure { logError("Could not filter media sessions", it) }.getOrNull()
-            if (filtered == null) chain.proceed() else chain.proceed(arrayOf(filtered))
+            if (controllers == null) {
+                chain.proceed()
+            } else {
+                val filtered = runCatching {
+                    preferences.observe(controllers.map { it.packageName })
+                    val allowed = method.invoke(null) as List<*>
+                    // Filter before diffing so disabling a player also releases existing records.
+                    controllers.filter { it.packageName in allowed }
+                }.onFailure { logError("Could not filter media sessions", it) }.getOrNull()
+                if (filtered == null) chain.proceed() else chain.proceed(arrayOf(filtered))
+            }
         }
     }
 
@@ -250,9 +260,9 @@ class SubScreenMusicHook : BaseHook() {
     private fun caller(resolve: () -> Method) {
         runCatching { deoptimize(resolve()) }.onFailure { logError("Could not deoptimize caller", it) }
     }
-
-    private fun activePlayer(read: () -> Bundle?): String? = runCatching {
-        val data = read()
-        if (data?.getBoolean("active", false) == true) data.getString("packageName") else null
-    }.onFailure { logError("Could not read the media event", it) }.getOrNull()
 }
+
+private fun readActivePlayer(read: () -> Bundle?, onError: (String, Throwable) -> Unit): String? = runCatching {
+    val data = read()
+    if (data?.getBoolean("active", false) == true) data.getString("packageName") else null
+}.onFailure { onError("Could not read the media event", it) }.getOrNull()

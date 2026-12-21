@@ -27,21 +27,21 @@ internal class MusicAppPreferences(context: Context) {
         .getSharedPreferences("hyper_back_screen_music", Context.MODE_PRIVATE)
 
     @Volatile
-    var selection = MusicSelection(read("enabled"), read("disabled"))
+    var selection = MusicSelection(read(KEY_ENABLED), read(KEY_DISABLED))
         private set
 
     @Volatile
-    var seen = read("seen")
+    var seen = read(KEY_SEEN)
         private set
 
     // Keep a strong reference because SharedPreferences stores listeners weakly.
     private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         when (key) {
-            "enabled", "disabled" -> selection = MusicSelection(read("enabled"), read("disabled"))
-            "seen" -> seen = read("seen")
+            KEY_ENABLED, KEY_DISABLED -> selection = MusicSelection(read(KEY_ENABLED), read(KEY_DISABLED))
+            KEY_SEEN -> seen = read(KEY_SEEN)
             null -> {
-                selection = MusicSelection(read("enabled"), read("disabled"))
-                seen = read("seen")
+                selection = MusicSelection(read(KEY_ENABLED), read(KEY_DISABLED))
+                seen = read(KEY_SEEN)
             }
         }
     }
@@ -59,7 +59,7 @@ internal class MusicAppPreferences(context: Context) {
     @Synchronized
     fun change(pkg: String, allow: Boolean) {
         val next = selection.change(pkg, allow)
-        store.edit().putStringSet("enabled", next.enabled).putStringSet("disabled", next.disabled).apply()
+        store.edit().putStringSet(KEY_ENABLED, next.enabled).putStringSet(KEY_DISABLED, next.disabled).apply()
         selection = next
     }
 
@@ -67,6 +67,12 @@ internal class MusicAppPreferences(context: Context) {
     fun observe(packages: Collection<String>) {
         if (seen.containsAll(packages)) return
         seen = seen + packages
-        store.edit().putStringSet("seen", seen).apply()
+        store.edit().putStringSet(KEY_SEEN, seen).apply()
+    }
+
+    private companion object {
+        const val KEY_ENABLED = "enabled"
+        const val KEY_DISABLED = "disabled"
+        const val KEY_SEEN = "seen"
     }
 }

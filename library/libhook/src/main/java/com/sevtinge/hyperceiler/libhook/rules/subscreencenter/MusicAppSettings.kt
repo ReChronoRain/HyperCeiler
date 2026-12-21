@@ -112,10 +112,11 @@ internal class MusicAppSettings(
         thread(name = "MusicAppSettings") {
             val result = runCatching(work)
             host.runOnUiThread {
-                if (host.isDestroyed || host.isFinishing || requests[host] !== token) return@runOnUiThread
-                result.mapCatching(bind).onFailure {
-                    error("Could not load music apps", it)
-                    if (host.intent.hasExtra(MusicSettingsHooks.PAGE)) host.finish()
+                if (!host.isDestroyed && !host.isFinishing && requests[host] === token) {
+                    result.mapCatching(bind).onFailure {
+                        error("Could not load music apps", it)
+                        if (host.intent.hasExtra(MusicSettingsHooks.PAGE)) host.finish()
+                    }
                 }
             }
         }
