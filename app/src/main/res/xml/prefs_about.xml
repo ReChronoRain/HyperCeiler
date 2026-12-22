@@ -25,6 +25,8 @@
         android:summary="@string/xposed_description"
         app:isPreferenceVisible="false" />
 
+    <com.sevtinge.hyperceiler.about.widget.DeviceInfoCardPreference />
+
     <!--<PreferenceCategory>
 
         <Preference

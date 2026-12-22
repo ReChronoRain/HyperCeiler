@@ -25,6 +25,7 @@ import androidx.preference.Preference;
 import androidx.preference.PreferenceFragmentCompat;
 
 import com.sevtinge.hyperceiler.R;
+import com.sevtinge.hyperceiler.about.AboutPageFragment;
 import com.sevtinge.hyperceiler.about.AboutSettingsFragment;
 import com.sevtinge.hyperceiler.common.utils.shell.IResult;
 import com.sevtinge.hyperceiler.dashboard.base.ActivityCallback;
@@ -56,13 +57,10 @@ import fan.viewpager.widget.ViewPager;
 public class HyperCeilerTabActivity extends HomeBaseActivity implements ActivityCallback, IResult,
     PreferenceFragment.OnPreferenceStartFragmentCallback {
 
-    private static final String STATE_CURRENT_PAGE = "home_current_page";
     private boolean mIsUnsupportedVersionExiting;
     private boolean mPostFirstFrameDispatched;
     private final Handler mStartupHandler = new Handler(Looper.getMainLooper());
     private Runnable mPostFirstFrameFallback;
-    private Runnable mPrewarmSettingsTask;
-    private Runnable mPrewarmAboutTask;
     private Runnable mPostFirstFrameDecorTask;
     private final List<MessageQueue.IdleHandler> mStartupIdleHandlers = new ArrayList<>();
 
@@ -107,24 +105,6 @@ public class HyperCeilerTabActivity extends HomeBaseActivity implements Activity
         });
     }
 
-    private void scheduleSecondaryTabsPrewarm() {
-        mPrewarmSettingsTask = () -> {
-            mPrewarmSettingsTask = null;
-            if (isFinishing() || isDestroyed()) {
-                return;
-            }
-        };
-        mStartupHandler.postDelayed(mPrewarmSettingsTask, 250L);
-
-        mPrewarmAboutTask = () -> {
-            mPrewarmAboutTask = null;
-            if (isFinishing() || isDestroyed()) {
-                return;
-            }
-        };
-        mStartupHandler.postDelayed(mPrewarmAboutTask, 550L);
-    }
-
     private void schedulePostFirstFrameInit() {
         mPostFirstFrameFallback = this::dispatchPostFirstFrameInit;
         mStartupHandler.postDelayed(mPostFirstFrameFallback, 350L);
@@ -163,37 +143,14 @@ public class HyperCeilerTabActivity extends HomeBaseActivity implements Activity
             mStartupHandler.removeCallbacks(mPostFirstFrameFallback);
             mPostFirstFrameFallback = null;
         }
-        if (mPrewarmSettingsTask != null) {
-            mStartupHandler.removeCallbacks(mPrewarmSettingsTask);
-            mPrewarmSettingsTask = null;
-        }
-        if (mPrewarmAboutTask != null) {
-            mStartupHandler.removeCallbacks(mPrewarmAboutTask);
-            mPrewarmAboutTask = null;
-        }
         // Log health/import belongs to an explicit UI session, not Provider startup.
         LogManager.init(this, null, () -> XposedLogLoader.syncLogsToDatabaseSync(this));
         AppInitializer.initOnActivityPostFirstFrame(this, this);
-        scheduleSecondaryTabsPrewarm();
-    }
-
-    public void reloadPagesForLanguageChange() {
-        if (isFinishing() || isDestroyed()) {
-            return;
-        }
-        // 首页应用名和页面上下文都依赖当前 locale，直接重建能避免旧 Context 残留。
-        IconTitleLoader.clearLabelCache();
-        recreate();
-    }
-
-    @Override
-    protected void onNewIntent(Intent intent) {
-        super.onNewIntent(intent);
     }
 
     @Override
     public boolean onPreferenceStartFragment(@NonNull PreferenceFragmentCompat caller, @NonNull Preference pref) {
-        if (caller instanceof SettingsFragment || caller instanceof AboutSettingsFragment) {
+        if (caller instanceof SettingsFragment || caller instanceof AboutPageFragment) {
             onStartSubSettingsForArguments(this, pref, false);
             return true;
         }
@@ -218,8 +175,6 @@ public class HyperCeilerTabActivity extends HomeBaseActivity implements Activity
     public void onDestroy() {
         mStartupHandler.removeCallbacksAndMessages(null);
         mPostFirstFrameFallback = null;
-        mPrewarmSettingsTask = null;
-        mPrewarmAboutTask = null;
         if (mPostFirstFrameDecorTask != null && getWindow() != null) {
             getWindow().getDecorView().removeCallbacks(mPostFirstFrameDecorTask);
             mPostFirstFrameDecorTask = null;

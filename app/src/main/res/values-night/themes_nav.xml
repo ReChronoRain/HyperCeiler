@@ -277,4 +277,21 @@
         <item name="dialogMultiChoiceListItemBackground">@drawable/miuix_appcompat_list_item_bg_multichoice_dark</item>
         <item name="dialogMultiChoiceListItemForeground">@drawable/miuix_appcompat_list_item_fg_multichoice_dark</item>
     </style>
+
+    <style name="TabContentFragmentTheme" parent="@style/Theme.DayNight.Content">
+        <item name="android:windowBackground">@color/sys_bg_color</item>
+        <item name="actionBarButtonMaterial">true</item>
+        <item name="bgBlurOptions">actionBar|splitActionBar</item>
+        <item name="contentAutoFitSystemWindow">false</item>
+        <item name="immersionMenuEnabled">true</item>
+        <item name="miuixColorPrimary">@color/sys_bg_color</item>
+        <item name="showOptionIcons">true</item>
+        <item name="windowActionBarOverlay">true</item>
+        <item name="endActionMenuEnabled">true</item>
+
+        <item name="actionBarFloatingMaskColor">@android:color/transparent</item>
+
+        <item name="bottomSheetDialogTheme">@style/MiuixBottomSheetDialog</item>
+
+    </style>
 </resources>

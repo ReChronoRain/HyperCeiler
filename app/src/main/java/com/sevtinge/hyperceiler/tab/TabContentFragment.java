@@ -6,6 +6,7 @@ import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -15,7 +16,6 @@ import com.sevtinge.hyperceiler.R;
 import com.sevtinge.hyperceiler.home.order.OnCompleteCallBack;
 import com.sevtinge.hyperceiler.home.utils.IntentUtils;
 import com.sevtinge.hyperceiler.utils.DialogHelper;
-import com.sevtinge.hyperceiler.utils.TabActionBarStateMemo;
 
 import fan.appcompat.app.ActionBar;
 import fan.appcompat.app.Fragment;
@@ -90,17 +90,11 @@ public class TabContentFragment extends Fragment implements NavigatorFragmentLis
             }
         }
 
-        //mViewPager.setDraggable(true);
         invalidateOptionsMenu();
 
         mViewPagerAdapter = new DynamicFragmentPagerAdapter(this, mCurrTab);
         mViewPager.setOffscreenPageLimit(2);
         mViewPager.setAdapter(mViewPagerAdapter);
-
-        if (getArguments() != null && getArguments().containsKey(ARG_PAGE)) {
-            int position = getArguments().getInt(ARG_PAGE);
-            mViewPager.setCurrentItem(position);
-        }
 
         mViewPager.addOnPageChangeListener(new ViewPagerCompat.OnPageChangeListener() {
             @Override
@@ -110,41 +104,7 @@ public class TabContentFragment extends Fragment implements NavigatorFragmentLis
 
             @Override
             public void onPageSelected(int position) {
-                String tab = TabViewModel.getTabAt(position);
-                if (mActionBar != null) {
-                    if (position == 0) {
-                        mActionBar.setTitle(com.sevtinge.hyperceiler.core.R.string.app_name);
-                        if (mQuickRestartMenu != null) {
-                            mQuickRestartMenu.setVisible(true);
-                        }
-                        if (mFunctionSettingMenu != null) {
-                            mFunctionSettingMenu.setVisible(true);
-                        }
-                    } else if (position == 1) {
-                        mActionBar.setTitle(R.string.navigation_settings_title);
-                        if (mQuickRestartMenu != null) {
-                            mQuickRestartMenu.setVisible(false);
-                        }
-                        if (mFunctionSettingMenu != null) {
-                            mFunctionSettingMenu.setVisible(false);
-                        }
-                    } else if (position == 2) {
-                        mActionBar.setTitle(R.string.navigation_about_title);
-
-                        if (mQuickRestartMenu != null) {
-                            mQuickRestartMenu.setVisible(false);
-                        }
-                        if (mFunctionSettingMenu != null) {
-                            mFunctionSettingMenu.setVisible(false);
-                        }
-                    }
-                    mActionBarStateMemo.onTabChanged(mActionBar, position, false);
-                }
-                selectNavigationItem(position);
-
-                mCurrTab = tab;
-
-                invalidateOptionsMenu();
+                handlePageSelected(position);
             }
 
             @Override
@@ -152,6 +112,34 @@ public class TabContentFragment extends Fragment implements NavigatorFragmentLis
 
             }
         });
+
+        if (getArguments() != null && getArguments().containsKey(ARG_PAGE)) {
+            int position = getArguments().getInt(ARG_PAGE, 0);
+            mViewPager.setCurrentItem(position);
+        }
+    }
+
+    private void handlePageSelected(int position) {
+        mCurrTab = TabViewModel.getTabAt(position);
+        if (mActionBar != null) {
+            if (position == 0) {
+                mActionBar.setTitle(com.sevtinge.hyperceiler.core.R.string.app_name);
+                if (mQuickRestartMenu != null) mQuickRestartMenu.setVisible(true);
+                if (mFunctionSettingMenu != null) mFunctionSettingMenu.setVisible(true);
+            } else if (position == 1) {
+                mActionBar.setTitle(R.string.navigation_settings_title);
+                if (mQuickRestartMenu != null) mQuickRestartMenu.setVisible(false);
+                if (mFunctionSettingMenu != null) mFunctionSettingMenu.setVisible(false);
+            } else if (position == 2) {
+                mActionBar.setTitle(R.string.navigation_about_title);
+                if (mQuickRestartMenu != null) mQuickRestartMenu.setVisible(false);
+                if (mFunctionSettingMenu != null) mFunctionSettingMenu.setVisible(false);
+            }
+            mActionBarStateMemo.onTabChanged(mActionBar, position);
+        }
+        selectNavigationItem(position);
+        setupActionBar(position);
+        invalidateOptionsMenu();
     }
 
     private void selectNavigationItem(int index) {
@@ -159,6 +147,39 @@ public class TabContentFragment extends Fragment implements NavigatorFragmentLis
             case 0 -> navigateToHome();
             case 1 -> navigateToSettings();
             case 2 -> navigateToAbout();
+        }
+    }
+
+    private void setupActionBar(int position) {
+        if (mActionBar != null) {
+            if (position == 0) {
+                mActionBar.setTitle(com.sevtinge.hyperceiler.core.R.string.app_name);
+                if (mQuickRestartMenu != null) {
+                    mQuickRestartMenu.setVisible(true);
+                }
+                if (mFunctionSettingMenu != null) {
+                    mFunctionSettingMenu.setVisible(true);
+                }
+            } else if (position == 1) {
+                mActionBar.setTitle(R.string.navigation_settings_title);
+                if (mQuickRestartMenu != null) {
+                    mQuickRestartMenu.setVisible(false);
+                }
+                if (mFunctionSettingMenu != null) {
+                    mFunctionSettingMenu.setVisible(false);
+                }
+            } else if (position == 2) {
+                mActionBar.setTitle(R.string.navigation_about_title);
+
+                if (mQuickRestartMenu != null) {
+                    mQuickRestartMenu.setVisible(false);
+                }
+                if (mFunctionSettingMenu != null) {
+                    mFunctionSettingMenu.setVisible(false);
+                }
+            }
+            mActionBarStateMemo.onTabChanged(mActionBar, position);
+            selectNavigationItem(position);
         }
     }
 
@@ -213,4 +234,35 @@ public class TabContentFragment extends Fragment implements NavigatorFragmentLis
         }
         return super.onOptionsItemSelected(item);
     }
+
+
+    public void setSearchActionMode(boolean enter) {
+        if (enter) {
+            mViewPager.setDraggable(false);
+            hideBottomTabView();
+        } else {
+            mViewPager.setDraggable(true);
+            showBottomTabView();
+        }
+    }
+
+    private void showBottomTabView() {
+        Navigator navigator = Navigator.get(this);
+        if (navigator != null) {
+            if (navigator.getBottomTabView() != null) {
+                navigator.getBottomTabView().show(true);
+            }
+        }
+    }
+
+    private void hideBottomTabView() {
+        Navigator navigator = Navigator.get(this);
+        if (navigator != null) {
+            if (navigator.getBottomTabView() != null) {
+                navigator.getBottomTabView().hide(true);
+            }
+        }
+    }
+
+
 }

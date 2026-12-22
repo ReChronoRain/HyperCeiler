@@ -311,8 +311,7 @@
     <style name="TabContentFragmentTheme" parent="@style/Theme.DayNight.Content">
         <item name="android:windowBackground">@color/sys_bg_color</item>
         <item name="actionBarButtonMaterial">true</item>
-        <!--<item name="actionBarFloatingMaskColor">@android:color/transparent</item>-->
-        <item name="bgBlurOptions">splitActionBar</item>
+        <item name="bgBlurOptions">actionBar|splitActionBar</item>
         <item name="contentAutoFitSystemWindow">false</item>
         <item name="immersionMenuEnabled">true</item>
         <item name="miuixColorPrimary">@color/sys_bg_color</item>
@@ -320,7 +319,7 @@
         <item name="windowActionBarOverlay">true</item>
         <item name="endActionMenuEnabled">true</item>
 
-        <item name="actionbarSearchMaskColor">@color/sys_bg_color</item>
+        <item name="actionBarFloatingMaskColor">@android:color/transparent</item>
 
         <item name="bottomSheetDialogTheme">@style/MiuixBottomSheetDialog</item>
 

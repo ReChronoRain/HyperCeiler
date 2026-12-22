@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/about_header_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:clipChildren="false">
+
+    <com.sevtinge.hyperceiler.about.widget.AboutHeaderBackgroundView
+        android:id="@+id/bgEffectView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <fan.springback.view.SpringBackLayout
+        android:id="@+id/springview"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        app:scrollableView="@id/scrollview">
+
+        <androidx.core.widget.NestedScrollView
+            android:id="@+id/scrollview"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clipToPadding="false"
+            android:fillViewport="false">
+
+            <LinearLayout
+                android:id="@+id/scroll_layout"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <View
+                    android:id="@+id/version_card_click_view"
+                    android:layout_width="match_parent"
+                    android:layout_height="@dimen/app_logo_area_height"
+                    android:background="@android:color/transparent"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:importantForAccessibility="yes" />
+
+                <FrameLayout
+                    android:id="@+id/prefs_container"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:clipChildren="false"
+                    android:clipToPadding="false" />
+            </LinearLayout>
+        </androidx.core.widget.NestedScrollView>
+    </fan.springback.view.SpringBackLayout>
+
+    <com.sevtinge.hyperceiler.about.widget.AboutHeaderVersionCard
+        android:id="@+id/version_card_view"
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/app_logo_area_height" />
+</FrameLayout>

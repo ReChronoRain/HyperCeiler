@@ -3,10 +3,9 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:layout_marginStart="@dimen/card_margin_edge"
-    android:layout_marginEnd="@dimen/card_margin_edge"
     android:paddingBottom="10dp"
-    android:background="@drawable/app_device_card_background">
+    android:focusable="false"
+    android:clickable="false">
 
     <TextView
         android:id="@+id/device_name"

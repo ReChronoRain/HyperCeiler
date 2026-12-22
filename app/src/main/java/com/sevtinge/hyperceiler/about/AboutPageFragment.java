@@ -1,6 +1,13 @@
 package com.sevtinge.hyperceiler.about;
 
-import android.graphics.Rect;
+import static com.sevtinge.hyperceiler.provision.utils.NetworkManager.isInternetAvailable;
+import static com.sevtinge.hyperceiler.provision.utils.NetworkManager.isNetworkConnected;
+import static com.sevtinge.hyperceiler.utils.GithubUserContentGetter.getUserAvatar;
+import static com.sevtinge.hyperceiler.utils.GithubUserContentGetter.getUserName;
+
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.drawable.BitmapDrawable;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -8,166 +15,115 @@ import android.view.ViewGroup;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.core.view.ViewCompat;
-import androidx.fragment.app.FragmentManager;
+import androidx.preference.Preference;
 
 import com.sevtinge.hyperceiler.R;
+import com.sevtinge.hyperceiler.about.widget.AboutHeader;
+import com.sevtinge.hyperceiler.common.base.BasePreferenceFragment;
+import com.sevtinge.hyperceiler.common.log.AndroidLog;
+import com.sevtinge.hyperceiler.utils.NetworkStateMonitor;
 
-import fan.appcompat.app.Fragment;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 
-public class AboutPageFragment extends Fragment {
+/** Keep the PreferenceFragment's own view, adapter and preference lifecycle. */
+public final class AboutPageFragment extends BasePreferenceFragment {
 
-    private boolean mContentRequested;
-    private boolean mContentCommitted;
-    private boolean mViewInflated;
-    private boolean mTabVisible;
-    private boolean mChildInsetDispatched;
-    private Rect mLastContentInset;
-    private Integer mLastExtraPadding;
-    private AboutSettingsFragment mAboutSettingsFragment;
+    private Preference mAuthor;
 
-    private final FragmentManager.FragmentLifecycleCallbacks mChildLifecycleCallbacks =
-        new FragmentManager.FragmentLifecycleCallbacks() {
-            @Override
-            public void onFragmentViewCreated(
-                @NonNull FragmentManager fm,
-                @NonNull androidx.fragment.app.Fragment f,
-                @NonNull View v,
-                @Nullable Bundle savedInstanceState
-            ) {
-                if (f instanceof AboutSettingsFragment aboutFragment) {
-                    if (!mChildInsetDispatched && mLastContentInset != null) {
-                        mChildInsetDispatched = true;
-                        aboutFragment.onContentInsetChanged(new Rect(mLastContentInset));
-                    }
-                    if (mLastExtraPadding != null) {
-                        aboutFragment.onExtraPaddingChanged(mLastExtraPadding);
-                    }
-                    ViewCompat.requestApplyInsets(v);
-                }
-            }
-        };
+    private final ExecutorService mExecutor = Executors.newSingleThreadExecutor();
 
+    private final AtomicBoolean mUserInfoLoaded = new AtomicBoolean(false);
+
+    private final NetworkStateMonitor.Listener mNetworkListener = this::checkNetwork;
+
+    @NonNull
     @Override
-    public void onCreate(@Nullable Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
-        setThemeRes(R.style.AboutPageTheme);
-        getChildFragmentManager().registerFragmentLifecycleCallbacks(mChildLifecycleCallbacks, false);
+    public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container,
+                             @Nullable Bundle savedInstanceState) {
+        View content = super.onCreateView(inflater, container, savedInstanceState);
+        return AboutHeader.inflateRoot(inflater, container, content);
     }
 
     @Override
-    public void onContentInsetChanged(Rect rect) {
-        super.onContentInsetChanged(rect);
-        if (rect != null) {
-            mLastContentInset = new Rect(rect);
-            if (getAboutSettingsFragment() != null) {
-                mChildInsetDispatched = true;
-            }
-        }
+    public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
+        super.onViewCreated(view, savedInstanceState);
+        AboutHeader header = AboutHeader.init(this);
+        header.setUpdateAvailable(false);
     }
 
     @Override
-    public void onExtraPaddingChanged(int extraHorizontalPadding) {
-        super.onExtraPaddingChanged(extraHorizontalPadding);
-        mLastExtraPadding = extraHorizontalPadding;
+    public int getPreferenceScreenResId() {
+        return R.xml.prefs_about;
     }
 
     @Override
-    public View onInflateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle savedInstanceState) {
-        return inflater.inflate(R.layout.fragment_about, container, false);
+    public void initPrefs() {
+        mAuthor = findPreference("prefs_key_about_author");
+
+        if (mAuthor == null) {
+            AndroidLog.e("AboutSettingsFragment", "mAuthor is null! Check XML key.");
+        }
     }
+
 
     @Override
-    public void onViewInflated(@NonNull View view, @Nullable Bundle savedInstanceState) {
-        super.onViewInflated(view, savedInstanceState);
-        mViewInflated = true;
-        androidx.fragment.app.Fragment existing = getChildFragmentManager().findFragmentById(R.id.prefs);
-        if (existing instanceof AboutSettingsFragment aboutFragment) {
-            mAboutSettingsFragment = aboutFragment;
-            mContentCommitted = true;
-            aboutFragment.setTabVisible(mTabVisible);
-            return;
-        }
-        if (mContentRequested || getUserVisibleHint()) {
-            attachContentIfNeeded();
-        }
-    }
-
-    @Override
-    @SuppressWarnings("deprecation")
-    public void setUserVisibleHint(boolean isVisibleToUser) {
-        super.setUserVisibleHint(isVisibleToUser);
-        setTabVisible(isVisibleToUser);
-        if (isVisibleToUser) {
-            ensureContentLoaded();
-        }
-    }
-
-    public void setTabVisible(boolean visible) {
-        mTabVisible = visible;
-        AboutSettingsFragment child = getAboutSettingsFragment();
-        if (child != null) {
-            child.setTabVisible(visible);
-        }
-    }
-
-    public void ensureContentLoaded() {
-        mContentRequested = true;
-        if (mViewInflated && isAdded()) {
-            attachContentIfNeeded();
-        }
-    }
-
-    @Nullable
-    private AboutSettingsFragment getAboutSettingsFragment() {
-        if (mAboutSettingsFragment != null) {
-            return mAboutSettingsFragment;
-        }
-        if (!isAdded()) {
-            return null;
-        }
-        androidx.fragment.app.Fragment existing = getChildFragmentManager().findFragmentById(R.id.prefs);
-        if (existing instanceof AboutSettingsFragment aboutFragment) {
-            mAboutSettingsFragment = aboutFragment;
-            return aboutFragment;
-        }
-        return null;
-    }
-
-    private void attachContentIfNeeded() {
-        if (!mViewInflated || !isAdded() || mContentCommitted) {
-            return;
-        }
-        androidx.fragment.app.Fragment existing = getChildFragmentManager().findFragmentById(R.id.prefs);
-        if (existing instanceof AboutSettingsFragment aboutFragment) {
-            mAboutSettingsFragment = aboutFragment;
-            mContentCommitted = true;
-            aboutFragment.setTabVisible(mTabVisible);
-            return;
-        }
-        mContentCommitted = true;
-        mChildInsetDispatched = false;
-        AboutSettingsFragment fragment = new AboutSettingsFragment();
-        fragment.setTabVisible(mTabVisible);
-        mAboutSettingsFragment = fragment;
-        getChildFragmentManager()
-            .beginTransaction()
-            .replace(R.id.prefs, fragment)
-            .commitAllowingStateLoss();
-    }
-
-    @Override
-    public void onDestroyView() {
-        mViewInflated = false;
-        mContentCommitted = false;
-        mChildInsetDispatched = false;
-        mAboutSettingsFragment = null;
-        super.onDestroyView();
+    public void onResume() {
+        super.onResume();
+        attachNetworkMonitor();
     }
 
     @Override
     public void onDestroy() {
-        getChildFragmentManager().unregisterFragmentLifecycleCallbacks(mChildLifecycleCallbacks);
         super.onDestroy();
+        detachNetworkMonitor();
+    }
+
+    private void attachNetworkMonitor() {
+        Context context = getSafeContext();
+        if (context != null) {
+            NetworkStateMonitor.get(context).addListener(mNetworkListener);
+        }
+    }
+
+    private void detachNetworkMonitor() {
+        Context context = getSafeContext();
+        if (context != null) {
+            NetworkStateMonitor.get(context).removeListener(mNetworkListener);
+        }
+    }
+
+    private void checkNetwork() {
+        if (mUserInfoLoaded.get()) return;
+        Context context = getSafeContext();
+        if (context == null || mExecutor.isShutdown()) return;
+
+        Context appContext = context.getApplicationContext();
+        try {
+            mExecutor.execute(() -> {
+                if (!isNetworkConnected(appContext) || !isInternetAvailable()) return;
+                if (!mUserInfoLoaded.compareAndSet(false, true)) return;
+                loadInfoFromNetwork();
+            });
+        } catch (java.util.concurrent.RejectedExecutionException ignored) {
+            // The view may have been destroyed while a network callback was arriving.
+        }
+    }
+
+
+    /** 已在后台线程,直接加载 + 切主线程刷新 UI */
+    private void loadInfoFromNetwork() {
+        try {
+            Bitmap bitmap = getUserAvatar("89193494", "256");
+            String name = getUserName("Sevtinge");
+            runOnUiThreadIfAlive(() -> {
+                if (mAuthor == null) return;
+                mAuthor.setIcon(new BitmapDrawable(getResources(), bitmap));
+                mAuthor.setTitle(name != null ? name : "Sevtinge");
+            });
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
     }
 }

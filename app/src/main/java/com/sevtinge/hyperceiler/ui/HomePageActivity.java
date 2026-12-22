@@ -219,14 +219,14 @@ public class HomePageActivity extends AppCompatActivity
         if (fragment instanceof SettingsPageFragment settingsPage) {
             //settingsPage.ensureContentLoaded();
         } else if (fragment instanceof AboutPageFragment aboutPage) {
-            aboutPage.ensureContentLoaded();
+            //aboutPage.ensureContentLoaded();
         }
     }
 
     private void updateAboutTabVisibility(boolean visible) {
         Fragment fragment = getPageFragment(2);
         if (fragment instanceof AboutPageFragment aboutPage) {
-            aboutPage.setTabVisible(visible);
+            //aboutPage.setTabVisible(visible);
         }
     }
 

@@ -50,8 +50,8 @@ import java.util.List;
 import java.util.Map;
 
 import fan.appcompat.widget.HyperPopupMenu;
-import fan.miuixbasewidget.widget.FilterSortView2.TabView;
-import fan.miuixbasewidget.widget.FilterSortView2;
+import fan.miuixbasewidget.widget.FilterSortView;
+import fan.miuixbasewidget.widget.FilterSortView.TabView;
 import fan.nestedheader.widget.NestedHeaderLayout;
 import fan.viewpager.widget.ViewPager;
 
@@ -65,7 +65,7 @@ public class LogViewerActivity extends BaseActivity {
 
     private NestedHeaderLayout mNestedHeaderLayout;
     private SearchEditText mSearchEditText;
-    private FilterSortView2 mLogType;
+    private FilterSortView mLogType;
     private TabView mLogTypeApp;
     private TabView mLogTypeXposed;
 
@@ -135,9 +135,10 @@ public class LogViewerActivity extends BaseActivity {
         mSearchEditText.setHint(R.string.log_search_hint);
 
         mLogType = findViewById(R.id.log_type);
+        mLogType.setMaterialEnabled(true);
 
-        mLogTypeApp = findViewById(R.id.log_type_app);
-        mLogTypeXposed = findViewById(R.id.log_type_xposed);
+        mLogTypeApp = mLogType.addTab(getString(R.string.log_type_app));
+        mLogTypeXposed = mLogType.addTab(getString(R.string.log_type_xposed));
 
         mPagerAdapter = new LogPagerAdapter(this);
         mViewPager.setAdapter(mPagerAdapter);

@@ -4,4 +4,7 @@
     <item name="accessibilityActionPageRight" type="id" />
     <item name="accessibilityActionPageUp" type="id" />
     <item name="accessibilityActionPageDown" type="id" />
+
+
+    <item name="about_header_binding_tag" type="id" />
 </resources>

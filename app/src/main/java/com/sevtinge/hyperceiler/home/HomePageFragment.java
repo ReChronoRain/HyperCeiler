@@ -1,6 +1,7 @@
 package com.sevtinge.hyperceiler.home;
 
 import android.content.Context;
+import android.graphics.Color;
 import android.graphics.Rect;
 import android.os.Bundle;
 import android.os.Handler;
@@ -25,6 +26,7 @@ import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.widget.NestedScrollView;
+import androidx.fragment.app.Fragment;
 import androidx.recyclerview.widget.LinearLayoutManager;
 
 import com.sevtinge.hyperceiler.R;
@@ -44,6 +46,7 @@ import com.sevtinge.hyperceiler.search.SearchHelper;
 import com.sevtinge.hyperceiler.search.SearchResultAdapter;
 import com.sevtinge.hyperceiler.search.data.ModEntity;
 import com.sevtinge.hyperceiler.search.widget.FlowLayout;
+import com.sevtinge.hyperceiler.tab.TabContentFragment;
 import com.sevtinge.hyperceiler.utils.DialogHelper;
 import com.sevtinge.hyperceiler.utils.ThreadUtils;
 
@@ -105,6 +108,8 @@ public class HomePageFragment extends BasePreferenceFragment implements OnComple
     private boolean mSkipNextResumeStateCheck;
     private boolean mSearchHistoryInitialized;
     private Runnable mDeferredPreloadTask;
+
+    private TabContentFragment mTabContentFragment;
 
     private SearchHistorySPUtils mSearchHistorySPUtils;
     private HandlerThread mSearchThread;
@@ -173,6 +178,11 @@ public class HomePageFragment extends BasePreferenceFragment implements OnComple
 
         @Override
         public boolean onCreateActionMode(ActionMode mode, Menu menu) {
+
+            if (mTabContentFragment != null) {
+                mTabContentFragment.setSearchActionMode(true);
+            }
+
             SearchActionMode searchActionMode = getSearchActionMode((SearchActionMode) mode);
             //searchActionMode.setSearchMaskAlwaysHidden(true);
             searchActionMode.setAnchorView(mAnchorView);
@@ -221,6 +231,10 @@ public class HomePageFragment extends BasePreferenceFragment implements OnComple
             if (mSearchHandler != null) {
                 mSearchHandler.removeMessages(1);
             }
+
+            if (mTabContentFragment != null) {
+                mTabContentFragment.setSearchActionMode(false);
+            }
         }
 
         @Override
@@ -264,6 +278,8 @@ public class HomePageFragment extends BasePreferenceFragment implements OnComple
         super.onCreate(savedInstanceState);
         setThemeRes(R.style.HomePageFragmentTheme);
 
+        mTabContentFragment = getTabContentFragment();
+
         mSearchHistorySPUtils = new SearchHistorySPUtils(requireContext(), "search_history");
         mSearchAdapter = new SearchResultAdapter();
         mSearchAdapter.setOnItemClickListener((view, ad) -> {
@@ -280,6 +296,15 @@ public class HomePageFragment extends BasePreferenceFragment implements OnComple
     @Override
     protected int getHeadersResourceId() {
         return getHomeHeadersResourceId();
+    }
+
+    private TabContentFragment getTabContentFragment() {
+        Fragment parent = getParentFragment();
+        if (parent instanceof TabContentFragment) {
+           return ((TabContentFragment) parent);
+        } else {
+            return null;
+        }
     }
 
     @Override
@@ -335,6 +360,13 @@ public class HomePageFragment extends BasePreferenceFragment implements OnComple
         return v;
     }
 
+    @Override
+    protected void applySearchMaskAndFloat(boolean contentNotCovered) {
+        if (mNestedHeaderLayout != null) {
+            mNestedHeaderLayout.setStickyMaskEnabled(contentNotCovered);
+            mNestedHeaderLayout.setMaskColor(Color.TRANSPARENT);
+        }
+    }
 
     public void updateSearch(String query, boolean z) {
         if (!Objects.equals(mSearchText, query) || z) {
