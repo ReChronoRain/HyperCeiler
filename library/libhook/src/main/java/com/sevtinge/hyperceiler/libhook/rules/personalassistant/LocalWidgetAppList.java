@@ -42,6 +42,7 @@ import java.util.TreeMap;
 import io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam;
 import io.github.lingqiqi5211.ezhooktool.xposed.java.IMethodHook;
 
+import static com.sevtinge.hyperceiler.libhook.base.BaseHook.callMethod;
 import static com.sevtinge.hyperceiler.libhook.base.BaseHook.hookMethod;
 
 final class LocalWidgetAppList {
@@ -86,9 +87,7 @@ final class LocalWidgetAppList {
         throws NoSuchMethodException {
         for (Class<?> current = type; current != null; current = current.getSuperclass()) {
             try {
-                Method method = current.getDeclaredMethod(name, parameters);
-                method.setAccessible(true);
-                return method;
+                return current.getDeclaredMethod(name, parameters);
             } catch (NoSuchMethodException ignored) {
                 // Kotlin property accessors may be declared in the base fragment.
             }
@@ -115,7 +114,8 @@ final class LocalWidgetAppList {
         try {
             Context appContext = (Context) context.invoke(fragment);
             if (appContext == null || view.invoke(fragment) == null) return;
-            Object current = data.invoke(viewModel.invoke(fragment));
+            Object model = callMethod(fragment, viewModel.getName());
+            Object current = callMethod(model, data.getName());
             if (!(current instanceof ArrayList<?>)) return;
             @SuppressWarnings("unchecked")
             List<Object> rows = (List<Object>) current;
@@ -130,9 +130,9 @@ final class LocalWidgetAppList {
             if (!additions.isEmpty()) {
                 // Run after the host's classic-entry notifications, preserving its shared model list.
                 rows.addAll(insertion, additions);
-                submit.invoke(fragment, rows);
+                callMethod(fragment, submit.getName(), rows);
             }
-            if (emptyPage && !rows.isEmpty()) showContent.invoke(fragment);
+            if (emptyPage && !rows.isEmpty()) callMethod(fragment, showContent.getName());
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
             ModuleLog.w(TAG, "Unable to supplement picker app list", e);
         }
