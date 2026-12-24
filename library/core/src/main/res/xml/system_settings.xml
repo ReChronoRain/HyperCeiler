@@ -38,6 +38,12 @@
             android:key="prefs_key_system_settings_unlock_ui_mode"
             android:title="@string/system_settings_unlock_ui_mode" />
 
+        <SwitchPreference
+            android:defaultValue="false"
+            android:key="prefs_key_system_settings_fix_notification_history_dark"
+            android:summary="@string/system_settings_fix_notification_history_dark_desc"
+            android:title="@string/system_settings_fix_notification_history_dark" />
+
     </PreferenceCategory>
 
     <PreferenceCategory android:title="@string/home">

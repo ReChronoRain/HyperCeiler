@@ -952,6 +952,8 @@
     <string name="system_settings_novelty_haptic_desc">Only for devices with the Sounds &amp; Haptic feedback - Haptics page</string>
     <string name="system_settings_unlock_google_header">Unlock Google entry</string>
     <string name="system_settings_unlock_ui_mode">Unlock app layout optimizations</string>
+    <string name="system_settings_fix_notification_history_dark">Fix Notification History dark mode</string>
+    <string name="system_settings_fix_notification_history_dark_desc">Fix washed-out background on the Notification History page in dark mode</string>
     <string name="system_settings_usb_mode">Hide pop-up window when connecting to USB</string>
     <string name="system_settings_usb_mode_choose">USB default option</string>
     <string name="system_settings_usb_default">Default</string>
