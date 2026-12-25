@@ -544,6 +544,12 @@
     <string name="system_framework_corepatch_title">Package manager service</string>
     <string name="system_framework_core_patch_downgr">Allow downgrade apps</string>
     <string name="system_framework_core_patch_downgr_desc">Allow downgrade app when the app is at higher version</string>
+    <string name="system_framework_core_patch_bypass_min_sdk">Bypass minimum SDK version check</string>
+    <string name="system_framework_core_patch_bypass_min_sdk_desc">Allow installing APKs whose minSdkVersion is higher than the device SDK</string>
+    <string name="system_framework_core_patch_disable_developer_verification">Disable Android developer verification</string>
+    <string name="system_framework_core_patch_disable_developer_verification_desc">Skip the developer verification during installation (Android 15+)</string>
+    <string name="system_framework_core_patch_disable_hyperos_adb">Disable HyperOS ADB install restrictions</string>
+    <string name="system_framework_core_patch_disable_hyperos_adb_desc">Bypass the extra HyperOS check on apps installed via ADB</string>
     <string name="system_framework_core_patch_auth_creak">Disable digest verify</string>
     <string name="system_framework_core_patch_auth_creak_desc">Disable signature verification when installing the app. Modified apps can be installed.</string>
     <string name="system_framework_disable_integrity">Disable system integrity checks</string>
