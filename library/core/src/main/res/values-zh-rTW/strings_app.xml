@@ -1359,6 +1359,7 @@
     <string name="personal_assistant">智慧助理</string>
     <string name="personal_assistant_unlock_widget_count_limit">解鎖小工具數量限制</string>
     <string name="personal_assistant_disable_lite_version">停用精簡版</string>
+    <string name="personal_assistant_hide_recommend_card">隱藏推薦卡片</string>
     <string name="personal_assistant_widget_widget_blur_opt">優化小工具模糊</string>
     <!--Battery and performance-->
     <string name="powerkeeper">電量和性能</string>

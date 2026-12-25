@@ -1477,6 +1477,7 @@
     <string name="personal_assistant">智能助理</string>
     <string name="personal_assistant_unlock_widget_count_limit">解除小部件数量限制</string>
     <string name="personal_assistant_disable_lite_version">禁止使用精简版</string>
+    <string name="personal_assistant_hide_recommend_card">隐藏推荐卡片</string>
     <string name="personal_assistant_widget_widget_blur_opt">优化小部件背景模糊</string>
     <!--电量与性能-->
     <string name="powerkeeper">电量与性能</string>
