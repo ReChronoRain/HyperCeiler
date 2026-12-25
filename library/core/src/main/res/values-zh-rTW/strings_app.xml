@@ -1354,14 +1354,14 @@
     <string name="nfc_payment_choose">請先選擇預設付款應用程式</string>
     <string name="nfc_payment_loading">正在讀取 NFC 付款清單…</string>
     <string name="nfc_payment_retry">%1$s。輕觸重試。</string>
-    <string name="nfc_payment_unavailable">N01 · NFC 服務中的模組未回應</string>
-    <string name="nfc_payment_registry_error">N02 · NFC 服務已回應，無法讀取系統付款清單</string>
-    <string name="nfc_payment_settings_error">N03 · NFC 服務無法存取預設付款設定</string>
-    <string name="nfc_payment_observer_error">N04 · 無法註冊前景應用程式或狀態監聽器</string>
-    <string name="nfc_payment_module_disabled">N05 · 請完成 HyperCeiler 初始化並檢查模組啟用狀態</string>
-    <string name="nfc_payment_nfc_disabled">N06 · 請開啟手機 NFC</string>
-    <string name="nfc_payment_tasks_error">N07 · NFC 服務無法識別前景應用程式</string>
-    <string name="nfc_payment_missing">N08 · 找不到系統 NFC 服務 com.android.nfc</string>
+    <string name="nfc_payment_unavailable">NFC 服務中的模組未回應</string>
+    <string name="nfc_payment_registry_error">無法讀取系統預設付款清單</string>
+    <string name="nfc_payment_settings_error">NFC 服務無法存取預設付款設定</string>
+    <string name="nfc_payment_observer_error">無法監聽前景應用程式或 NFC 狀態</string>
+    <string name="nfc_payment_module_disabled">請完成 HyperCeiler 初始化並檢查模組啟用狀態</string>
+    <string name="nfc_payment_nfc_disabled">請開啟手機 NFC</string>
+    <string name="nfc_payment_tasks_error">NFC 服務無法識別前景應用程式</string>
+    <string name="nfc_payment_missing">找不到系統 NFC 服務</string>
     <string name="nfc_payment_empty">系統預設付款清單為空</string>
     <string name="nfc_payment_wallet">小米錢包（eSE）</string>
     <!--HTML Viewer-->

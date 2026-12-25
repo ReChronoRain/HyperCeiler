@@ -92,6 +92,15 @@ public class PaymentSessionTest {
         assertNull(session.verifiedPreset());
     }
 
+    @Test public void keepCurrentComponentWhenAppHasSeveralAndPresetIsElsewhere() {
+        current = OTHER;
+        session.update("org.example", ESE_WALLET, List.of(ESE_WALLET, "org.example/org.example.A", OTHER),
+            current, writes::add);
+        assertTrue(writes.isEmpty());
+        enter(null);
+        assertEquals(List.of(ESE_WALLET), writes);
+    }
+
     @Test public void failedWriteDoesNotClaimOwnershipOrForgetRestore() {
         session.update("com.unionpay", ESE_WALLET, OPTIONS, current, target -> false);
         assertFalse(session.active());

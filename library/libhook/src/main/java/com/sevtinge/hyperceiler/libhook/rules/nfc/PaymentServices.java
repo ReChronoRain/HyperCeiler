@@ -6,12 +6,15 @@ import android.content.Context;
 import android.content.pm.PackageManager;
 import android.nfc.NfcAdapter;
 import android.nfc.cardemulation.CardEmulation;
+import android.os.Process;
 import android.provider.Settings;
 
 import com.sevtinge.hyperceiler.common.utils.NfcPayment;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.TreeSet;
 
 /** Query inside the NFC service. CardEmulation.getServices requires WRITE_SECURE_SETTINGS. */
@@ -34,14 +37,10 @@ final class PaymentServices {
         return Settings.Secure.putString(context.getContentResolver(), SETTING, component);
     }
 
-    boolean isOn() {
-        NfcAdapter adapter = NfcAdapter.getDefaultAdapter(context);
-        return adapter != null && adapter.isEnabled();
-    }
-
+    /** Null means NFC is off. An empty list is a successful response with no registered apps. */
     ArrayList<String> options(String current) throws ReflectiveOperationException {
         NfcAdapter adapter = NfcAdapter.getDefaultAdapter(context);
-        if (adapter == null) throw new IllegalStateException("NFC unavailable");
+        if (adapter == null || !adapter.isEnabled()) return null;
         // Same registry as Settings' PaymentBackend. Do not re-filter by AID, HCE or app type.
         List<?> services = PaymentRegistry.read(adapter, () -> CardEmulation.getInstance(adapter));
 
@@ -67,6 +66,22 @@ final class PaymentServices {
             components.add(NfcPayment.ESE_WALLET);
         }
         return new ArrayList<>(components);
+    }
+
+    Map<String, Integer> packageUids(List<String> options) {
+        PackageManager pm = context.getPackageManager();
+        Map<String, Integer> uids = new HashMap<>();
+        for (String component : options) {
+            String pkg = component.substring(0, component.indexOf('/'));
+            if (uids.containsKey(pkg)) continue;
+            try {
+                int uid = pm.getPackageUid(pkg, 0);
+                if (uid != Process.myUid()) uids.put(pkg, uid);
+            } catch (PackageManager.NameNotFoundException ignored) {
+                // Uninstalled between the NFC query and the package lookup.
+            }
+        }
+        return uids;
     }
 
     boolean installed(String component) {

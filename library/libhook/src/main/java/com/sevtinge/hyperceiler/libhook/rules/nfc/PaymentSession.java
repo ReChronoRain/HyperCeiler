@@ -24,19 +24,7 @@ final class PaymentSession {
             temporary = null;
         }
 
-        String target = null;
-        if (foreground != null && options.contains(preset)) {
-            String prefix = foreground + "/";
-            for (String component : options) {
-                if (!component.startsWith(prefix)) continue;
-                if (target == null || component.equals(current)) target = component;
-                if (component.equals(preset)) {
-                    target = preset;
-                    break;
-                }
-            }
-        }
-
+        String target = select(foreground, preset, options, current);
         if (target != null) {
             if (!target.equals(current) && !write.test(target)) return;
             temporary = target.equals(preset) ? null : target;
@@ -47,5 +35,18 @@ final class PaymentSession {
                 temporary = null;
             }
         }
+    }
+
+    /** For several services in one app, prefer the preset, then the current selection. */
+    private static String select(String foreground, String preset, List<String> options, String current) {
+        if (foreground == null || !options.contains(preset)) return null;
+        String prefix = foreground + "/";
+        String target = null;
+        for (String component : options) {
+            if (!component.startsWith(prefix)) continue;
+            if (component.equals(preset)) return preset;
+            if (target == null || component.equals(current)) target = component;
+        }
+        return target;
     }
 }

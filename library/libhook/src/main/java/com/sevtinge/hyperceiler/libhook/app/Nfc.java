@@ -19,13 +19,14 @@
 package com.sevtinge.hyperceiler.libhook.app;
 
 import com.hchen.database.HookBase;
+import com.sevtinge.hyperceiler.common.utils.NfcPayment;
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
 import com.sevtinge.hyperceiler.libhook.base.BaseLoad;
 import com.sevtinge.hyperceiler.libhook.rules.nfc.AllowInformationScreen;
 import com.sevtinge.hyperceiler.libhook.rules.nfc.AutoNfcPayment;
 import com.sevtinge.hyperceiler.libhook.rules.nfc.DisableSound;
 
-@HookBase(targetPackage = "com.android.nfc")
+@HookBase(targetPackage = NfcPayment.PACKAGE)
 public class Nfc extends BaseLoad {
 
     @Override

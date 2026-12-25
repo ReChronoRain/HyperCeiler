@@ -43,6 +43,17 @@ public class PaymentEventsTest {
         assertEquals("org.transit", events.match("org.transit"));
     }
 
+    @Test public void refreshReplacesFilterEvenWhenTwoPackagesShareOneUid() {
+        events.reset(Map.of("wallet", 10123, "transit", 10123), "wallet");
+        assertEquals("transit", events.match("transit"));
+        assertNull(events.match("unlisted"));
+        events.reset(Map.of("transit", 10456), null);
+        assertFalse(events.change(10123, true));
+        assertTrue(events.change(10456, true));
+        assertNull(events.match("wallet"));
+        assertEquals("transit", events.match("transit"));
+    }
+
     @Test public void disableOrRemovalClearsForegroundAndIgnoresNewEvents() {
         events.reset(LISTED, "com.unionpay");
         events.reset(Map.of(), null);

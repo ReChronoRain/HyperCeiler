@@ -12,9 +12,10 @@ import android.os.Handler;
 import android.os.Message;
 import android.os.Messenger;
 import android.os.RemoteException;
-import android.util.Log;
 
+import com.sevtinge.hyperceiler.common.log.ModuleLog;
 import com.sevtinge.hyperceiler.common.utils.NfcPayment;
+import com.sevtinge.hyperceiler.common.utils.api.ProjectApi;
 
 import java.util.function.Supplier;
 
@@ -38,11 +39,11 @@ final class PaymentEndpoint {
                 if (closed || !URI.equals(uri)) return;
                 try {
                     var provider = context.getPackageManager().resolveContentProvider(URI.getAuthority(), 0);
-                    if (provider == null || !"com.sevtinge.hyperceiler".equals(provider.packageName)) return;
+                    if (provider == null || !ProjectApi.mAppModulePkg.equals(provider.packageName)) return;
                     Bundle data = context.getContentResolver().call(URI, NfcPayment.QUERY, null, null);
-                    if (data != null) reply(data.getParcelable(NfcPayment.REPLY, Messenger.class), "provider");
+                    if (data != null) reply(data.getParcelable(NfcPayment.REPLY, Messenger.class));
                 } catch (RuntimeException | LinkageError error) {
-                    Log.w(NfcPayment.TAG, "Provider request failed", error);
+                    ModuleLog.w(NfcPayment.TAG, "Provider request failed", error);
                 }
             }
         };
@@ -51,7 +52,7 @@ final class PaymentEndpoint {
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
             if (closed || !NfcPayment.QUERY.equals(intent.getAction())) return;
-            reply(intent.getParcelableExtra(NfcPayment.REPLY, Messenger.class), "broadcast");
+            reply(intent.getParcelableExtra(NfcPayment.REPLY, Messenger.class));
         }
     };
 
@@ -61,27 +62,24 @@ final class PaymentEndpoint {
                 "hyperceiler.permission.WRITE_SETTINGS", worker, Context.RECEIVER_EXPORTED);
             receiverRegistered = true;
         } catch (RuntimeException | LinkageError error) {
-            Log.w(NfcPayment.TAG, "Cannot register payment list receiver", error);
+            ModuleLog.w(NfcPayment.TAG, "Cannot register payment list receiver", error);
         }
         try {
             context.getContentResolver().registerContentObserver(URI, false, observer);
             observerRegistered = true;
         } catch (RuntimeException | LinkageError error) {
-            Log.w(NfcPayment.TAG, "Cannot register payment list fallback", error);
+            ModuleLog.w(NfcPayment.TAG, "Cannot register payment list fallback", error);
         }
-        Log.i(NfcPayment.TAG, "List endpoint ready, broadcast=" + receiverRegistered
-            + " provider=" + observerRegistered);
     }
 
-    private void reply(Messenger target, String channel) {
+    private void reply(Messenger target) {
         if (closed || target == null) return;
-        Log.i(NfcPayment.TAG, "Received list request via " + channel);
         try {
             Message message = Message.obtain();
             message.setData(snapshot.get());
             target.send(message);
         } catch (RemoteException | RuntimeException | LinkageError error) {
-            Log.w(NfcPayment.TAG, "Cannot return payment list", error);
+            ModuleLog.w(NfcPayment.TAG, "Cannot return payment list", error);
         }
     }
 
@@ -90,12 +88,12 @@ final class PaymentEndpoint {
         try {
             if (receiverRegistered) context.unregisterReceiver(receiver);
         } catch (RuntimeException error) {
-            Log.w(NfcPayment.TAG, "Cannot unregister payment list receiver", error);
+            ModuleLog.w(NfcPayment.TAG, "Cannot unregister payment list receiver", error);
         }
         try {
             if (observerRegistered) context.getContentResolver().unregisterContentObserver(observer);
         } catch (RuntimeException error) {
-            Log.w(NfcPayment.TAG, "Cannot unregister payment list fallback", error);
+            ModuleLog.w(NfcPayment.TAG, "Cannot unregister payment list fallback", error);
         }
     }
 }

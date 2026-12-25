@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.sevtinge.hyperceiler.libhook.rules.nfc;
 
+import static android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND;
+
+import com.sevtinge.hyperceiler.common.utils.NfcPayment;
+
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.Arrays;
 import java.util.Collection;
-
-import static android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND;
 
 /**
  * Register from the NFC process, which already holds PACKAGE_USAGE_STATS. Both listener
@@ -45,7 +47,7 @@ final class PaymentUidObserver {
             (proxy, method, args) -> switch (method.getName()) {
                 case "hashCode" -> System.identityHashCode(proxy);
                 case "equals" -> proxy == args[0];
-                case "toString" -> "HyperCeiler.NfcPayment";
+                case "toString" -> NfcPayment.TAG;
                 case "onUidImportance" -> {
                     callback.changed((int) args[0], (int) args[1] == IMPORTANCE_FOREGROUND);
                     yield null;

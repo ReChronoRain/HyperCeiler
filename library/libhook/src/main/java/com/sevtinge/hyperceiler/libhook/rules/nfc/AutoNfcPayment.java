@@ -7,8 +7,8 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.Process;
 import android.os.UserHandle;
-import android.util.Log;
 
+import com.sevtinge.hyperceiler.common.log.ModuleLog;
 import com.sevtinge.hyperceiler.common.utils.NfcPayment;
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
 import com.sevtinge.hyperceiler.libhook.base.BaseHook;
@@ -21,7 +21,6 @@ public final class AutoNfcPayment extends BaseHook {
 
     @Override public void init() {
         if (!Process.myUserHandle().equals(UserHandle.getUserHandleForUid(0))) return;
-        Log.i(NfcPayment.TAG, "NFC rule loaded");
         registerHotReloadCleanup(this::close);
 
         // Package-ready usually precedes attach. Late injections may have missed it entirely.
@@ -39,7 +38,7 @@ public final class AutoNfcPayment extends BaseHook {
             controller = new PaymentController(app != null ? app : context, PrefsBridge.getSharedPreferences());
             controller.start();
         } catch (Exception | LinkageError error) {
-            Log.w(NfcPayment.TAG, "NFC controller initialization failed", error);
+            ModuleLog.w(NfcPayment.TAG, "NFC controller initialization failed", error);
             if (controller != null) controller.close();
             controller = null;
         }
