@@ -35,6 +35,7 @@ import com.sevtinge.hyperceiler.libhook.rules.systemframework.display.AllDarkMod
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.display.BackgroundBlur;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.display.DisplayCutout;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.display.EnhanceRecentsVisibility;
+import com.sevtinge.hyperceiler.libhook.rules.systemframework.display.MinAutoBrightness;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.display.ThemeProvider;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.display.UseAOSPScreenShot;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.freeform.AllowAutoStart;
@@ -166,6 +167,7 @@ public class SystemFrameworkV extends BaseLoad {
         initHook(new BypassWakePathChecker(), PrefsBridge.getBoolean("system_framework_bypass_wake_path_checker"));
 
         initHook(new ThermalBrightness(), PrefsBridge.getBoolean("system_framework_other_thermal_brightness"));
+        initHook(new MinAutoBrightness(), PrefsBridge.getInt("system_framework_min_auto_brightness", 0) > 0);
         initHook(DisableCleaner.INSTANCE, PrefsBridge.getBoolean("system_framework_other_disable_cleaner"));
         initHook(DisableGestureMonitor.INSTANCE, PrefsBridge.getBoolean("system_framework_other_disable_gesture_monitor"));
         initHook(DisableThermal.INSTANCE, PrefsBridge.getBoolean("system_framework_other_disable_thermal"));

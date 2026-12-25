@@ -505,6 +505,8 @@
     <string name="system_framework_other_rotation_button_desc">If forcing it doesn\'t work, you need to ensure that hiding the gesture line is not enabled in the system or module. \nIf you need to hide it, you can set the height of the navigation and navigation frame to 0dp in the custom navigation, and adjust the thickness of the gesture line to 0.00dp in the custom gesture line.</string>
     <string name="system_framework_other_thermal_brightness">Disable automatic screen brightness reduction</string>
     <string name="system_framework_other_thermal_brightness_more">Only automatically reduce screen brightness that isn\'t caused by thermal control</string>
+    <string name="system_framework_min_auto_brightness">Minimum auto brightness</string>
+    <string name="system_framework_min_auto_brightness_desc">Sets a lower bound for active auto brightness without affecting screen-off or manual levels</string>
     <string name="system_framework_other_disable_cleaner">Disable kill background apps</string>
     <string name="system_framework_other_disable_cleaner_desc">Experimental feature. May cause abnormal RAM usage.</string>
     <string name="system_framework_other_disable_thermal_desc">Disable the refresh rate and blur effect limit</string>
