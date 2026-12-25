@@ -46,6 +46,7 @@ target_sources(HyperCeilerNative PRIVATE targets/home/home_layout_config.cpp
     targets/home/home_local_config_channel.cpp
     targets/home/home_layout_hooks.cpp
     targets/home/home_gestures_os4.cpp
+    targets/home/home_slideup_search.cpp
     targets/home/home_recents_haptic_runtime.cpp
     targets/home/home_native_vibrator.cpp
     targets/home/home_recent_cards_runtime.cpp

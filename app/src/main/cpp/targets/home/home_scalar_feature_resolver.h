@@ -147,13 +147,33 @@ inline std::optional<LayoutScalarFeature> layout_scalar_feature(const Code& code
             uint32_t to=0;
             if(b[i+1]!=0x4ea01c01u||!ldd(b[i+2],29,0)||b[i+3]!=(margin?0x1e613802u:0x1e611802u)
                 ||!target(b[i],f.va+uint32_t(i*4),to))continue;
-            const auto source=sources.find(to);if(source==sources.end()||(!margin&&!folder_row_consumer(code,f,i)))continue;
+            auto source=sources.find(to);
+            if(source==sources.end()&&!margin) {
+                Body wb;
+                if(code.body(to,wb)&&frame_size(wb)&&std::count(wb.begin(),wb.end(),0xd65f03c0u)==1) {
+                    uint32_t inner=0;unsigned calls=0;
+                    for(size_t k=0;k+3<wb.size();++k) {
+                        uint32_t dest=0;
+                        if(target(wb[k],to+uint32_t(k*4),dest)&&runtime_contract::epilogue(wb,k+1)) {
+                            inner=dest;++calls;
+                        }
+                    }
+                    if(calls==1)source=sources.find(inner);
+                }
+            }
+            if(source==sources.end()||(!margin&&!folder_row_consumer(code,f,i)))continue;
             runtime_contract::ScalarSource proved;
             if(margin) {
                 if(!frame_slot(b,imm9(b[i+2])))continue;
                 proved=source->second.fields;
-            } else if(!runtime_contract::layout_scalar(b,f.va,config,source->second.screen,false,
-                    [&](uint32_t target,Body& out){return code.body(target,out);},proved))continue;
+            } else if(source->first==to&&runtime_contract::layout_scalar(b,f.va,config,source->second.screen,false,
+                    [&](uint32_t target,Body& out){return code.body(target,out);},proved)) {
+                // Direct config call verified by runtime_contract::layout_scalar.
+            } else {
+                // Inlined config read (or 1-hop delegator to one) already proved in sources.
+                if(!frame_slot(b,imm9(b[i+2])))continue;
+                proved=source->second.fields;
+            }
             if(result&&result->source.target!=proved.target)return {};
             // Multiple callers of one proved getter are supporting evidence,
             // never alternative hook targets or a first-match fallback.

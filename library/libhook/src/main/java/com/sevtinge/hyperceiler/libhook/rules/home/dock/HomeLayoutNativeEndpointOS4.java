@@ -58,6 +58,7 @@ public final class HomeLayoutNativeEndpointOS4 {
     private static final long SHORTCUT_MENU_POLICY = 4;
     private static final long SHARE_APK_POLICY = 8;
     private static final long FREEFORM_SHORTCUT_POLICY = 16;
+    private static final long SLIDEUP_SEARCH_POLICY = 32;
     private static final long SHORTCUT_ACTION_POLICIES = SHARE_APK_POLICY | FREEFORM_SHORTCUT_POLICY;
     private static final String DESCRIPTOR = "android.view.IWindowManager";
     /**
@@ -99,6 +100,7 @@ public final class HomeLayoutNativeEndpointOS4 {
     private static long notificationVersion;
     private static volatile boolean acceptsRetryRequests;
     private static boolean retryRequested;
+    private static boolean resetRetryBackoff;
     private static long refreshTicket;
     private static long combinedEpoch;
     private static long combinedRevision;
@@ -232,6 +234,7 @@ public final class HomeLayoutNativeEndpointOS4 {
             || HomeLayoutPrefsSnapshot.FREEFORM_SHORTCUT_KEY.equals(key)
             || HomeLayoutPrefsSnapshot.SHARE_APK_KEY.equals(key)
             || HomeLayoutPrefsSnapshot.SHORTCUT_MENU_KEY.equals(key)
+            || HomeLayoutPrefsSnapshot.SLIDEUP_SEARCH_KEY.equals(key)
             || HomeLayoutPrefsSnapshot.RECENT_ICON_KEY.equals(key)
             || HomeLayoutPrefsSnapshot.RECENT_TEXT_KEY.equals(key)
             || HomeLayoutPrefsSnapshot.INFINITE_KEY.equals(key)
@@ -306,6 +309,18 @@ public final class HomeLayoutNativeEndpointOS4 {
                         invalidatePreferences(epoch, dataRemoved);
                     }
                 };
+                final BroadcastReceiver bootObserver = new BroadcastReceiver() {
+                    @Override public void onReceive(Context receiverContext, Intent intent) {
+                        synchronized (refresherLock) {
+                            if (paused || refreshEpoch != epoch) return;
+                            if (cachedValues != null && observing) return;
+                            resetRetryBackoff = true;
+                            retryRequested = true;
+                            refresherLock.notifyAll();
+                        }
+                    }
+                };
+                boolean bootWatched = false;
                 long retry = INITIAL_RETRY_MS;
                 long lastQueryAtNanos = 0;
                 try {
@@ -314,7 +329,7 @@ public final class HomeLayoutNativeEndpointOS4 {
                             if (paused || refreshEpoch != epoch) return;
                             // Slider drags may emit dozens of writes per second. Coalesce them
                             // without delaying the first write or making the UI wait for release.
-                            if (lastQueryAtNanos != 0) {
+                            if (lastQueryAtNanos != 0 && !resetRetryBackoff) {
                                 final long remaining = CHANGE_MIN_INTERVAL_NS
                                     - (System.nanoTime() - lastQueryAtNanos);
                                 if (remaining > 0) {
@@ -343,6 +358,18 @@ public final class HomeLayoutNativeEndpointOS4 {
                                             // The provider observer can still revoke changed settings.
                                         }
                                     }
+                                    if (watchedContext != null && !bootWatched) {
+                                        try {
+                                            final IntentFilter boot = new IntentFilter();
+                                            boot.addAction(Intent.ACTION_LOCKED_BOOT_COMPLETED);
+                                            boot.addAction(Intent.ACTION_BOOT_COMPLETED);
+                                            boot.addAction(Intent.ACTION_USER_UNLOCKED);
+                                            watchedContext.registerReceiver(bootObserver, boot, Context.RECEIVER_NOT_EXPORTED);
+                                            bootWatched = true;
+                                        } catch (RuntimeException | LinkageError unavailable) {
+                                            // Retry remains available via launcher observer/requests.
+                                        }
+                                    }
                                     resolver = context.getContentResolver();
                                 }
                                 if (resolver != null) {
@@ -359,6 +386,10 @@ public final class HomeLayoutNativeEndpointOS4 {
                         final long beforeQuery;
                         synchronized (refresherLock) {
                             if (paused || refreshEpoch != epoch) return;
+                            if (resetRetryBackoff) {
+                                retry = INITIAL_RETRY_MS;
+                                resetRetryBackoff = false;
+                            }
                             retryRequested = false;
                             acceptsRetryRequests = true;
                             beforeQuery = notificationVersion;
@@ -379,7 +410,7 @@ public final class HomeLayoutNativeEndpointOS4 {
                             acceptsRetryRequests = !success || observer == null;
                             if (!acceptsRetryRequests) retryRequested = false;
                             // A write during the query needs a new whole-file revision now.
-                            if (notificationVersion != beforeQuery) continue;
+                            if (notificationVersion != beforeQuery || resetRetryBackoff) continue;
                             if (success && observer != null) {
                                 while (!paused && refreshEpoch == epoch && notificationVersion == beforeQuery) {
                                     refresherLock.wait();
@@ -387,7 +418,8 @@ public final class HomeLayoutNativeEndpointOS4 {
                             } else {
                                 // Provider/observer recovery runs on demand via authenticated requests or pref notifications.
                                 final long retryAt = lastQueryAtNanos + (firstFailure ? 0 : period * 1_000_000L);
-                                while (!paused && refreshEpoch == epoch && notificationVersion == beforeQuery) {
+                                while (!paused && refreshEpoch == epoch && notificationVersion == beforeQuery
+                                    && !resetRetryBackoff) {
                                     if (!retryRequested) {
                                         refresherLock.wait();
                                     } else {
@@ -412,6 +444,10 @@ public final class HomeLayoutNativeEndpointOS4 {
                     }
                     if (retired) notifyConfigObservers(true);
                     if (watchedContext != null) {
+                        if (bootWatched) {
+                            try { watchedContext.unregisterReceiver(bootObserver); }
+                            catch (RuntimeException unavailable) { /* Retiring the boot watch. */ }
+                        }
                         try { watchedContext.unregisterReceiver(packageObserver); }
                         catch (RuntimeException unavailable) { /* Retiring the package watch. */ }
                     }
@@ -423,6 +459,7 @@ public final class HomeLayoutNativeEndpointOS4 {
                         if (Thread.currentThread().equals(refresher)) {
                             acceptsRetryRequests = false;
                             retryRequested = false;
+                            resetRetryBackoff = false;
                             refresher = null;
                         }
                     }
@@ -459,6 +496,7 @@ public final class HomeLayoutNativeEndpointOS4 {
             observing = false;
             acceptsRetryRequests = false;
             retryRequested = false;
+            resetRetryBackoff = false;
             invalidateCombinedLocked();
             worker = refresher;
             if (worker != null) worker.interrupt();
@@ -602,7 +640,8 @@ public final class HomeLayoutNativeEndpointOS4 {
             int colorOverride = extras.getInt(colorKey, -1);
             if (colorOverride == 0 || colorOverride == 1) values.put(colorKey, colorOverride);
             for (String key : new String[] {HomeLayoutPrefsSnapshot.SHORTCUT_MENU_KEY,
-                    HomeLayoutPrefsSnapshot.SHARE_APK_KEY, HomeLayoutPrefsSnapshot.FREEFORM_SHORTCUT_KEY}) {
+                    HomeLayoutPrefsSnapshot.SHARE_APK_KEY, HomeLayoutPrefsSnapshot.FREEFORM_SHORTCUT_KEY,
+                    HomeLayoutPrefsSnapshot.SLIDEUP_SEARCH_KEY}) {
                 if (extras.getInt(key, 0) == 1) values.put(key, 1);
             }
         }
@@ -1128,7 +1167,7 @@ public final class HomeLayoutNativeEndpointOS4 {
                 return denied("title size out of range");
             }
             if (read.dockHorizontalDelta() < -20 || read.dockHorizontalDelta() > 80) return denied("dock horizontal margin out of range");
-            if ((read.policies() & ~(3L | SHORTCUT_MENU_POLICY | SHORTCUT_ACTION_POLICIES)) != 0) return denied("unsupported layout policy bits");
+            if ((read.policies() & ~(3L | SHORTCUT_MENU_POLICY | SHORTCUT_ACTION_POLICIES | SLIDEUP_SEARCH_POLICY)) != 0) return denied("unsupported layout policy bits");
             final Snapshot accepted = new Snapshot(ACK, read.gridEnabled(), read.cellX(), read.cellY(),
             read.knobEnabled(), read.knobDeltaDp(), read.tweaks(), read.title(), read.customTitles(),
             read.widgetAllowMove(), read.folder().clone(), read.backGesture().clone(), read.folderAutoClose(), read.objectScales().clone(), read.dockShowTitle(), read.recent().clone(), read.drawerHideSearch(), read.policies(), read.dockHorizontalDelta(), read.infiniteScroll(), read.titleForceWhite());
@@ -1240,7 +1279,8 @@ public final class HomeLayoutNativeEndpointOS4 {
                 | (readBoolean(values, HomeLayoutPrefsSnapshot.DISMISS_KEY, false) ? 2L : 0L)
                 | (readBoolean(values, HomeLayoutPrefsSnapshot.SHORTCUT_MENU_KEY, false) ? SHORTCUT_MENU_POLICY : 0L)
                 | (readBoolean(values, HomeLayoutPrefsSnapshot.SHARE_APK_KEY, false) ? SHARE_APK_POLICY : 0L)
-                | (readBoolean(values, HomeLayoutPrefsSnapshot.FREEFORM_SHORTCUT_KEY, false) ? FREEFORM_SHORTCUT_POLICY : 0L),
+                | (readBoolean(values, HomeLayoutPrefsSnapshot.FREEFORM_SHORTCUT_KEY, false) ? FREEFORM_SHORTCUT_POLICY : 0L)
+                | (readBoolean(values, HomeLayoutPrefsSnapshot.SLIDEUP_SEARCH_KEY, false) ? SLIDEUP_SEARCH_POLICY : 0L),
             readDockHorizontal(values), readBoolean(values, HomeLayoutPrefsSnapshot.INFINITE_KEY, false), overrideColor && color == -1);
     }
 
