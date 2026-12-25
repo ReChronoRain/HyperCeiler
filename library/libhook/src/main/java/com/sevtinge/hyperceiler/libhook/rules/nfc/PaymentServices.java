@@ -34,25 +34,32 @@ final class PaymentServices {
         return Settings.Secure.putString(context.getContentResolver(), SETTING, component);
     }
 
+    boolean isOn() {
+        NfcAdapter adapter = NfcAdapter.getDefaultAdapter(context);
+        return adapter != null && adapter.isEnabled();
+    }
+
     ArrayList<String> options(String current) throws ReflectiveOperationException {
         NfcAdapter adapter = NfcAdapter.getDefaultAdapter(context);
         if (adapter == null) throw new IllegalStateException("NFC unavailable");
-        CardEmulation manager = CardEmulation.getInstance(adapter);
         // Same registry as Settings' PaymentBackend. Do not re-filter by AID, HCE or app type.
-        Object result;
-        try {
-            result = CardEmulation.class.getMethod("getServices", String.class, int.class)
-                .invoke(manager, CardEmulation.CATEGORY_PAYMENT, 0);
-        } catch (NoSuchMethodException legacy) {
-            result = CardEmulation.class.getMethod("getServices", String.class)
-                .invoke(manager, CardEmulation.CATEGORY_PAYMENT);
-        }
-        if (!(result instanceof List<?> services)) throw new IllegalStateException("NFC registry unavailable");
+        List<?> services = PaymentRegistry.read(adapter, () -> CardEmulation.getInstance(adapter));
 
         TreeSet<String> components = new TreeSet<>();
+        Exception invalid = null;
         for (Object service : services) {
-            Object value = service.getClass().getMethod("getComponent").invoke(service);
-            if (value instanceof ComponentName name) components.add(name.flattenToString());
+            if (service == null) continue;
+            try {
+                Object value = service instanceof ComponentName ? service :
+                    service.getClass().getMethod("getComponent").invoke(service);
+                if (value instanceof ComponentName name) components.add(name.flattenToString());
+            } catch (ReflectiveOperationException | RuntimeException unsupported) {
+                // One vendor-specific record must not hide the other registered apps.
+                invalid = unsupported;
+            }
+        }
+        if (!services.isEmpty() && components.isEmpty()) {
+            throw new IllegalStateException("No readable NFC payment components", invalid);
         }
         // Some HyperOS builds add the secure-element wallet in Settings itself.
         if (NfcPayment.ESE_WALLET.equals(current) || installed(NfcPayment.ESE_WALLET)) {

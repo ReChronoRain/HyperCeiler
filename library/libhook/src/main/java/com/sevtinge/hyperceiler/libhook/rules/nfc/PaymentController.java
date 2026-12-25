@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.sevtinge.hyperceiler.libhook.rules.nfc;
 
-import android.app.Activity;
 import android.app.ActivityManager;
 import android.content.BroadcastReceiver;
 import android.content.Context;
@@ -27,7 +26,7 @@ import java.util.concurrent.atomic.AtomicLong;
 
 /** Runs only in the owner NFC process. The NFC callback never queries tasks or writes settings. */
 final class PaymentController implements SharedPreferences.OnSharedPreferenceChangeListener {
-    private static final String TAG = "HyperCeiler.NfcPayment";
+    private static final String TAG = NfcPayment.TAG;
     private final Context context;
     private final SharedPreferences prefs;
     private final PaymentServices services;
@@ -35,9 +34,13 @@ final class PaymentController implements SharedPreferences.OnSharedPreferenceCha
     private final PaymentEvents events = new PaymentEvents();
     private final HandlerThread thread = new HandlerThread(TAG, Process.THREAD_PRIORITY_BACKGROUND);
     private final Handler worker;
+    private final PaymentEndpoint endpoint;
+    private final PaymentUidObserver observer;
     private final AtomicLong revision = new AtomicLong();
     private volatile boolean closed;
     private volatile boolean enabled;
+    private volatile boolean ready;
+    private int runtimeError;
     // Worker-thread state. Cache only the system list, never the current secure setting.
     private List<String> options = List.of();
     private String preset = "";
@@ -52,12 +55,25 @@ final class PaymentController implements SharedPreferences.OnSharedPreferenceCha
         services = new PaymentServices(context);
         thread.start();
         worker = new Handler(thread.getLooper());
+        endpoint = new PaymentEndpoint(context, worker, this::snapshot);
+        observer = new PaymentUidObserver(context.getSystemService(ActivityManager.class), this::onImportance);
     }
 
     synchronized void start() {
         if (closed) return;
-        context.registerReceiver(query, new IntentFilter(NfcPayment.QUERY),
-            "hyperceiler.permission.WRITE_SETTINGS", worker, Context.RECEIVER_EXPORTED);
+        endpoint.start();
+        try {
+            registerChanges();
+            ready = true;
+            onSharedPreferenceChanged(prefs, null);
+        } catch (RuntimeException | LinkageError error) {
+            // A failure in event setup must not take down the settings endpoint.
+            ready = false;
+            Log.w(TAG, "Cannot monitor NFC state or preferences", error);
+        }
+    }
+
+    private void registerChanges() {
         IntentFilter state = new IntentFilter(NfcAdapter.ACTION_ADAPTER_STATE_CHANGED);
         state.addAction(Intent.ACTION_USER_UNLOCKED);
         state.addAction(Intent.ACTION_SCREEN_OFF);
@@ -70,25 +86,39 @@ final class PaymentController implements SharedPreferences.OnSharedPreferenceCha
         packages.addDataScheme("package");
         context.registerReceiver(changes, packages, null, worker, Context.RECEIVER_NOT_EXPORTED);
         prefs.registerOnSharedPreferenceChangeListener(this);
-        onSharedPreferenceChanged(prefs, null);
     }
 
-    private final BroadcastReceiver query = new BroadcastReceiver() {
-        @Override public void onReceive(Context context, Intent intent) {
-            if (closed || !isOrderedBroadcast() || !NfcPayment.QUERY.equals(intent.getAction())) return;
-            try {
-                String current = services.current();
-                Bundle data = new Bundle();
+    private Bundle snapshot() {
+        Bundle data = new Bundle();
+        int status = ready ? runtimeError : NfcPayment.OBSERVER_FAILED;
+        String current = null;
+        try {
+            current = services.current();
+            data.putString(NfcPayment.CURRENT, current);
+        } catch (RuntimeException | LinkageError error) {
+            status = NfcPayment.SETTINGS_FAILED;
+            Log.w(TAG, "Cannot read current NFC setting", error);
+        }
+        int count = 0;
+        try {
+            if (!services.isOn()) {
+                status = NfcPayment.NFC_DISABLED;
+            } else {
                 var available = services.options(current);
                 data.putStringArrayList(NfcPayment.COMPONENTS, available);
-                if (enabled && !available.equals(options)) scheduleRefresh(0);
-                data.putString(NfcPayment.CURRENT, current);
-                setResult(Activity.RESULT_OK, null, data);
-            } catch (Exception | LinkageError error) {
-                Log.w(TAG, "Cannot read NFC payment options", error);
+                count = available.size();
+                if (enabled && (!available.equals(options) || runtimeError != NfcPayment.OK)) {
+                    scheduleRefresh(0);
+                }
             }
+        } catch (Exception | LinkageError error) {
+            status = NfcPayment.REGISTRY_FAILED;
+            Log.w(TAG, "Cannot read NFC payment registry", error);
         }
-    };
+        data.putInt(NfcPayment.ERROR, status);
+        Log.i(TAG, "Payment list count=" + count + " status=" + status);
+        return data;
+    }
 
     private final BroadcastReceiver changes = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
@@ -105,7 +135,7 @@ final class PaymentController implements SharedPreferences.OnSharedPreferenceCha
     };
 
     @Override public void onSharedPreferenceChanged(SharedPreferences prefs, String key) {
-        if (closed || (key != null && !NfcPayment.ENABLED.equals(key) && !NfcPayment.PRESET.equals(key))) return;
+        if (closed || !ready || (key != null && !NfcPayment.ENABLED.equals(key) && !NfcPayment.PRESET.equals(key))) return;
         try {
             enabled = prefs.getBoolean(NfcPayment.ENABLED, false);
         } catch (ClassCastException badPreference) {
@@ -123,13 +153,18 @@ final class PaymentController implements SharedPreferences.OnSharedPreferenceCha
 
     private void refresh(boolean retry) {
         if (closed) return;
+        int stage = NfcPayment.REGISTRY_FAILED;
         try {
-            if (!enabled || !context.getSystemService(PowerManager.class).isInteractive()) {
+            if (!enabled || !context.getSystemService(PowerManager.class).isInteractive() || !services.isOn()) {
+                runtimeError = NfcPayment.OK;
                 stopSession();
                 return;
             }
             String selected = prefs.getString(NfcPayment.PRESET, "");
-            List<String> available = services.options(services.current());
+            stage = NfcPayment.SETTINGS_FAILED;
+            String current = services.current();
+            stage = NfcPayment.REGISTRY_FAILED;
+            List<String> available = services.options(current);
             if (!available.contains(selected)) {
                 stopSession();
                 return;
@@ -145,11 +180,16 @@ final class PaymentController implements SharedPreferences.OnSharedPreferenceCha
                 }
             }
             if (closed || !enabled) return;
+            stage = NfcPayment.OBSERVER_FAILED;
+            observer.watch(uids.values());
+            stage = NfcPayment.TASKS_FAILED;
             preset = selected;
             options = available;
             events.reset(uids, topPackage());
+            runtimeError = NfcPayment.OK;
             scheduleSettle();
         } catch (Exception | LinkageError error) {
+            runtimeError = stage;
             if (retry) worker.postDelayed(retryRefresh, 1500);
             else {
                 stopSession();
@@ -181,6 +221,7 @@ final class PaymentController implements SharedPreferences.OnSharedPreferenceCha
 
     private void apply(boolean retry) {
         long version = revision.get();
+        int stage = NfcPayment.TASKS_FAILED;
         try {
             String top = null;
             if (!closed && enabled && events.hasForeground()) {
@@ -192,6 +233,7 @@ final class PaymentController implements SharedPreferences.OnSharedPreferenceCha
                 }
             }
             if (top == null && !session.active()) return;
+            stage = NfcPayment.SETTINGS_FAILED;
             String current = services.current();
             if (version != revision.get()) return;
             session.update(top, preset, options, current, target -> {
@@ -202,12 +244,20 @@ final class PaymentController implements SharedPreferences.OnSharedPreferenceCha
             });
         } catch (Exception | LinkageError error) {
             if (retry && !closed && version == revision.get()) worker.postDelayed(retrySettle, 500);
-            else Log.w(TAG, "Cannot switch NFC payment service", error);
+            else {
+                runtimeError = stage;
+                Log.w(TAG, "Cannot switch NFC payment service", error);
+            }
         }
     }
 
     private void stopSession() {
         events.reset(Map.of(), null);
+        try {
+            observer.stop();
+        } catch (Exception | LinkageError error) {
+            Log.w(TAG, "Cannot unregister NFC foreground listener", error);
+        }
         revision.incrementAndGet();
         worker.removeCallbacks(settle);
         worker.removeCallbacks(retrySettle);
@@ -219,13 +269,16 @@ final class PaymentController implements SharedPreferences.OnSharedPreferenceCha
         closed = true;
         enabled = false;
         revision.incrementAndGet();
-        prefs.unregisterOnSharedPreferenceChangeListener(this);
-        for (BroadcastReceiver receiver : List.of(query, changes)) {
-            try {
-                context.unregisterReceiver(receiver);
-            } catch (IllegalArgumentException ignored) {
-                // Initialization may have stopped before both receivers were registered.
-            }
+        endpoint.close();
+        try {
+            if (ready) prefs.unregisterOnSharedPreferenceChangeListener(this);
+        } catch (RuntimeException error) {
+            Log.w(TAG, "Cannot unregister NFC preference listener", error);
+        }
+        try {
+            context.unregisterReceiver(changes);
+        } catch (IllegalArgumentException ignored) {
+            // Initialization may have stopped before the receiver was registered.
         }
         worker.post(() -> {
             stopSession();

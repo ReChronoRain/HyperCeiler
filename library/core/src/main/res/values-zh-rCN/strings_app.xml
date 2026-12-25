@@ -1469,7 +1469,16 @@
     <string name="nfc_auto_payment_desc">打开系统默认付款列表中的应用时自动切换，离开后恢复预设。需要勾选 NFC 服务作用域。</string>
     <string name="nfc_payment_preset">离开应用后恢复为</string>
     <string name="nfc_payment_choose">请先选择预设付款应用</string>
-    <string name="nfc_payment_unavailable">无法获取列表。请开启 NFC，确认已勾选 NFC 服务作用域并重启设备，然后重新打开此页。</string>
+    <string name="nfc_payment_loading">正在读取 NFC 付款列表…</string>
+    <string name="nfc_payment_retry">%1$s。点按重试。</string>
+    <string name="nfc_payment_unavailable">N01 · NFC 服务中的模块未响应</string>
+    <string name="nfc_payment_registry_error">N02 · NFC 服务已响应，系统付款列表读取失败</string>
+    <string name="nfc_payment_settings_error">N03 · NFC 服务无法访问默认付款设置</string>
+    <string name="nfc_payment_observer_error">N04 · 前台应用或状态监听注册失败</string>
+    <string name="nfc_payment_module_disabled">N05 · 请完成 HyperCeiler 初始化并检查模块激活状态</string>
+    <string name="nfc_payment_nfc_disabled">N06 · 请开启手机 NFC</string>
+    <string name="nfc_payment_tasks_error">N07 · NFC 服务无法识别前台应用</string>
+    <string name="nfc_payment_missing">N08 · 未找到系统 NFC 服务 com.android.nfc</string>
     <string name="nfc_payment_empty">系统默认付款列表为空</string>
     <string name="nfc_payment_wallet">小米钱包（eSE）</string>
     <!--HTML Viewer-->

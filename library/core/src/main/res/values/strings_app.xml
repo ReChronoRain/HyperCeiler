@@ -1518,7 +1518,16 @@
     <string name="nfc_auto_payment_desc">Use the foreground app when it appears in the NFC payment list. Restore the preset when you leave. Requires NFC Service scope.</string>
     <string name="nfc_payment_preset">Restore on exit</string>
     <string name="nfc_payment_choose">Select a default payment app first</string>
-    <string name="nfc_payment_unavailable">Turn on NFC and check the NFC Service scope, then restart the device and reopen this page.</string>
+    <string name="nfc_payment_loading">Reading NFC payment list…</string>
+    <string name="nfc_payment_retry">%1$s. Tap to retry.</string>
+    <string name="nfc_payment_unavailable">N01 · No reply from the module in NFC Service</string>
+    <string name="nfc_payment_registry_error">N02 · NFC Service could not read the system payment list</string>
+    <string name="nfc_payment_settings_error">N03 · NFC Service cannot access the default payment setting</string>
+    <string name="nfc_payment_observer_error">N04 · Failed to register the foreground or state listener</string>
+    <string name="nfc_payment_module_disabled">N05 · Complete HyperCeiler setup and check module activation</string>
+    <string name="nfc_payment_nfc_disabled">N06 · Turn on NFC</string>
+    <string name="nfc_payment_tasks_error">N07 · NFC Service could not identify the foreground app</string>
+    <string name="nfc_payment_missing">N08 · System NFC package com.android.nfc not found</string>
     <string name="nfc_payment_empty">No apps in the default payment list</string>
     <string name="nfc_payment_wallet">Xiaomi Wallet (eSE)</string>
     <!--HTML Viewer-->
