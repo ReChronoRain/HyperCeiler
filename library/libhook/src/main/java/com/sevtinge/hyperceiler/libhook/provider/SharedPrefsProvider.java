@@ -32,6 +32,7 @@ import android.os.ParcelFileDescriptor;
 import android.os.Bundle;
 import android.os.SystemProperties;
 import com.sevtinge.hyperceiler.common.log.ModuleLog;
+import com.sevtinge.hyperceiler.common.utils.NfcPayment;
 
 import androidx.annotation.NonNull;
 
@@ -63,6 +64,9 @@ public class SharedPrefsProvider extends ContentProvider {
 
     @Override
     public Bundle call(String method, String arg, Bundle extras) {
+        if (NfcPayment.QUERY.equals(method)) {
+            return NfcPaymentQuery.take(getContext(), getCallingPackage());
+        }
         if (method != null && method.startsWith("hc_home_extra_")) {
             return extraGestures.call(getContext(), method, extras);
         }

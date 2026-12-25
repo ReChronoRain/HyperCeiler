@@ -1468,6 +1468,22 @@
     <string name="nfc">NFC 服务</string>
     <string name="nfc_disable_sound">禁用 NFC 提示音</string>
     <string name="nfc_allow_information_screen">允许息屏时识别</string>
+    <string name="nfc_auto_payment">自动切换默认付款应用</string>
+    <string name="nfc_auto_payment_desc">打开系统默认付款列表中的应用时自动切换，离开后恢复预设。需要勾选 NFC 服务作用域。</string>
+    <string name="nfc_payment_preset">离开应用后恢复为</string>
+    <string name="nfc_payment_choose">请先选择预设付款应用</string>
+    <string name="nfc_payment_loading">正在读取 NFC 付款列表…</string>
+    <string name="nfc_payment_retry">%1$s。点按重试。</string>
+    <string name="nfc_payment_unavailable">NFC 服务中的模块未响应</string>
+    <string name="nfc_payment_registry_error">无法读取系统默认付款列表</string>
+    <string name="nfc_payment_settings_error">NFC 服务无法访问默认付款设置</string>
+    <string name="nfc_payment_observer_error">无法监听前台应用或 NFC 状态</string>
+    <string name="nfc_payment_module_disabled">请完成 HyperCeiler 初始化并检查模块激活状态</string>
+    <string name="nfc_payment_nfc_disabled">请开启手机 NFC</string>
+    <string name="nfc_payment_tasks_error">NFC 服务无法识别前台应用</string>
+    <string name="nfc_payment_missing">未找到系统 NFC 服务</string>
+    <string name="nfc_payment_empty">系统默认付款列表为空</string>
+    <string name="nfc_payment_unknown_app">未知应用</string>
     <!--HTML Viewer-->
     <string name="html_viewer">HTML 查看器</string>
     <string name="html_viewer_disable_cloud_control">禁用云控</string>

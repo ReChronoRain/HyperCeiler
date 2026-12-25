@@ -1517,6 +1517,22 @@
     <string name="nfc">NFC Service</string>
     <string name="nfc_disable_sound">Disable NFC notification sound</string>
     <string name="nfc_allow_information_screen">Allow recognition when screen is off</string>
+    <string name="nfc_auto_payment">Automatically switch default payment app</string>
+    <string name="nfc_auto_payment_desc">Use the foreground app when it appears in the NFC payment list. Restore the preset when you leave. Requires NFC Service scope.</string>
+    <string name="nfc_payment_preset">Restore on exit</string>
+    <string name="nfc_payment_choose">Select a default payment app first</string>
+    <string name="nfc_payment_loading">Reading NFC payment list…</string>
+    <string name="nfc_payment_retry">%1$s. Tap to retry.</string>
+    <string name="nfc_payment_unavailable">No reply from the module in NFC Service</string>
+    <string name="nfc_payment_registry_error">Could not read the default payment list</string>
+    <string name="nfc_payment_settings_error">NFC Service cannot access the default payment setting</string>
+    <string name="nfc_payment_observer_error">Could not monitor the foreground app or NFC status</string>
+    <string name="nfc_payment_module_disabled">Complete HyperCeiler setup and check module activation</string>
+    <string name="nfc_payment_nfc_disabled">Turn on NFC</string>
+    <string name="nfc_payment_tasks_error">NFC Service could not identify the foreground app</string>
+    <string name="nfc_payment_missing">System NFC service unavailable</string>
+    <string name="nfc_payment_empty">No apps in the default payment list</string>
+    <string name="nfc_payment_unknown_app">Unknown app</string>
     <!--HTML Viewer-->
     <string name="html_viewer">HTML Viewer</string>
     <string name="html_viewer_disable_cloud_control">Disable Cloud control</string>
