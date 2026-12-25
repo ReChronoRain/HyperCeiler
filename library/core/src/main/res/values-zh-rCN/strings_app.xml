@@ -904,6 +904,8 @@
     <string name="system_settings_novelty_haptic_desc">仅支持有 \"声音与触感-触感\" 页面的设备</string>
     <string name="system_settings_unlock_google_header">禁止隐藏 \"Google\" 入口</string>
     <string name="system_settings_unlock_ui_mode">解锁应用布局优化</string>
+    <string name="system_settings_fix_notification_history_dark">修复历史通知深色模式</string>
+    <string name="system_settings_fix_notification_history_dark_desc">修复深色模式下历史通知页背景发白的问题</string>
     <string name="system_settings_usb_mode">接入 USB 时不弹窗</string>
     <string name="system_settings_usb_mode_choose">USB 默认选项</string>
     <string name="system_settings_usb_default">默认</string>
