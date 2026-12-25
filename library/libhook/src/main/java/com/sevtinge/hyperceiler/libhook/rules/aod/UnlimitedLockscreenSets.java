@@ -1,0 +1,90 @@
+/*
+  * This file is part of HyperCeiler.
+
+  * HyperCeiler is free software: you can redistribute it and/or modify
+  * it under the terms of the GNU Affero General Public License as
+  * published by the Free Software Foundation, either version 3 of the
+  * License.
+
+  * This program is distributed in the hope that it will be useful,
+  * but WITHOUT ANY WARRANTY; without even the implied warranty of
+  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  * GNU Affero General Public License for more details.
+
+  * You should have received a copy of the GNU Affero General Public License
+  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+  * Copyright (C) 2023-2026 HyperCeiler Contributions
+*/
+package com.sevtinge.hyperceiler.libhook.rules.aod;
+
+import android.app.Application;
+
+import com.sevtinge.hyperceiler.libhook.base.BaseHook;
+
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.util.Collections;
+import java.util.List;
+
+public class UnlimitedLockscreenSets extends BaseHook {
+    @Override
+    public void init() {
+        if (!"com.miui.aod:keyguardeditor".equals(Application.getProcessName())) return;
+
+        var targets = resolveHookTargets();
+        if (targets == null) return;
+        installHooks(targets.trimHistory(), targets.getOldestHistory());
+    }
+
+    private static HookTargets resolveHookTargets() {
+        var daoClass = findClassIfExists("com.miui.keyguard.editor.data.db.TemplateHistoryDao_Impl");
+        var trimClass = findClassIfExists(
+            "com.miui.keyguard.editor.data.template.TemplateApiImpl$insertHistoryConfig$2");
+        if (daoClass == null || trimClass == null) return null;
+
+        try {
+            var getOldestHistory = daoClass.getDeclaredMethod("getOldestHistory", int.class);
+            var trimHistory = trimClass.getDeclaredMethod("invokeSuspend", Object.class);
+            if (!isInstanceMethodReturning(getOldestHistory, List.class)
+                || !isInstanceMethodReturning(trimHistory, Object.class)) return null;
+            return new HookTargets(trimHistory, getOldestHistory);
+        } catch (NoSuchMethodException ignored) {
+            return null;
+        }
+    }
+
+    private static boolean isInstanceMethodReturning(Method method, Class<?> returnType) {
+        return method.getReturnType() == returnType && !Modifier.isStatic(method.getModifiers());
+    }
+
+    private record HookTargets(Method trimHistory, Method getOldestHistory) {}
+
+    private static void installHooks(Method trimHistory, Method getOldestHistory) {
+        // Keep the DAO query unchanged except while the editor is automatically trimming history.
+        var trimming = new ThreadLocal<Boolean>();
+        var trimHandle = chain(trimHistory, call -> {
+            Boolean previous = trimming.get();
+            trimming.set(true);
+            try {
+                return call.proceed();
+            } finally {
+                if (previous == null) trimming.remove();
+                else trimming.set(previous);
+            }
+        });
+        if (trimHandle == null) return;
+
+        boolean installed = false;
+        try {
+            installed = chain(getOldestHistory, call -> {
+                if (Boolean.TRUE.equals(trimming.get()) && (int) call.getArg(0) > 0) {
+                    return Collections.emptyList();
+                }
+                return call.proceed();
+            }) != null;
+        } finally {
+            if (!installed) trimHandle.unhook();
+        }
+    }
+}
