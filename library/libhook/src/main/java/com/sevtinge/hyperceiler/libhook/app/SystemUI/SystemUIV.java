@@ -113,6 +113,7 @@ import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.icon.all.IconsF
 import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.icon.all.NotificationIconColumns;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.icon.all.SelectiveHideIconForAlarmClock;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.icon.all.StatusBarIcon;
+import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.icon.all.StatusBarIconOrder;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.icon.all.SwapWiFiAndMobileNetwork;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.icon.all.WifiNetworkIndicator;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.icon.v.WifiStandard;
@@ -172,6 +173,9 @@ public class SystemUIV extends BaseLoad {
 
         // 状态栏图标
         initHook(new StatusBarIcon(), true);
+        initHook(StatusBarIconOrder.INSTANCE,
+            PrefsBridge.getBoolean("system_ui_status_bar_auto_front_hidden_icons")
+                || !PrefsBridge.getString("system_ui_status_bar_custom_icon_order", "").trim().isEmpty());
         initHook(new IconsFromSystemManager(), true);
         initHook(WifiStandard.INSTANCE, PrefsBridge.getStringAsInt("system_ui_status_bar_icon_wifi_standard", 0) > 0);
         initHook(new SelectiveHideIconForAlarmClock(), PrefsBridge.getStringAsInt("system_ui_status_bar_icon_alarm_clock", 0) == 3 && PrefsBridge.getInt("system_ui_status_bar_icon_alarm_clock_n", 0) > 0);

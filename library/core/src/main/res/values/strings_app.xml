@@ -819,6 +819,10 @@
     <string name="system_ui_status_bar_wifi_at_left">Wi-Fi</string>
     <string name="system_ui_status_bar_mobile_network_at_left">Mobile network</string>
     <string name="system_ui_status_bar_swap_wifi_and_mobile_network">Swap Wi-Fi and mobile network icon</string>
+    <string name="system_ui_status_bar_auto_front_hidden_icons">Move hidden status bar icons forward</string>
+    <string name="system_ui_status_bar_auto_front_hidden_icons_summary">Move hidden status bar icon slots to the left for smoother control center pull-down animations</string>
+    <string name="system_ui_status_bar_custom_icon_order">Custom status bar icon order</string>
+    <string name="system_ui_status_bar_custom_icon_order_summary">Comma-separated slot names placed on the right from left to right, e.g. network_speed,vpn,alarm_clock,zen,volume,bluetooth,hotspot,hd,mobile,wifi</string>
     <string name="system_ui_status_bar_network_speed_at_right">Network speed</string>
     <string name="system_ui_status_bar_volume_at_right">Sound scene</string>
     <string name="system_ui_status_bar_hide_icon">Hide status bar when taking screenshot</string>
