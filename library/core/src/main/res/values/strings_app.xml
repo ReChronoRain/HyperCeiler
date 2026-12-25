@@ -1541,6 +1541,8 @@
     <string name="powerkeeper_unlock_cloud_control_desc">Allow opening the hidden cloud control update page via *#*#76937#*#* on stable ROMs</string>
     <!--Screen Recorder-->
     <string name="screenrecorder">Screen Recorder</string>
+    <string name="screen_recorder_custom_save_path">Custom save location</string>
+    <string name="screen_recorder_custom_save_path_desc">Relative path under DCIM/, Movies/, or Pictures/, or full path on external storage (/storage/UUID/Movies/...). Leave empty for default</string>
     <string name="screen_recorder_force_support_playback_capture">Force enable AOSP screen recording support</string>
     <string name="screen_recorder_force_support_playback_capture_desc">Requires screen recording version support</string>
     <string name="screen_recorder_config">Add more frame rate and bitrate selections</string>
