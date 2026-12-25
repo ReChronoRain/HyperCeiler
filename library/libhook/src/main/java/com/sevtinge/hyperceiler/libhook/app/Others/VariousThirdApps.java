@@ -122,7 +122,9 @@ public class VariousThirdApps extends BaseLoad {
             return;
         }
 
-        initHook(MusicHooks.INSTANCE, needMusicHook);
+        if (needMusicHook) {
+            initHook(MusicHooks.INSTANCE);
+        }
     }
 
     private void initInputMethodHooks() {
