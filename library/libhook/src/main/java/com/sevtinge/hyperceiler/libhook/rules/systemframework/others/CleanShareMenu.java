@@ -102,7 +102,7 @@ public class CleanShareMenu extends BaseHook {
         hookAllMethods("com.android.server.pm.ComputerEngine", "queryIntentActivitiesInternal", hook);
 
 
-        hookAllMethods("miui.securityspace.XSpaceResolverActivityHelper.ResolverActivityRunner", "run", new IMethodHook() {
+        hookAllMethods("miui.securityspace.XSpaceResolverActivityHelper$ResolverActivityRunner", "run", new IMethodHook() {
             @Override
             public void after(HookParam param) {
                 Intent mOriginalIntent = (Intent) getObjectField(param.getThisObject(), "mOriginalIntent");
