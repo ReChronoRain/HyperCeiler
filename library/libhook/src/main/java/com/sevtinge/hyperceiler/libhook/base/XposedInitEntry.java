@@ -144,6 +144,12 @@ public class XposedInitEntry extends XposedModule {
 
     @Override
     public boolean onHotReloading(@NonNull HotReloadingParam param) {
+        // system_server owns framework classes for the lifetime of the process.
+        // API 102 hot reload cannot reliably remove and reinstall every framework hook.
+        if (BaseLoad.SYSTEM_SERVER.equals(processName)) {
+            ModuleLog.w("HyperCeiler.HotReload", "HOT_RELOAD_DEFERRED: system_server requires process restart");
+            return false;
+        }
         // Reject before capture/cleanup or pausing the live config publisher. On OS4/SDK37,
         // even an identical APK's resource migration reproduced a later native resource crash.
         // Keep the old generation intact until normal process startup loads the new APK.
