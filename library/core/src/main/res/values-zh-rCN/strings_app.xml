@@ -1492,6 +1492,8 @@
     <string name="powerkeeper_unlock_cloud_control_desc">允许在稳定版系统中通过拨号 *#*#76937#*#* 进入神隐模式云控更新界面</string>
     <!--屏幕录制-->
     <string name="screenrecorder">屏幕录制</string>
+    <string name="screen_recorder_hide_status_bar">录屏时隐藏状态栏</string>
+    <string name="screen_recorder_hide_status_bar_desc">开启屏幕录制时隐藏状态栏，结束录制后自动恢复（需重启系统界面）</string>
     <string name="screen_recorder_force_support_playback_capture">强制启用原生屏幕录制支持</string>
     <string name="screen_recorder_force_support_playback_capture_desc">需要屏幕录制版本支持</string>
     <string name="screen_recorder_config">添加更多帧率与码率选项</string>
