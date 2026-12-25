@@ -46,7 +46,7 @@ internal class MobileTypeVisibilityResolver(
                 if (useDualMode) {
                     when (isWifiDefaultConnection) {
                         true -> false
-                        false -> true
+                        false -> dataConnected ?: true
                         null -> baseVisible
                     }
                 } else {
@@ -62,7 +62,7 @@ internal class MobileTypeVisibilityResolver(
                 if (useDualMode) {
                     when (isWifiDefaultConnection) {
                         true -> false
-                        false -> true
+                        false -> dataConnected ?: true
                         null -> baseVisible
                     }
                 } else {
