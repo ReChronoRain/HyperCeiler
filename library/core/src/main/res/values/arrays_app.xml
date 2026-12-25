@@ -1122,4 +1122,26 @@
         <item>3</item>
         <item>4</item>
     </string-array>
+
+    <string-array name="system_ui_monet_theme_style_entries">
+        <item>@string/system_ui_monet_theme_style_system</item>
+        <item>@string/system_ui_monet_theme_style_tonal_spot</item>
+        <item>@string/system_ui_monet_theme_style_spritz</item>
+        <item>@string/system_ui_monet_theme_style_vibrant</item>
+        <item>@string/system_ui_monet_theme_style_expressive</item>
+        <item>@string/system_ui_monet_theme_style_rainbow</item>
+        <item>@string/system_ui_monet_theme_style_fruit_salad</item>
+        <item>@string/system_ui_monet_theme_style_monochromatic</item>
+    </string-array>
+
+    <string-array name="system_ui_monet_theme_style_values">
+        <item>SYSTEM</item>
+        <item>TONAL_SPOT</item>
+        <item>SPRITZ</item>
+        <item>VIBRANT</item>
+        <item>EXPRESSIVE</item>
+        <item>RAINBOW</item>
+        <item>FRUIT_SALAD</item>
+        <item>MONOCHROMATIC</item>
+    </string-array>
 </resources>

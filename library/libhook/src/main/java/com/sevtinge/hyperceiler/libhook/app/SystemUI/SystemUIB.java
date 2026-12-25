@@ -265,7 +265,10 @@ public class SystemUIB extends BaseLoad {
         initHook(new GuidedAccessDialogBlock(),
             PrefsBridge.getBoolean("system_framework_guided_access")
                 && PrefsBridge.getBoolean("system_framework_guided_access_block_dialog"));
-        initHook(new MonetThemeOverlay(), PrefsBridge.getBoolean("system_ui_monet_overlay_custom"));
+        initHook(new MonetThemeOverlay(),
+            PrefsBridge.getBoolean(MonetThemeOverlay.PREF_CUSTOM_ENABLE)
+                || !MonetThemeOverlay.STYLE_SYSTEM.equals(
+                    PrefsBridge.getString(MonetThemeOverlay.PREF_THEME_STYLE, MonetThemeOverlay.STYLE_SYSTEM)));
         initHook(new AllowManageAllNotifications(), PrefsBridge.getBoolean("system_framework_allow_manage_all_notifications"));
         initHook(new NotificationFreeform(), PrefsBridge.getBoolean("system_ui_notification_freeform"));
         initHook(new BrightnessPct(), PrefsBridge.getBoolean("system_showpct_title"));
