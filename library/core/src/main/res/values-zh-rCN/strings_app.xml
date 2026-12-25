@@ -1475,6 +1475,7 @@
     <string name="quicksearchbox">全局搜索</string>
     <!--智能助理-->
     <string name="personal_assistant">智能助理</string>
+    <string name="personal_assistant_local_widget_picker">解除小部件白名单限制</string>
     <string name="personal_assistant_unlock_widget_count_limit">解除小部件数量限制</string>
     <string name="personal_assistant_disable_lite_version">禁止使用精简版</string>
     <string name="personal_assistant_widget_widget_blur_opt">优化小部件背景模糊</string>
