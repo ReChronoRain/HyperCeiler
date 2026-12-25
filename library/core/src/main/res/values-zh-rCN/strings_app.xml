@@ -846,6 +846,13 @@
     <string name="system_ui_statusbar_music_scroll_delay_title">歌词滚动延迟</string>
     <string name="system_ui_statusbar_music_width_title">歌词末尾垫宽</string>
     <string name="system_ui_statusbar_music_width_desc">让滚动歌词尽可能滚动完整</string>
+    <string name="system_ui_statusbar_music_remove_cutout_gap_title">取消挖孔留空</string>
+    <string name="system_ui_statusbar_music_remove_cutout_gap_desc">移除焦点歌词大岛左右区域之间的占位间距</string>
+    <string name="system_ui_statusbar_music_margin_horizontal_title">自定义左右边距</string>
+    <string name="system_ui_statusbar_music_margin_horizontal_value_title">左右边距</string>
+    <string name="system_ui_island_pad_max_width_title">自定义平板大岛最大宽度</string>
+    <string name="system_ui_island_pad_max_width_desc">覆盖平板超级岛默认的 180 dp 最大宽度限制</string>
+    <string name="system_ui_island_pad_max_width_value_title">大岛最大宽度</string>
     <string name="system_ui_controlcenter_title">通知与控制中心</string>
     <string name="system_ui_controlcenter_media_card_title">媒体通知卡片</string>
     <string name="system_ui_control_center_magnet_tile_settings">磁贴</string>
