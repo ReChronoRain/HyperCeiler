@@ -36,12 +36,14 @@ import com.sevtinge.hyperceiler.core.R;
 import com.sevtinge.hyperceiler.model.adapter.CardTileAdapter;
 import com.sevtinge.hyperceiler.model.adapter.CardTileAddAdapter;
 
+import fan.preference.PreferenceStyle;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
-public class CardTileEditPreference extends Preference {
+public class CardTileEditPreference extends Preference implements PreferenceStyle {
 
     GridLayoutManager mCradLayoutManager;
     View mItemView;
@@ -65,15 +67,32 @@ public class CardTileEditPreference extends Preference {
     public CardTileEditPreference(@NonNull Context context, @Nullable AttributeSet attrs, int defStyleAttr) {
         super(context, attrs, defStyleAttr);
         setLayoutResource(R.layout.preference_card_tile);
+        setSelectable(false);
     }
 
     @Override
     public void onBindViewHolder(@NonNull PreferenceViewHolder holder) {
         super.onBindViewHolder(holder);
         mItemView = holder.itemView;
+        mItemView.setClickable(false);
+        mItemView.setFocusable(false);
+        mItemView.setLongClickable(false);
+        mItemView.setPressed(false);
+        mItemView.setOnTouchListener(null);
+        mItemView.setForeground(null);
         mCardTiles = mItemView.findViewById(android.R.id.list);
         mAddCardTiles = mItemView.findViewById(R.id.card_tile_add_list);
         initView();
+    }
+
+    @Override
+    public boolean isCardStyleEnabled() {
+        return true;
+    }
+
+    @Override
+    public boolean isTouchAnimationEnable() {
+        return false;
     }
 
     private void initView() {
