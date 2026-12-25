@@ -16,15 +16,15 @@ import java.util.Collection;
  * All registration changes are serialized by the payment worker.
  */
 final class PaymentUidObserver {
-    interface Callback {
-        void changed(int uid, boolean foreground);
-    }
-
     private final Object manager;
     private final Callback callback;
     private Object listener;
     private Method remove;
     private int[] watched;
+
+    interface Callback {
+        void changed(int uid, boolean foreground);
+    }
 
     PaymentUidObserver(Object manager, Callback callback) {
         this.manager = manager;

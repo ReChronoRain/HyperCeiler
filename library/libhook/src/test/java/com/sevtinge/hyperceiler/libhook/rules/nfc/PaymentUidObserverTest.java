@@ -64,7 +64,7 @@ public class PaymentUidObserverTest {
             (uid, visible) -> received.add(uid + "/" + visible));
         observer.watch(List.of(101), Listener.class);
         assertTrue(manager.active.equals(manager.active));
-        assertFalse(manager.active.equals(null));
+        assertNotEquals(manager.active, null);
         assertEquals(System.identityHashCode(manager.active), manager.active.hashCode());
         manager.active.onUidImportance(101, 100);
         manager.active.onUidImportance(101, 400);

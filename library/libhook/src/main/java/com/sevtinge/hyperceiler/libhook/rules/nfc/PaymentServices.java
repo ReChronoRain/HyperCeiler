@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.SortedSet;
 import java.util.TreeSet;
 
 /** Query inside the NFC service. CardEmulation.getServices requires WRITE_SECURE_SETTINGS. */
@@ -43,8 +44,17 @@ final class PaymentServices {
         if (adapter == null || !adapter.isEnabled()) return null;
         // Same registry as Settings' PaymentBackend. Do not re-filter by AID, HCE or app type.
         List<?> services = PaymentRegistry.read(adapter, () -> CardEmulation.getInstance(adapter));
+        SortedSet<String> components = readComponents(services);
+        // Some HyperOS builds add the secure-element wallet in Settings itself.
+        if (NfcPayment.ESE_WALLET.equals(current) || installed(NfcPayment.ESE_WALLET)) {
+            knownEseWallet = true;
+            components.add(NfcPayment.ESE_WALLET);
+        }
+        return new ArrayList<>(components);
+    }
 
-        TreeSet<String> components = new TreeSet<>();
+    private static SortedSet<String> readComponents(List<?> services) {
+        SortedSet<String> components = new TreeSet<>();
         Exception invalid = null;
         for (Object service : services) {
             if (service == null) continue;
@@ -60,12 +70,7 @@ final class PaymentServices {
         if (!services.isEmpty() && components.isEmpty()) {
             throw new IllegalStateException("No readable NFC payment components", invalid);
         }
-        // Some HyperOS builds add the secure-element wallet in Settings itself.
-        if (NfcPayment.ESE_WALLET.equals(current) || installed(NfcPayment.ESE_WALLET)) {
-            knownEseWallet = true;
-            components.add(NfcPayment.ESE_WALLET);
-        }
-        return new ArrayList<>(components);
+        return components;
     }
 
     Map<String, Integer> packageUids(List<String> options) {

@@ -5,8 +5,6 @@ import com.sevtinge.hyperceiler.common.utils.api.ProjectApi;
 
 /** Shared preference keys and read-only query contract between the settings page and NFC. */
 public final class NfcPayment {
-    private NfcPayment() {}
-
     public static final String TAG = "HyperCeiler.NfcPayment";
     public static final String PACKAGE = "com.android.nfc";
     public static final String ESE_WALLET = "com.android.nfc/com.android.nfc.cardemulation.ESEWalletDummyService";
@@ -29,4 +27,6 @@ public final class NfcPayment {
     public static final int NFC_DISABLED = 6;
     public static final int TASKS_FAILED = 7;
     public static final int NFC_MISSING = 8;
+
+    private NfcPayment() {}
 }

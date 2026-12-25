@@ -235,12 +235,7 @@ final class PaymentController implements SharedPreferences.OnSharedPreferenceCha
             stage = NfcPayment.SETTINGS_FAILED;
             String current = services.current();
             if (version != revision.get()) return;
-            session.update(top, preset, options, current, target -> {
-                if (target.equals(session.verifiedPreset()) && !services.installed(target)) return false;
-                if (!Objects.equals(current, services.current()) || version != revision.get()) return false;
-                if (!services.write(target)) throw new IllegalStateException("Secure setting write failed");
-                return true;
-            });
+            session.update(top, preset, options, current, target -> writeIfUnchanged(target, current, version));
         } catch (Exception | LinkageError error) {
             if (retry && !closed && version == revision.get()) worker.postDelayed(retrySettle, SWITCH_RETRY_MS);
             else {
@@ -248,6 +243,13 @@ final class PaymentController implements SharedPreferences.OnSharedPreferenceCha
                 ModuleLog.w(TAG, "Cannot switch NFC payment service", error);
             }
         }
+    }
+
+    private boolean writeIfUnchanged(String target, String current, long version) {
+        if (target.equals(session.verifiedPreset()) && !services.installed(target)) return false;
+        if (!Objects.equals(current, services.current()) || version != revision.get()) return false;
+        if (!services.write(target)) throw new IllegalStateException("Secure setting write failed");
+        return true;
     }
 
     private void stopSession() {

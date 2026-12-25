@@ -24,14 +24,14 @@ public final class NfcPaymentQuery {
     private static final long TIMEOUT_MS = 3500;
     private static final AtomicReference<Messenger> FALLBACK = new AtomicReference<>();
 
-    public interface Callback {
-        void onResult(int status, List<String> components, String current);
-    }
-
     private final Handler handler = new Handler(Looper.getMainLooper(), this::onReply);
     private final Messenger reply = new Messenger(handler);
     private final int nfcUid;
     private Callback callback;
+
+    public interface Callback {
+        void onResult(int status, List<String> components, String current);
+    }
 
     private NfcPaymentQuery(int uid, Callback callback) {
         nfcUid = uid;
