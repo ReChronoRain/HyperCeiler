@@ -20,12 +20,14 @@ package com.sevtinge.hyperceiler.libhook.rules.systemui.other;
 
 import static com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.Miui.isPad;
 
+import android.app.ActivityManager;
 import android.app.Application;
 import android.content.Context;
 import android.content.pm.ApplicationInfo;
 import android.database.ContentObserver;
 import android.os.Handler;
 import android.provider.Settings;
+import android.view.SurfaceControl;
 import android.view.View;
 import android.widget.FrameLayout;
 
@@ -33,6 +35,7 @@ import com.sevtinge.hyperceiler.common.log.XposedLog;
 import com.sevtinge.hyperceiler.libhook.base.BaseHook;
 
 import java.lang.ref.WeakReference;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
@@ -47,8 +50,16 @@ import io.github.libxposed.api.XposedInterface;
  */
 public class UiLockApp extends BaseHook {
     private static final String SETTING_KEY_LOCK_APP = "key_lock_app";
+    private static final String SETTING_HIDE_GESTURE_LINE = "hide_gesture_line";
+    private static final String STOP_SCREEN_PINNING_TAG = "stopScreenPinning";
     private static final String STATE_CONTEXT = "UiLockApp.context";
     private static final String STATE_STATUS_BAR_VIEW = "UiLockApp.statusBarView";
+
+    private static final long SYSUI_STATE_OVERVIEW_DISABLED = 128L;
+    private static final long SYSUI_STATE_HOME_DISABLED = 256L;
+    private static final long SYSUI_STATE_SEARCH_DISABLED = 1024L;
+    private static final long LOCK_TASK_DISABLE_SYSUI_FLAGS =
+        SYSUI_STATE_OVERVIEW_DISABLED | SYSUI_STATE_HOME_DISABLED | SYSUI_STATE_SEARCH_DISABLED;
 
     private static final String[] STATUS_BAR_WINDOW_CONTROLLER_CLASS_CANDIDATES = new String[] {
         "com.android.systemui.statusbar.window.StatusBarWindowControllerImpl",
@@ -68,6 +79,14 @@ public class UiLockApp extends BaseHook {
     private static final String[] TASKBAR_DELEGATE_CLASS_CANDIDATES = new String[] {
         "com.android.systemui.navigationbar.TaskbarDelegate"
     };
+    private static final String[] LAUNCHER_PROXY_CLASS_CANDIDATES = new String[] {
+        "com.android.systemui.LauncherProxyService",
+        "com.android.systemui.recents.LauncherProxyService"
+    };
+    private static final String[] LAUNCHER_PROXY_BINDER_CLASS_CANDIDATES = new String[] {
+        "com.android.systemui.LauncherProxyService$1",
+        "com.android.systemui.recents.LauncherProxyService$1"
+    };
     private static final String[] WINDOW_DECORATION_CLASS_CANDIDATES = new String[] {
         "com.android.wm.shell.multitasking.miuimultiwinswitch.miuiwindowdecor.MiuiWindowDecoration",
         "com.android.wm.shell.multitasking.miuimultiwinswitch.miuiwindowdecor.MiuiBaseWindowDecoration"
@@ -80,6 +99,8 @@ public class UiLockApp extends BaseHook {
     private static final String[] DECORATION_DOT_CLASS_CANDIDATES = new String[] {
         "com.android.wm.shell.multitasking.miuimultiwinswitch.miuiwindowdecor.decoration.MiuiDecorationDot"
     };
+    private static final String CLASS_MIUI_DECORATION_BASE =
+        "com.android.wm.shell.multitasking.miuimultiwinswitch.miuiwindowdecor.decoration.MiuiDecorationBase";
 
     private boolean mObserverRegistered = false;
     private View mStatusBarView;
@@ -88,6 +109,7 @@ public class UiLockApp extends BaseHook {
     private final List<WeakReference<View>> mGestureHandleViews = new ArrayList<>();
     private final List<WeakReference<Object>> mNavigationBars = new ArrayList<>();
     private final List<WeakReference<Object>> mTaskbarDelegates = new ArrayList<>();
+    private final List<WeakReference<Object>> mLauncherProxyServices = new ArrayList<>();
     private final List<WeakReference<Object>> mWindowDecorations = new ArrayList<>();
     private final Map<View, Integer> mHandleVisibilityBackup = new WeakHashMap<>();
     private final Map<View, Float> mHandleAlphaBackup = new WeakHashMap<>();
@@ -129,6 +151,30 @@ public class UiLockApp extends BaseHook {
         }
         if (isPad()) {
             hookLauncherProxyStopScreenPinning();
+            hookLauncherProxySysUiFlags();
+        }
+    }
+
+    /**
+     * 意外重启后 ATMS 的 lock task 状态必然清零，但 key_lock_app 是持久化设置会残留，
+     * 导致 SystemUI 把系统误判为锁定中（状态栏/手势条被隐藏、手势被禁用），无法退出。
+     * 这里以框架真实状态为准：非 NONE（包括 LOCKED 与 PINNED）不动，NONE 则清掉残留设置。
+     */
+    private void reconcileStaleLockState(Context context) {
+        if (context == null || getLockApp(context) == -1) return;
+        try {
+            ActivityManager activityManager = (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
+            if (activityManager == null) return;
+            int lockTaskState = activityManager.getLockTaskModeState();
+            if (lockTaskState != ActivityManager.LOCK_TASK_MODE_NONE) return;
+            XposedLog.d(TAG, "clear stale lock state after reboot, lockTaskState=" + lockTaskState);
+            Settings.Global.putInt(context.getContentResolver(), SETTING_KEY_LOCK_APP, -1);
+            Settings.Global.putInt(context.getContentResolver(), SETTING_HIDE_GESTURE_LINE, 0);
+            if (Boolean.TRUE.equals(mLastLockedState)) {
+                updateStatusBarVisibility(context);
+            }
+        } catch (Throwable e) {
+            XposedLog.w(TAG, "reconcileStaleLockState E: " + e);
         }
     }
 
@@ -147,7 +193,9 @@ public class UiLockApp extends BaseHook {
             if (applicationClass.isInstance(invocation.getThisObject())) {
                 Application application = (Application) invocation.getThisObject();
                 try {
-                    registerObserverIfNeeded(application.getApplicationContext());
+                    Context appContext = application.getApplicationContext();
+                    reconcileStaleLockState(appContext);
+                    registerObserverIfNeeded(appContext);
                 } catch (Throwable e) {
                     XposedLog.w(TAG, "SystemUI application onCreate hook E: " + e);
                 }
@@ -263,6 +311,18 @@ public class UiLockApp extends BaseHook {
                 return chain.proceed();
             }
         });
+
+        if (isPad()) {
+            chainAllMethods(navigationBarClass, "onLongPressNavigationButtons", new XposedInterface.Hooker() {
+                @Override
+                public Object intercept(XposedInterface.Chain chain) throws Throwable {
+                    if (isLocked(chain.getThisObject())) {
+                        return true;
+                    }
+                    return chain.proceed();
+                }
+            });
+        }
     }
 
     private void registerNavigationBar(Object navigationBar) {
@@ -300,14 +360,18 @@ public class UiLockApp extends BaseHook {
     }
 
     private void hookLauncherProxyStopScreenPinning() {
-        Class<?> launcherProxyClass = findClassIfExists("com.android.systemui.recents.LauncherProxyService$1");
+        Class<?> launcherProxyClass = null;
+        for (String candidate : LAUNCHER_PROXY_BINDER_CLASS_CANDIDATES) {
+            launcherProxyClass = findClassIfExists(candidate);
+            if (launcherProxyClass != null) break;
+        }
         if (launcherProxyClass == null) return;
 
         chainAllMethods(launcherProxyClass, "verifyCallerAndClearCallingIdentityPostMain", new XposedInterface.Hooker() {
             @Override
             public Object intercept(XposedInterface.Chain chain) throws Throwable {
                 Object[] args = chain.getArgs().toArray();
-                if (args.length > 0 && "stopScreenPinning".equals(args[0])) {
+                if (isStopScreenPinningCall(args)) {
                     Context context = resolveContext(chain.getThisObject());
                     if (context != null && getLockApp(context) != -1) {
                         XposedLog.d(TAG, "block LauncherProxyService.stopScreenPinning while locked");
@@ -317,6 +381,75 @@ public class UiLockApp extends BaseHook {
                 return chain.proceed();
             }
         });
+    }
+
+    private boolean isStopScreenPinningCall(Object[] args) {
+        if (args.length > 0 && STOP_SCREEN_PINNING_TAG.equals(args[0])) {
+            return true;
+        }
+        return args.length > 1 && STOP_SCREEN_PINNING_TAG.equals(args[1]);
+    }
+
+    private void hookLauncherProxySysUiFlags() {
+        Class<?> proxyServiceClass = null;
+        for (String candidate : LAUNCHER_PROXY_CLASS_CANDIDATES) {
+            proxyServiceClass = findClassIfExists(candidate);
+            if (proxyServiceClass != null) break;
+        }
+        if (proxyServiceClass == null) return;
+
+        chainAllConstructors(proxyServiceClass, new XposedInterface.Hooker() {
+            @Override
+            public Object intercept(XposedInterface.Chain chain) throws Throwable {
+                Object result = chain.proceed();
+                registerLauncherProxyService(chain.getThisObject());
+                return result;
+            }
+        });
+
+        chainAllMethods(proxyServiceClass, "notifySystemUiStateFlags", new XposedInterface.Hooker() {
+            @Override
+            public Object intercept(XposedInterface.Chain chain) throws Throwable {
+                registerLauncherProxyService(chain.getThisObject());
+                Object[] args = chain.getArgs().toArray();
+                if (args.length >= 2 && args[1] instanceof Long flags && isLocked(chain.getThisObject())) {
+                    args[1] = flags | LOCK_TASK_DISABLE_SYSUI_FLAGS;
+                    return chain.proceed(args);
+                }
+                return chain.proceed();
+            }
+        });
+    }
+
+    private void registerLauncherProxyService(Object proxyService) {
+        if (proxyService == null) return;
+        synchronized (mLauncherProxyServices) {
+            for (WeakReference<Object> reference : mLauncherProxyServices) {
+                if (proxyService.equals(reference.get())) return;
+            }
+            mLauncherProxyServices.add(new WeakReference<>(proxyService));
+        }
+    }
+
+    private void refreshLauncherProxySysUiFlags() {
+        List<Object> targets = new ArrayList<>();
+        synchronized (mLauncherProxyServices) {
+            Iterator<WeakReference<Object>> iterator = mLauncherProxyServices.iterator();
+            while (iterator.hasNext()) {
+                Object proxyService = iterator.next().get();
+                if (proxyService == null) {
+                    iterator.remove();
+                    continue;
+                }
+                targets.add(proxyService);
+            }
+        }
+        for (Object proxyService : targets) {
+            try {
+                callMethod(proxyService, "notifySysUiStateFlagsForAllDisplays");
+            } catch (Throwable ignored) {
+            }
+        }
     }
 
     private void hookWindowDecorationClass(String className) {
@@ -429,8 +562,54 @@ public class UiLockApp extends BaseHook {
     }
 
     private void hookDecorationDotClass(String className) {
-        Class<?> dotClass = findClassIfExists(className);
+        Class<?> dotClass = findClassIfExists(className, getClassLoader());
         if (dotClass == null) return;
+
+        chainAllConstructors(dotClass, new XposedInterface.Hooker() {
+            @Override
+            public Object intercept(XposedInterface.Chain chain) throws Throwable {
+                Object result = chain.proceed();
+                try {
+                    registerWindowDecoration(chain.getThisObject());
+                } catch (Throwable e) {
+                    XposedLog.w(TAG, "registerWindowDecoration(dot) E: " + e);
+                }
+                return result;
+            }
+        });
+
+        chainAllMethods(dotClass, "shouldShowCaption", new XposedInterface.Hooker() {
+            @Override
+            public Object intercept(XposedInterface.Chain chain) throws Throwable {
+                if (isLocked(chain.getThisObject())) {
+                    return false;
+                }
+                return chain.proceed();
+            }
+        });
+
+        chainAllMethods(dotClass, "updateVisibility", new XposedInterface.Hooker() {
+            @Override
+            public Object intercept(XposedInterface.Chain chain) throws Throwable {
+                if (!chain.getArgs().isEmpty()
+                    && chain.getArgs().get(0) instanceof SurfaceControl.Transaction tx
+                    && isLocked(chain.getThisObject())) {
+                    hideDecorationDotSurface(chain.getThisObject(), tx);
+                    return null;
+                }
+                return chain.proceed();
+            }
+        });
+
+        chainAllMethods(dotClass, "isTouchedInCaption", new XposedInterface.Hooker() {
+            @Override
+            public Object intercept(XposedInterface.Chain chain) throws Throwable {
+                if (isLocked(chain.getThisObject())) {
+                    return false;
+                }
+                return chain.proceed();
+            }
+        });
 
         chainAllMethods(dotClass, "createHandleMenu", new XposedInterface.Hooker() {
             @Override
@@ -441,6 +620,75 @@ public class UiLockApp extends BaseHook {
                 return chain.proceed();
             }
         });
+
+        chainAllMethods(dotClass, "handleCaptionClicked", new XposedInterface.Hooker() {
+            @Override
+            public Object intercept(XposedInterface.Chain chain) throws Throwable {
+                if (isLocked(chain.getThisObject())) {
+                    return null;
+                }
+                return chain.proceed();
+            }
+        });
+
+        hookDecorationBaseForDot(dotClass);
+    }
+
+    private void hookDecorationBaseForDot(Class<?> dotClass) {
+        Class<?> baseClass = findClassIfExists(CLASS_MIUI_DECORATION_BASE, getClassLoader());
+        if (baseClass == null) return;
+
+        chainAllMethods(baseClass, "setVisibility", new XposedInterface.Hooker() {
+            @Override
+            public Object intercept(XposedInterface.Chain chain) throws Throwable {
+                if (!chain.getArgs().isEmpty()
+                    && chain.getArgs().get(0) instanceof Boolean
+                    && dotClass.isInstance(chain.getThisObject())
+                    && isLocked(chain.getThisObject())) {
+                    Object[] args = chain.getArgs().toArray();
+                    args[0] = false;
+                    return chain.proceed(args);
+                }
+                return chain.proceed();
+            }
+        });
+
+        chainAllMethods(baseClass, "relayout", new XposedInterface.Hooker() {
+            @Override
+            public Object intercept(XposedInterface.Chain chain) throws Throwable {
+                if (dotClass.isInstance(chain.getThisObject()) && isLocked(chain.getThisObject())) {
+                    try {
+                        setObjectField(chain.getThisObject(), "mCaptionVisible", false);
+                    } catch (Throwable ignored) {
+                    }
+                }
+                return chain.proceed();
+            }
+        });
+
+        chainAllMethods(baseClass, "pointInView", new XposedInterface.Hooker() {
+            @Override
+            public Object intercept(XposedInterface.Chain chain) throws Throwable {
+                if (dotClass.isInstance(chain.getThisObject()) && isLocked(chain.getThisObject())) {
+                    return false;
+                }
+                return chain.proceed();
+            }
+        });
+    }
+
+    private void hideDecorationDotSurface(Object decor, SurfaceControl.Transaction tx) {
+        try {
+            setObjectField(decor, "mCaptionVisible", false);
+        } catch (Throwable ignored) {
+        }
+        try {
+            Object surface = getObjectField(decor, "mCaptionContainerSurface");
+            if (surface instanceof SurfaceControl sc && sc.isValid()) {
+                tx.setVisibility(sc, false);
+            }
+        } catch (Throwable ignored) {
+        }
     }
 
     private void updateWindowDecorVisibility(boolean isLocked) {
@@ -452,7 +700,31 @@ public class UiLockApp extends BaseHook {
                 continue;
             }
             try {
-                callMethod(decor, "setCaptionVisibility", !isLocked);
+                Method setCaptionVisibility = findMethodExactIfExists(
+                    decor.getClass(), "setCaptionVisibility", new Class<?>[]{boolean.class});
+                if (setCaptionVisibility != null) {
+                    callMethod(decor, "setCaptionVisibility", !isLocked);
+                    continue;
+                }
+                boolean visible = !isLocked;
+                if (visible) {
+                    Method shouldShowCaption = findMethodExactIfExists(
+                        decor.getClass(), "shouldShowCaption", new Class<?>[0]);
+                    if (shouldShowCaption != null) {
+                        visible = Boolean.TRUE.equals(callMethod(decor, "shouldShowCaption"));
+                    }
+                }
+                try {
+                    Method setVisibilityTx = decor.getClass().getMethod(
+                        "setVisibility", boolean.class, SurfaceControl.Transaction.class);
+                    try (SurfaceControl.Transaction tx = new SurfaceControl.Transaction()) {
+                        setVisibilityTx.invoke(decor, visible, tx);
+                        tx.apply();
+                    }
+                    continue;
+                } catch (NoSuchMethodException ignored) {
+                }
+                callMethod(decor, "setVisibility", visible);
             } catch (Throwable e) {
                 XposedLog.w(TAG, "updateWindowDecorVisibility error: " + e);
             }
@@ -474,6 +746,10 @@ public class UiLockApp extends BaseHook {
 
         updateGestureHandleVisibility(isLocked);
         updateWindowDecorVisibility(isLocked);
+
+        if (stateChanged && isPad()) {
+            refreshLauncherProxySysUiFlags();
+        }
 
         if (stateChanged && wasLocked && !isLocked) {
             refreshNavigationBarPinningState();
@@ -657,7 +933,7 @@ public class UiLockApp extends BaseHook {
             if (commandQueue == null) return;
 
             int displayId = resolveDisplayId(context);
-            callMethod(commandQueue, "recomputeDisableFlags", displayId, true);
+            callMethod(commandQueue, "recomputeDisableFlags", displayId, false);
         } catch (Throwable ignored) {
         }
     }
@@ -727,6 +1003,7 @@ public class UiLockApp extends BaseHook {
 
     private synchronized void registerObserverIfNeeded(Context context) {
         if (context == null || mObserverRegistered) return;
+        reconcileStaleLockState(context);
         if (mLastLockedState == null) {
             mLastLockedState = getLockApp(context) != -1;
         }

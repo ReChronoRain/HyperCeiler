@@ -20,9 +20,12 @@ package com.sevtinge.hyperceiler.libhook.rules.systemframework.others;
 
 import static com.sevtinge.hyperceiler.libhook.base.BaseHook.setBooleanField;
 
+import android.app.ActivityManager;
 import android.content.Context;
+import android.database.ContentObserver;
 import android.os.Binder;
 import android.os.Bundle;
+import android.os.Handler;
 import android.os.SystemClock;
 import android.provider.Settings;
 import android.view.WindowInsets;
@@ -31,13 +34,15 @@ import com.sevtinge.hyperceiler.common.log.XposedLog;
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
 import com.sevtinge.hyperceiler.libhook.base.BaseHook;
 
+import java.util.List;
+
 import io.github.libxposed.api.XposedInterface;
 
 /**
  * @author 焕晨HChen
  */
 public class SystemLockApp extends BaseHook {
-    private static final long POWER_HOLD_EXIT_MS = 3000L;
+    private static final long POWER_HOLD_EXIT_MS = 1000L;
     private static final long SUPPRESS_POWER_MENU_AFTER_EXIT_MS = 1500L;
     private static final long TRANSIENT_BLOCK_LOG_INTERVAL_MS = 1200L;
 
@@ -46,6 +51,9 @@ public class SystemLockApp extends BaseHook {
     private static final int HIDE_GESTURE_LINE_SHOW = 0;
     private static final int HIDE_GESTURE_LINE_HIDE = 1;
 
+    private static final String ATMS_CLASS = "com.android.server.wm.ActivityTaskManagerService";
+    private static final String LOCK_TASK_CONTROLLER_CLASS = "com.android.server.wm.LockTaskController";
+    private static final String FIELD_CONTEXT = "mContext";
     private static final String MIUI_POWER_KEY_RULE_CLASS = "com.android.server.input.shortcut.singlekeyrule.PowerKeyRule";
     private static final String MIUI_POLICY_CLASS = "com.android.server.policy.BaseMiuiPhoneWindowManager";
     private static final String PHONE_WINDOW_MANAGER_CLASS = "com.android.server.policy.PhoneWindowManager";
@@ -58,86 +66,62 @@ public class SystemLockApp extends BaseHook {
 
     private Integer mGestureLineBeforeLock = null;
     boolean isLock = false;
+    private volatile int mPendingLockTaskId = -1;
+    private boolean mPerformStartHooked = false;
+    private boolean mPerformStopHooked = false;
     private volatile long mLastPowerExitUptimeMs = 0L;
     private volatile long mLastTransientBlockLogUptimeMs = 0L;
+    private boolean mObserverRegistered = false;
 
     @Override
     public void init() {
-        chainAllMethods("com.android.server.wm.ActivityTaskManagerService",
+        hookLockTaskControllerLifecycle();
+
+        chainAllMethods(ATMS_CLASS,
             "startSystemLockTaskMode",
             new XposedInterface.Hooker() {
                 @Override
                 public Object intercept(XposedInterface.Chain chain) throws Throwable {
-                    Object result = chain.proceed();
-                    long identity = Binder.clearCallingIdentity();
+                    int lockTaskId = -1;
+                    if (!chain.getArgs().isEmpty() && chain.getArg(0) instanceof Integer id) {
+                        lockTaskId = id;
+                    }
+                    mPendingLockTaskId = lockTaskId;
+                    Object result;
                     try {
-                        Context context = (Context) getObjectField(chain.getThisObject(), "mContext");
-                        if (context == null) return result;
-
-                        int lockTaskId = -1;
-                        if (!chain.getArgs().isEmpty() && chain.getArg(0) instanceof Integer) {
-                            lockTaskId = (int) chain.getArg(0);
-                        }
-
-                        isLock = lockTaskId != -1;
-                        mLastPowerExitUptimeMs = 0L;
-                        setLockApp(context, lockTaskId);
-                        applyGestureLineShielding(context, true);
-                    } catch (Throwable e) {
-                        XposedLog.e(TAG, "startSystemLockTaskMode E: " + e);
-                    } finally {
-                        Binder.restoreCallingIdentity(identity);
+                        result = chain.proceed();
+                    } catch (Throwable t) {
+                        mPendingLockTaskId = -1;
+                        throw t;
+                    }
+                    if (!mPerformStartHooked) {
+                        commitFallbackStartLockState(chain.getThisObject(), lockTaskId);
                     }
                     return result;
                 }
             }
         );
 
-        chainAllMethods("com.android.server.wm.ActivityTaskManagerService",
+        chainAllMethods(ATMS_CLASS,
             "stopSystemLockTaskMode",
             new XposedInterface.Hooker() {
                 @Override
                 public Object intercept(XposedInterface.Chain chain) throws Throwable {
                     Object result = chain.proceed();
-                    long identity = Binder.clearCallingIdentity();
-                    try {
-                        Context context = (Context) getObjectField(chain.getThisObject(), "mContext");
-                        if (context == null) return result;
-
-                        isLock = false;
-                        setLockApp(context, -1);
-                        applyGestureLineShielding(context, false);
-                    } catch (Throwable e) {
-                        XposedLog.e(TAG, "stopSystemLockTaskMode E: " + e);
-                    } finally {
-                        Binder.restoreCallingIdentity(identity);
-                    }
+                    handleStopLockTaskCallback(chain.getThisObject(), "stopSystemLockTaskMode");
                     return result;
                 }
             }
         );
 
         // 确保 key_lock_app 和屏蔽状态一定能恢复。
-        chainAllMethods("com.android.server.wm.ActivityTaskManagerService",
+        chainAllMethods(ATMS_CLASS,
             "stopLockTaskModeInternal",
             new XposedInterface.Hooker() {
                 @Override
                 public Object intercept(XposedInterface.Chain chain) throws Throwable {
                     Object result = chain.proceed();
-                    long identity = Binder.clearCallingIdentity();
-                    try {
-                        Context context = (Context) getObjectField(chain.getThisObject(), "mContext");
-                        if (context == null) return result;
-                        if (!isLock && getLockApp(context) == -1) return result;
-
-                        isLock = false;
-                        setLockApp(context, -1);
-                        applyGestureLineShielding(context, false);
-                    } catch (Throwable e) {
-                        XposedLog.e(TAG, "stopLockTaskModeInternal E: " + e);
-                    } finally {
-                        Binder.restoreCallingIdentity(identity);
-                    }
+                    handleStopLockTaskCallback(chain.getThisObject(), "stopLockTaskModeInternal");
                     return result;
                 }
             }
@@ -149,7 +133,7 @@ public class SystemLockApp extends BaseHook {
         hookSuppressPowerMenuAfterExit();
         hookTransientBarsSuppression();
 
-        findAndChainMethod("com.android.server.wm.LockTaskController",
+        findAndChainMethod(LOCK_TASK_CONTROLLER_CLASS,
             "shouldLockKeyguard",
             new XposedInterface.Hooker() {
                 @Override
@@ -159,6 +143,154 @@ public class SystemLockApp extends BaseHook {
             },
             int.class
         );
+    }
+
+    private void hookLockTaskControllerLifecycle() {
+        Class<?> controllerClass = findClassIfExists(LOCK_TASK_CONTROLLER_CLASS);
+        if (controllerClass == null) return;
+
+        mPerformStartHooked = !chainAllMethods(controllerClass,
+            "performStartLockTask",
+            new XposedInterface.Hooker() {
+                @Override
+                public Object intercept(XposedInterface.Chain chain) throws Throwable {
+                    Object result = chain.proceed();
+                    handlePerformStartLockTask(chain.getThisObject());
+                    return result;
+                }
+            }
+        ).isEmpty();
+
+        mPerformStopHooked = !chainAllMethods(controllerClass,
+            "performStopLockTask",
+            new XposedInterface.Hooker() {
+                @Override
+                public Object intercept(XposedInterface.Chain chain) throws Throwable {
+                    Object result = chain.proceed();
+                    handlePerformStopLockTask(chain.getThisObject());
+                    return result;
+                }
+            }
+        ).isEmpty();
+    }
+
+    private void handlePerformStartLockTask(Object controller) {
+        long identity = Binder.clearCallingIdentity();
+        try {
+            Context context = (Context) getObjectField(controller, FIELD_CONTEXT);
+            if (context == null) return;
+            int modeState = getIntField(controller, "mLockTaskModeState");
+            if (modeState == ActivityManager.LOCK_TASK_MODE_NONE) return;
+            int lockTaskId = resolveActiveTaskId(controller);
+            applyLockState(context, lockTaskId);
+        } catch (Throwable e) {
+            XposedLog.e(TAG, "performStartLockTask E: " + e);
+        } finally {
+            Binder.restoreCallingIdentity(identity);
+        }
+    }
+
+    private void handlePerformStopLockTask(Object controller) {
+        long identity = Binder.clearCallingIdentity();
+        try {
+            Context context = (Context) getObjectField(controller, FIELD_CONTEXT);
+            if (context == null) return;
+            clearLockState(context);
+        } catch (Throwable e) {
+            XposedLog.e(TAG, "performStopLockTask E: " + e);
+        } finally {
+            Binder.restoreCallingIdentity(identity);
+        }
+    }
+
+    private void commitFallbackStartLockState(Object atms, int lockTaskId) {
+        long identity = Binder.clearCallingIdentity();
+        try {
+            Context context = (Context) getObjectField(atms, FIELD_CONTEXT);
+            if (context == null || lockTaskId == -1) return;
+            applyLockState(context, lockTaskId);
+        } catch (Throwable e) {
+            XposedLog.e(TAG, "startSystemLockTaskMode E: " + e);
+        } finally {
+            Binder.restoreCallingIdentity(identity);
+        }
+    }
+
+    private void handleStopLockTaskCallback(Object atms, String source) {
+        long identity = Binder.clearCallingIdentity();
+        try {
+            Context context = (Context) getObjectField(atms, FIELD_CONTEXT);
+            if (context == null) return;
+            if (mPerformStopHooked && isLockTaskActive(atms)) return;
+            if (!isLock && getLockApp(context) == -1) return;
+            clearLockState(context);
+        } catch (Throwable e) {
+            XposedLog.e(TAG, source + " E: " + e);
+        } finally {
+            Binder.restoreCallingIdentity(identity);
+        }
+    }
+
+    private void applyLockState(Context context, int lockTaskId) {
+        mPendingLockTaskId = -1;
+        isLock = lockTaskId != -1;
+        mLastPowerExitUptimeMs = 0L;
+        setLockApp(context, lockTaskId);
+        applyGestureLineShielding(context, true);
+        registerObserverIfNeeded(context);
+    }
+
+    private void clearLockState(Context context) {
+        mPendingLockTaskId = -1;
+        isLock = false;
+        setLockApp(context, -1);
+        applyGestureLineShielding(context, false);
+    }
+
+    private boolean isLockTaskActive(Object atms) {
+        try {
+            Object state = callMethod(atms, "getLockTaskModeState");
+            if (state instanceof Integer modeState) {
+                return modeState != ActivityManager.LOCK_TASK_MODE_NONE;
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    private int resolveActiveTaskId(Object controller) {
+        try {
+            Object tasksObj = getObjectField(controller, "mLockTaskModeTasks");
+            if (tasksObj instanceof List<?> tasks && !tasks.isEmpty()) {
+                Object lastTask = tasks.get(tasks.size() - 1);
+                if (lastTask != null) {
+                    return getIntField(lastTask, "mTaskId");
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        int pending = mPendingLockTaskId;
+        return pending != -1 ? pending : 1;
+    }
+
+    private synchronized void registerObserverIfNeeded(Context context) {
+        if (mObserverRegistered || context == null) return;
+        ContentObserver observer = new ContentObserver(new Handler(context.getMainLooper())) {
+            @Override
+            public void onChange(boolean selfChange) {
+                if (getLockApp(context) == -1 && isLock) {
+                    XposedLog.d(TAG, "External unlock detected, calling stopSystemLockTaskMode");
+                    stopSystemLockTaskMode();
+                }
+            }
+        };
+        context.getContentResolver().registerContentObserver(
+            Settings.Global.getUriFor(SETTING_KEY_LOCK_APP),
+            false,
+            observer
+        );
+        mObserverRegistered = true;
+        registerContentObserverHotReloadCleanup(context.getContentResolver(), observer);
     }
 
     private void hookMiuiPowerLongPressTimeout() {
@@ -202,7 +334,7 @@ public class SystemLockApp extends BaseHook {
                     }
                     if (!isLock) return chain.proceed(args);
 
-                    // 固定应用中统一改为 3 秒触发，并把 0.5 秒链路归并到 long_press_power_key 处理。
+                    // 固定应用中统一改为 1 秒触发，并把 0.5 秒链路归并到 long_press_power_key 处理。
                     args[1] = (int) POWER_HOLD_EXIT_MS;
                     if (ACTION_IMPERCEPTIBLE_PRESS_POWER_KEY.equals(shortcut)) {
                         args[2] = ACTION_LONG_PRESS_POWER_KEY;
@@ -261,7 +393,7 @@ public class SystemLockApp extends BaseHook {
             return true;
         }
 
-        // 3s 长按触发：沿用官方退出流程（stopSystemLockTaskMode）。
+        // 1s 长按触发：沿用官方退出流程（stopSystemLockTaskMode）。
         markPowerExitAndSuppressMenuWindow();
         stopSystemLockTaskMode();
         return true;
