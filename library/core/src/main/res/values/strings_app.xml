@@ -1529,7 +1529,7 @@
     <string name="nfc_payment_tasks_error">NFC Service could not identify the foreground app</string>
     <string name="nfc_payment_missing">System NFC service unavailable</string>
     <string name="nfc_payment_empty">No apps in the default payment list</string>
-    <string name="nfc_payment_wallet">Xiaomi Wallet (eSE)</string>
+    <string name="nfc_payment_unknown_app">Unknown app</string>
     <!--HTML Viewer-->
     <string name="html_viewer">HTML Viewer</string>
     <string name="html_viewer_disable_cloud_control">Disable Cloud control</string>

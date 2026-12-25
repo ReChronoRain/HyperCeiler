@@ -19,6 +19,7 @@
 package com.sevtinge.hyperceiler.hooker;
 
 import android.content.ComponentName;
+import android.content.pm.PackageItemInfo;
 import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.os.Handler;
@@ -144,7 +145,7 @@ public class NfcFragment extends DashboardFragment {
         else autoPayment.setSummary(errorText(status));
         CharSequence[] labels = new CharSequence[components.size()];
         for (int i = 0; i < components.size(); i++) {
-            labels[i] = label(components.get(i));
+            labels[i] = appLabel(components.get(i));
         }
         if (PrefsBridge.getString(NfcPayment.PRESET, "").isEmpty()
             && current != null && components.contains(current)) {
@@ -171,16 +172,21 @@ public class NfcFragment extends DashboardFragment {
         autoPayment.setEnabled(autoPayment.isChecked() || (selected >= 0 && !selectable.isEmpty()));
     }
 
-    private CharSequence label(String value) {
-        if (NfcPayment.ESE_WALLET.equals(value)) return getString(R.string.nfc_payment_wallet);
-        ComponentName name = ComponentName.unflattenFromString(value);
-        if (name == null) return value;
+    private String appLabel(String value) {
+        String unknown = getString(R.string.nfc_payment_unknown_app);
+        ComponentName service = ComponentName.unflattenFromString(value);
+        if (service == null) return unknown;
         PackageManager pm = requireContext().getPackageManager();
         try {
-            CharSequence label = pm.getServiceInfo(name, PackageManager.ComponentInfoFlags.of(0)).loadLabel(pm);
-            return label + "\n" + name.flattenToShortString();
+            // Wallets hosted by the system NFC app have their own service labels.
+            String pkg = service.getPackageName();
+            PackageItemInfo item = NfcPayment.PACKAGE.equals(pkg)
+                ? pm.getServiceInfo(service, PackageManager.ComponentInfoFlags.of(PackageManager.MATCH_DISABLED_COMPONENTS))
+                : pm.getApplicationInfo(pkg, PackageManager.ApplicationInfoFlags.of(0));
+            String label = item.loadLabel(pm).toString().trim();
+            return label.isEmpty() || label.equals(pkg) || label.equals(item.name) ? unknown : label;
         } catch (PackageManager.NameNotFoundException | RuntimeException missing) {
-            return value;
+            return unknown;
         }
     }
 }

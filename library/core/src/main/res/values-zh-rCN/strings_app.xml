@@ -1480,7 +1480,7 @@
     <string name="nfc_payment_tasks_error">NFC 服务无法识别前台应用</string>
     <string name="nfc_payment_missing">未找到系统 NFC 服务</string>
     <string name="nfc_payment_empty">系统默认付款列表为空</string>
-    <string name="nfc_payment_wallet">小米钱包（eSE）</string>
+    <string name="nfc_payment_unknown_app">未知应用</string>
     <!--HTML Viewer-->
     <string name="html_viewer">HTML 查看器</string>
     <string name="html_viewer_disable_cloud_control">禁用云控</string>
