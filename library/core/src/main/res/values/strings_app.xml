@@ -1514,6 +1514,13 @@
     <string name="nfc">NFC Service</string>
     <string name="nfc_disable_sound">Disable NFC notification sound</string>
     <string name="nfc_allow_information_screen">Allow recognition when screen is off</string>
+    <string name="nfc_auto_payment">Automatically switch default payment app</string>
+    <string name="nfc_auto_payment_desc">Use the foreground app when it appears in the NFC payment list. Restore the preset when you leave. Requires NFC Service scope.</string>
+    <string name="nfc_payment_preset">Restore on exit</string>
+    <string name="nfc_payment_choose">Select a default payment app first</string>
+    <string name="nfc_payment_unavailable">Turn on NFC and check the NFC Service scope, then restart the device and reopen this page.</string>
+    <string name="nfc_payment_empty">No apps in the default payment list</string>
+    <string name="nfc_payment_wallet">Xiaomi Wallet (eSE)</string>
     <!--HTML Viewer-->
     <string name="html_viewer">HTML Viewer</string>
     <string name="html_viewer_disable_cloud_control">Disable Cloud control</string>

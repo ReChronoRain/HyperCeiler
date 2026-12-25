@@ -1348,6 +1348,13 @@
     <string name="nfc">NFC 服務</string>
     <string name="nfc_disable_sound">停用 NFC 提示音</string>
     <string name="nfc_allow_information_screen">允許關閉螢幕時識別</string>
+    <string name="nfc_auto_payment">自動切換預設付款應用程式</string>
+    <string name="nfc_auto_payment_desc">開啟系統預設付款清單中的應用程式時自動切換，離開後還原預設值。需勾選 NFC 服務作用域。</string>
+    <string name="nfc_payment_preset">離開應用程式後還原為</string>
+    <string name="nfc_payment_choose">請先選擇預設付款應用程式</string>
+    <string name="nfc_payment_unavailable">無法取得清單。請開啟 NFC，確認已勾選 NFC 服務作用域並重新啟動裝置，再重新開啟此頁。</string>
+    <string name="nfc_payment_empty">系統預設付款清單為空</string>
+    <string name="nfc_payment_wallet">小米錢包（eSE）</string>
     <!--HTML Viewer-->
     <string name="html_viewer">HTML 檢視器</string>
     <string name="html_viewer_disable_cloud_control">停用雲端控制</string>

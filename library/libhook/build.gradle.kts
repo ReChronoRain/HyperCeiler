@@ -16,6 +16,14 @@ android {
     namespace = "com.sevtinge.hyperceiler.libhook"
     compileSdk = 37
 
+    // Build an isolated verification APK with :app:assembleDebug -PnfcOnly=true.
+    if (providers.gradleProperty("nfcOnly").orNull == "true") {
+        sourceSets.getByName("main") {
+            java.srcDir("src/nfcOnly/java")
+            resources.setSrcDirs(listOf("src/nfcOnly/resources"))
+        }
+    }
+
     defaultConfig {
         minSdk = 35
         consumerProguardFiles("diagnostics-rules.pro")
@@ -57,6 +65,7 @@ kotlin {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     api(libs.core)
     api(libs.fragment)
     api(libs.recyclerview)
