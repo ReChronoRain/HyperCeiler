@@ -24,75 +24,51 @@ import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createHook
 import org.luckypray.dexkit.query.enums.StringMatchType
 import java.lang.reflect.Method
 
+/** Overrides the device model name used by MediaEditor watermarks. */
 object CustomWatermark : BaseHook() {
+    private var legacyMethod: Method? = null
+    private var newMethod: Method? = null
+
     override fun useDexKit() = true
 
     override fun initDexKit(): Boolean {
-        search
-        searchNew
+        legacyMethod = optionalMember("CustomWatermark") { bridge ->
+            bridge.findMethod {
+                matcher {
+                    addUsingString("K30 Pro Zoom E", StringMatchType.Equals)
+                    returnType = "java.lang.String"
+                }
+            }.singleOrNull()
+        }
+        newMethod = if (legacyMethod == null) {
+            optionalMember("CustomWatermarkNew") { bridge ->
+                bridge.findClass {
+                    matcher {
+                        addUsingString("check geocode selectable", StringMatchType.Contains)
+                    }
+                }.findMethod {
+                    matcher {
+                        addInvoke("Ljava/lang/String;->hashCode()I")
+                        returnType = "java.lang.String"
+                        paramCount = 3
+                    }
+                }.singleOrNull()
+            }
+        } else {
+            null
+        }
         return true
     }
+
     private val name by lazy {
         PrefsBridge.getString("mediaeditor_custom_watermark", "")
     }
 
-    // by StarVoyager
-    private val search by lazy<Method> {
-        requiredMember("CustomWatermark") {
-            it.findMethod {
-                matcher {
-                    addUsingString("K30 Pro Zoom E", StringMatchType.Equals)
-                    // modifiers = Modifier.FINAL // 1.6.5.10.2 改成了 STATIC，所以寄了
-                    returnType = "java.lang.String"
-                    // paramCount = 2 // 2.0.9.0.6 多了一个 boolean 参数
-                }
-            }.single()
-        }
-    }
-
-    private val searchNew by lazy<Method> {
-        // 2.2.0.1.6 开始混淆类名和字符串
-        requiredMember("CustomWatermarkNew") {
-            it.findClass {
-                matcher {
-                    addUsingString("check geocode selectable", StringMatchType.Contains)
-                }
-            }.findMethod {
-                matcher {
-                    addInvoke("Ljava/lang/String;->hashCode()I")
-                    returnType = "java.lang.String"
-                    paramCount = 3
-                }
-            }.single()
-        }
-    }
-
     override fun init() {
-        runCatching {
-            search.createHook {
-                returnConstant(name)
-            }
-        }.onFailure {
-            searchNew.createHook {
-                returnConstant(name)
-            }
+        val target = legacyMethod ?: newMethod ?: return
+        target.createHook {
+            returnConstant(name)
         }
-
-        /*SystemProperties.findAllMethods { paramCount(2); parameterTypes(String::class.java, String::class.java); }.createHooks {
-                before {
-                    if (it.args[0] == "ro.product.marketname") {
-                        it.args[1] = name
-                    }
-                }
-            }
-
-        SystemProperties.findAllMethods { name("get"); parameterTypes(String::class.java) }.createHooks {
-                before {
-                    if (it.args[0] == "ro.product.marketname") {
-                        it.result = name
-                    }
-                }
-            }*/
     }
 }
 
