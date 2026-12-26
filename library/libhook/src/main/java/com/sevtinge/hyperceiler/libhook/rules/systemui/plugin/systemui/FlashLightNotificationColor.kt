@@ -18,163 +18,60 @@
  */
 package com.sevtinge.hyperceiler.libhook.rules.systemui.plugin.systemui
 
-import android.content.Context
-import android.content.Intent
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
-import com.sevtinge.hyperceiler.libhook.utils.hookapi.tool.AppsTool.getPackageVersionCode
-import io.github.lingqiqi5211.ezhooktool.core.findMethod
-import io.github.lingqiqi5211.ezhooktool.xposed.dsl.getObjectField
-import com.sevtinge.hyperceiler.libhook.utils.hookapi.tool.getString
-import io.github.lingqiqi5211.ezhooktool.core.loadClass
-import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createHook
-import org.json.JSONArray
+import io.github.lingqiqi5211.ezhooktool.core.findMethodOrNull
+import io.github.lingqiqi5211.ezhooktool.core.loadClassOrNull
+import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createAfterHook
 import org.json.JSONObject
 
 object FlashLightNotificationColor : BaseHook() {
+    private const val METHOD_GET_EXTRA_MIUI_FOCUS_PARAM = "getExtraMiuiFocusParam"
+
     override fun init() {
-        if (getPackageVersionCode(lpparam) >= 170000000) {
-            loadClass("miui.systemui.flashlight.NotificationManager").findMethod { name("getExtraMiuiFocusParam") }.createHook {
-                    before {
-                        val mContext = it.args[0] as Context
-                        val stringTitle = mContext.getString("flashlight_notification_content_title")
-                        val stringText = mContext.getString("flashlight_notification_content_text")
-                        val button = mContext.getString("flashlight_notification_button")
-                        val intent = Intent("miui.systemui.action.ACTION_CLOSE_FLASHLIGHT").apply {
-                            setPackage("miui.systemui.plugin")
-                        }
-                        val uri = intent.toUri(Intent.URI_INTENT_SCHEME)
+        val targetClass = loadClassOrNull("miui.systemui.flashlight.NotificationManager")
+            ?.takeIf { it.findMethodOrNull { name(METHOD_GET_EXTRA_MIUI_FOCUS_PARAM) } != null }
+            ?: loadClassOrNull("miui.systemui.flashlight.MiFlashlightManager")
+                ?.takeIf { it.findMethodOrNull { name(METHOD_GET_EXTRA_MIUI_FOCUS_PARAM) } != null }
+            ?: return
 
-                        val paramV2Obj = JSONObject().apply {
-                            put("protocol", 1)
-                            put("business", "miui_flashlight")
-                            put("ticker", stringText)
-                            put("tickerPic", "miui.focus.pic_ticker_pic")
-                            put("tickerPicDark", "miui.focus.pic_ticker_pic")
-                            put("aodTitle", stringText)
-                            put("aodPic", "miui.focus.pic_ado_pic")
-                            put("scene", "template_v2")
-                            put("enableFloat", false)
-                            put("updatable", true)
-                            put("reopen", "reopen")
-                            put("islandFirstFloat", false)
+        val targetMethod = targetClass.findMethodOrNull { name(METHOD_GET_EXTRA_MIUI_FOCUS_PARAM) } ?: return
+        runCatching { deoptimizeMethods(targetClass, "showNotification") }
 
-                            put("param_island", JSONObject().apply {
-                                put("islandProperty", 2)
-
-                                put("bigIslandArea", JSONObject().apply {
-                                    put("imageTextInfoLeft", JSONObject().apply {
-                                        put("type", 1)
-                                        put("picInfo", JSONObject().apply {
-                                            put("type", 3)
-                                            put("pic", "flash_light_icon")
-                                        })
-                                    })
-                                })
-
-                                put("smallIslandArea", JSONObject().apply {
-                                    put("picInfo", JSONObject().apply {
-                                        put("type", 3)
-                                        put("pic", "flash_light_icon")
-                                    })
-                                })
-                            })
-
-                            put("baseInfo", JSONObject().apply {
-                                put("title", stringTitle)
-                                put("colorTitle", "")
-                                put("content", stringText)
-                                put("colorContent", "")
-                                put("subContent", "")
-                                put("colorSubContent", "")
-                                put("type", 2)
-                            })
-
-                            put("bgInfo", JSONObject().apply {
-                                put("colorBg", "")
-                            })
-
-                            put("iconTextInfo", JSONObject().apply {
-                                put("title", stringTitle)
-                                put("content", stringText)
-                                put("subContent", "")
-                                put("colorSubContent", "")
-                                put("colorSubContentDark", "")
-                                put("animIconInfo", JSONObject().apply {
-                                    put("src", "doubleCharge")
-                                    put("type", "2")
-                                })
-                            })
-
-                            put("actions", JSONArray().apply {
-                                put(JSONObject().apply {
-                                    put("actionTitle", button)
-                                    put("actionIntentType", 2)
-                                    put("actionIntent", uri)
-                                    put("actionIcon", "miui.focus.pic_mark_v2")
-                                })
-                            })
-                        }
-
-                        val resultObj = JSONObject().apply {
-                            put("param_v2", paramV2Obj)
-                        }
-
-                        it.result = resultObj.toString()
-
-                    }
+        targetMethod.createAfterHook { param ->
+            (param.result as? String)?.let { raw ->
+                stripHardcodedColors(raw)?.let { updated ->
+                    param.result = updated
                 }
-        } else {
-            loadClass("miui.systemui.flashlight.MiFlashlightManager").findMethod { name("getExtraMiuiFocusParam") }.createHook {
-                    after {
-                        val mContext = it.thisObject.getObjectField("context") as Context
-                        val stringTitle =
-                            mContext.getString("flashlight_notification_content_title")
-                        val stringText = mContext.getString("flashlight_notification_content_text")
-                        val button = mContext.getString("flashlight_notification_button")
-                        val intent = Intent("miui.systemui.action.ACTION_CLOSE_FLASHLIGHT").apply {
-                            setPackage("miui.systemui.plugin")
-                        }
-                        val uri = intent.toUri(Intent.URI_INTENT_SCHEME)
-
-                        val paramV2Obj = JSONObject().apply {
-                            put("protocol", 1)
-                            put("ticker", stringText)
-                            put("tickerPic", "miui.focus.pic_ticker_pic")
-                            put("tickerPicDark", "miui.focus.pic_ticker_pic")
-                            put("aodTitle", stringText)
-                            put("aodPic", "miui.focus.pic_ado_pic")
-                            put("scene", "template_v2")
-                            put("enableFloat", true)
-                            put("updatable", true)
-                            put("reopen", "reopen")
-                            put("baseInfo", JSONObject().apply {
-                                put("title", stringTitle)
-                                put("colorTitle", "")
-                                put("content", stringText)
-                                put("colorContent", "")
-                                put("subContent", "")
-                                put("colorSubContent", "")
-                                put("type", 2)
-                            })
-                            put("bgInfo", JSONObject().apply {
-                                put("colorBg", "")
-                            })
-                            put("actions", JSONArray().apply {
-                                put(JSONObject().apply {
-                                    put("actionTitle", button)
-                                    put("actionIntentType", 2)
-                                    put("actionIntent", uri)
-                                    put("actionIcon", "miui.focus.pic_mark_v2")
-                                })
-                            })
-                        }
-                        val jSONObject = JSONObject().apply {
-                            put("param_v2", paramV2Obj)
-                        }
-
-                        it.result = jSONObject.toString()
-                    }
-                }
+            }
         }
+    }
+
+    private fun stripHardcodedColors(raw: String): String? {
+        return runCatching {
+            val root = JSONObject(raw)
+            root.optJSONObject("param_v2")?.let { paramV2 ->
+                paramV2.optJSONObject("baseInfo")?.apply {
+                    put("colorTitle", "")
+                    put("colorContent", "")
+                    put("colorSubContent", "")
+                }
+
+                paramV2.optJSONObject("bgInfo")?.apply {
+                    put("colorBg", "")
+                }
+
+                paramV2.optJSONArray("actions")?.let { actions ->
+                    for (i in 0 until actions.length()) {
+                        actions.optJSONObject(i)?.apply {
+                            remove("actionTitleColor")
+                            remove("actionBgColor")
+                            remove("actionBgPressColor")
+                        }
+                    }
+                }
+
+                root.toString()
+            }
+        }.getOrNull()
     }
 }

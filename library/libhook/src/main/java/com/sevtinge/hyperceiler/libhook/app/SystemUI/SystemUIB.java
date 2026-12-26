@@ -98,6 +98,7 @@ import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.icon.all.SwapWi
 import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.icon.all.WifiNetworkIndicator;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.icon.b.HideBatteryIconB;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.icon.v.WifiStandard;
+import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.island.FocusNotifLyric;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.island.HideStrongToast;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.island.UnlockFocus;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.mobile.DualRowSignalHookV;
@@ -189,10 +190,10 @@ public class SystemUIB extends BaseLoad {
         initHook(StatusBarClockNew.INSTANCE, PrefsBridge.getBoolean("system_ui_statusbar_clock_all_status_enable"));
 
         // 焦点歌词
-        /*if (PrefsBridge.getBoolean("system_ui_statusbar_music_switch")) {
+        if (PrefsBridge.getBoolean("system_ui_statusbar_music_switch")) {
             initHook(FocusNotifLyric.INSTANCE);
-            initHook(HideFakeStatusBar.INSTANCE, PrefsBridge.getBoolean("system_ui_statusbar_music_hide_clock") && !isPad());
-        }*/
+            // initHook(HideFakeStatusBar.INSTANCE, PrefsBridge.getBoolean("system_ui_statusbar_music_hide_clock") && !isPad());
+        }
 
         if (PrefsBridge.getBoolean("system_ui_unlock_all_focus")) {
             initHook(new UnlockFocus());
