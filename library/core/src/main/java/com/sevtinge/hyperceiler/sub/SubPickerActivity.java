@@ -132,12 +132,10 @@ public class SubPickerActivity extends AppCompatActivity
         }
 
         mModeSelection = args.getInt("mode", -1);
-        if (isKeyRequiredMode(mModeSelection)) {
-            mKey = args.getString("key");
-            if (mKey == null) {
-                AndroidLog.e(TAG, "extractIntentData: key is null for mode " + mModeSelection);
-                finish();
-            }
+        mKey = args.getString("key");
+        if (isKeyRequiredMode(mModeSelection) && mKey == null) {
+            AndroidLog.e(TAG, "extractIntentData: key is null for mode " + mModeSelection);
+            finish();
         }
     }
 
@@ -334,7 +332,7 @@ public class SubPickerActivity extends AppCompatActivity
         }
 
         // 3. 移动多选模式已选应用到顶部
-        if (mKey != null) {
+        if (mKey != null && mModeSelection != LAUNCHER_PICK_MODE && mModeSelection != CALLBACK_MODE) {
             Set<String> selectedApps = getPersistedSelectedPackages();
 
             List<AppData> selectedAppList = new ArrayList<>();
@@ -357,24 +355,31 @@ public class SubPickerActivity extends AppCompatActivity
             String selectedApp = PrefsBridge.getString(mKey + "_app", "");
             if (!selectedApp.isEmpty()) {
                 String[] selectedParts = selectedApp.split("\\|", 2);
-                String selectedPackage = selectedParts.length > 0 ? selectedParts[0] : "";
-                String selectedActivity = selectedParts.length > 1 ? selectedParts[1] : "";
+                String selectedPackage = selectedParts.length > 0 ? selectedParts[0].trim() : "";
+                String selectedActivity = selectedParts.length > 1 ? selectedParts[1].trim() : "";
+                boolean hasValidSelectedActivity = !selectedActivity.isEmpty() && !"null".equals(selectedActivity);
 
-                AppData selectedAppData = null;
-                iterator = data.iterator();
-                while (iterator.hasNext()) {
-                    AppData app = iterator.next();
-                    if (selectedPackage.equals(app.packageName) &&
-                        selectedActivity.equals(app.activityName)) {
-                        app.isSelected = true;
-                        selectedAppData = app;
-                        iterator.remove();
-                        break;
+                if (!selectedPackage.isEmpty()) {
+                    AppData selectedAppData = null;
+                    iterator = data.iterator();
+                    while (iterator.hasNext()) {
+                        AppData app = iterator.next();
+                        if (!selectedPackage.equals(app.packageName)) {
+                            continue;
+                        }
+                        boolean matchByPackageOnly = app.activityName == null || app.activityName.isEmpty()
+                            || !hasValidSelectedActivity;
+                        if (matchByPackageOnly || selectedActivity.equals(app.activityName)) {
+                            app.isSelected = true;
+                            selectedAppData = app;
+                            iterator.remove();
+                            break;
+                        }
                     }
-                }
 
-                if (selectedAppData != null) {
-                    data.add(0, selectedAppData);
+                    if (selectedAppData != null) {
+                        data.add(0, selectedAppData);
+                    }
                 }
             }
         }

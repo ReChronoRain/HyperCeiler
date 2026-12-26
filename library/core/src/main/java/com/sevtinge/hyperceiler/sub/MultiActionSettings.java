@@ -25,6 +25,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.os.Bundle;
 
 import androidx.activity.result.ActivityResultLauncher;
@@ -39,6 +40,7 @@ import com.sevtinge.hyperceiler.core.R;
 import com.sevtinge.hyperceiler.dashboard.SettingsPreferenceFragment;
 
 import java.util.HashMap;
+import java.util.List;
 
 import fan.preference.RadioButtonPreference;
 import fan.preference.RadioButtonPreferenceCategory;
@@ -90,7 +92,7 @@ public class MultiActionSettings extends SettingsPreferenceFragment
     }
 
     public void updateAppSelectorTitle() {
-        if (hasKey(mKey + "_app")) {
+        if (hasKey(mKey + "_app") && getContext() != null && mExpertPreference != null) {
             String title = getAppName(getContext(), PrefsBridge.getString(mKey + "_app", ""));
             mExpertPreference.setSummary(title);
         }
@@ -101,17 +103,24 @@ public class MultiActionSettings extends SettingsPreferenceFragment
     }
 
     public static String getAppName(Context context, String pkgActName, boolean forcePkg) {
+        if (context == null || pkgActName == null) {
+            return null;
+        }
         PackageManager pm = context.getPackageManager();
         String notSelected = "None";
-        String[] pkgActArray = pkgActName.split("\\|");
+        String[] pkgActArray = pkgActName.split("\\|", 2);
         ApplicationInfo ai;
 
         if (!pkgActName.equals(notSelected)) {
             if (pkgActArray.length >= 1 && pkgActArray[0] != null) try {
-                if (!forcePkg && pkgActArray.length >= 2 && pkgActArray[1] != null && !pkgActArray[1].trim().isEmpty()) {
-                    return pm.getActivityInfo(new ComponentName(pkgActArray[0], pkgActArray[1]), 0).loadLabel(pm).toString();
-                } else if (!pkgActArray[0].trim().isEmpty()) {
-                    ai = pm.getApplicationInfo(pkgActArray[0], 0);
+                String packageName = pkgActArray[0].trim();
+                String activityName = (pkgActArray.length >= 2 && pkgActArray[1] != null)
+                    ? pkgActArray[1].trim()
+                    : "";
+                if (!forcePkg && !packageName.isEmpty() && !activityName.isEmpty() && !"null".equals(activityName)) {
+                    return pm.getActivityInfo(new ComponentName(packageName, activityName), 0).loadLabel(pm).toString();
+                } else if (!packageName.isEmpty()) {
+                    ai = pm.getApplicationInfo(packageName, 0);
                     return pm.getApplicationLabel(ai).toString();
                 }
             } catch (Throwable e) {
@@ -127,16 +136,83 @@ public class MultiActionSettings extends SettingsPreferenceFragment
                 Intent data = result.getData();
                 String mAppPackageName = data.getStringExtra("appPackageName");
                 String mAppActivityName = data.getStringExtra("appActivityName");
-                if (mAppPackageName == null || mAppPackageName.isEmpty()) {
+                if (mAppPackageName == null || mAppPackageName.trim().isEmpty()) {
                     return;
                 }
-                if (mAppActivityName == null) {
+                mAppPackageName = mAppPackageName.trim();
+                if (mAppActivityName == null || mAppActivityName.trim().isEmpty()
+                    || "null".equals(mAppActivityName.trim())) {
                     mAppActivityName = "";
+                    Context context = getContext();
+                    if (context != null) {
+                        Intent launchIntent = resolveLaunchIntentForPackage(
+                            context.getPackageManager(), mAppPackageName);
+                        if (launchIntent != null && launchIntent.getComponent() != null) {
+                            String className = launchIntent.getComponent().getClassName();
+                            if (className != null && !className.trim().isEmpty()
+                                && !"null".equals(className.trim())) {
+                                mAppActivityName = className.trim();
+                            }
+                        }
+                    }
+                } else {
+                    mAppActivityName = mAppActivityName.trim();
                 }
                 PrefsBridge.putByApp(mKey + "_app", mAppPackageName + "|" + mAppActivityName);
                 updateAppSelectorTitle();
             }
         });
+
+    private static Intent resolveLaunchIntentForPackage(PackageManager pm, String packageName) {
+        if (pm == null || packageName == null || packageName.isEmpty()) {
+            return null;
+        }
+        Intent launchIntent = pm.getLaunchIntentForPackage(packageName);
+        if (launchIntent != null && launchIntent.getComponent() != null) {
+            return launchIntent;
+        }
+        return resolveMainActivityIntent(pm, packageName);
+    }
+
+    private static Intent resolveMainActivityIntent(PackageManager pm, String packageName) {
+        Intent mainIntent = new Intent(Intent.ACTION_MAIN);
+        mainIntent.setPackage(packageName);
+        List<ResolveInfo> resolveInfos = pm.queryIntentActivities(mainIntent, 0);
+        if (resolveInfos == null || resolveInfos.isEmpty()) {
+            return null;
+        }
+        ResolveInfo target = selectMainActivity(resolveInfos);
+        if (target == null) {
+            return null;
+        }
+        Intent intent = new Intent(Intent.ACTION_MAIN);
+        intent.setComponent(new ComponentName(target.activityInfo.packageName, target.activityInfo.name));
+        return intent;
+    }
+
+    private static ResolveInfo selectMainActivity(List<ResolveInfo> resolveInfos) {
+        ResolveInfo fallback = null;
+        for (ResolveInfo info : resolveInfos) {
+            if (!isLaunchableActivity(info)) {
+                continue;
+            }
+            if (info.activityInfo.exported) {
+                return info;
+            }
+            if (fallback == null) {
+                fallback = info;
+            }
+        }
+        return fallback;
+    }
+
+    private static boolean isLaunchableActivity(ResolveInfo info) {
+        if (info == null || info.activityInfo == null || !info.activityInfo.enabled) {
+            return false;
+        }
+        String className = info.activityInfo.name;
+        return className != null && !className.trim().isEmpty();
+    }
 
 
 

@@ -23,6 +23,8 @@ import static java.lang.System.currentTimeMillis;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.media.AudioManager;
 import android.provider.Settings;
 import android.view.KeyEvent;
@@ -32,6 +34,8 @@ import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
 import com.sevtinge.hyperceiler.libhook.appbase.systemframework.actions.HomeNativeGestureActions;
 import com.sevtinge.hyperceiler.libhook.appbase.systemui.StatusBarActionBridge;
 import com.sevtinge.hyperceiler.libhook.base.BaseHook;
+
+import java.util.List;
 
 public final class GlobalActionBridge {
     private static final int ACTION_ID_NONE = 0;
@@ -160,7 +164,11 @@ public final class GlobalActionBridge {
     }
 
     public static boolean launchAppIntent(Context context, String key, boolean skipLock) {
-        return launchIntent(context, getIntent(key, IntentType.APP, skipLock));
+        Intent intent = getIntent(key, IntentType.APP, skipLock);
+        if (!hasValidComponent(intent)) {
+            intent = resolveFallbackAppIntent(context, key, skipLock);
+        }
+        return launchIntent(context, intent);
     }
 
     public static boolean launchIntent(Context context, Intent intent) {
@@ -192,33 +200,134 @@ public final class GlobalActionBridge {
             if (intentType == IntentType.SHORTCUT) {
                 intent = Intent.parseUri(prefValue, 0);
             } else {
-                String[] pkgAppArray = prefValue.split("\\|");
+                String[] pkgAppArray = prefValue.split("\\|", 2);
                 if (pkgAppArray.length < 2) {
                     return null;
                 }
-                intent.setComponent(new ComponentName(pkgAppArray[0], pkgAppArray[1]));
-                int user = PrefsBridge.getInt(prefs + "_user", 0);
-                if (user != 0) {
-                    intent.putExtra("user", user);
+                String packageName = pkgAppArray[0].trim();
+                String className = pkgAppArray[1].trim();
+                if (packageName.isEmpty() || className.isEmpty() || "null".equals(className)) {
+                    return null;
                 }
+                intent.setComponent(new ComponentName(packageName, className));
+                applyAppUser(intent, prefs);
             }
-            intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+            applyLaunchFlags(intent, skipLock);
 
             if (intentType == IntentType.APP) {
                 intent.setAction(Intent.ACTION_MAIN);
                 intent.addCategory(Intent.CATEGORY_LAUNCHER);
             }
 
-            if (skipLock) {
-                intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK);
-                intent.putExtra("ShowCameraWhenLocked", true);
-                intent.putExtra("StartActivityWhenLocked", true);
-            }
-
             return intent;
         } catch (Throwable t) {
             AndroidLog.w("GlobalActionBridge", "system", "getIntent", t);
             return null;
+        }
+    }
+
+    private static boolean hasValidComponent(Intent intent) {
+        if (intent == null || intent.getComponent() == null) {
+            return false;
+        }
+        String packageName = intent.getComponent().getPackageName();
+        String className = intent.getComponent().getClassName();
+        return packageName != null && !packageName.trim().isEmpty()
+            && className != null && !className.trim().isEmpty()
+            && !"null".equals(className.trim());
+    }
+
+    private static Intent resolveFallbackAppIntent(Context context, String key, boolean skipLock) {
+        if (context == null || key == null || key.isEmpty()) {
+            return null;
+        }
+        try {
+            String appPrefKey = key + "_app";
+            String prefValue = PrefsBridge.getString(appPrefKey, null);
+            if (prefValue == null || prefValue.trim().isEmpty()) {
+                return null;
+            }
+            String packageName = prefValue.split("\\|", 2)[0].trim();
+            if (packageName.isEmpty() || "None".equals(packageName)) {
+                return null;
+            }
+            Intent launchIntent = resolveLaunchIntentForPackage(context.getPackageManager(), packageName);
+            if (launchIntent == null) {
+                return null;
+            }
+            applyAppUser(launchIntent, appPrefKey);
+            applyLaunchFlags(launchIntent, skipLock);
+            return launchIntent;
+        } catch (Throwable t) {
+            AndroidLog.w("GlobalActionBridge", "system", "resolveFallbackAppIntent", t);
+            return null;
+        }
+    }
+
+    private static Intent resolveLaunchIntentForPackage(PackageManager pm, String packageName) {
+        if (pm == null || packageName == null || packageName.isEmpty()) {
+            return null;
+        }
+        Intent launchIntent = pm.getLaunchIntentForPackage(packageName);
+        if (launchIntent != null && launchIntent.getComponent() != null) {
+            return launchIntent;
+        }
+        return resolveMainActivityIntent(pm, packageName);
+    }
+
+    private static Intent resolveMainActivityIntent(PackageManager pm, String packageName) {
+        Intent mainIntent = new Intent(Intent.ACTION_MAIN);
+        mainIntent.setPackage(packageName);
+        List<ResolveInfo> resolveInfos = pm.queryIntentActivities(mainIntent, 0);
+        if (resolveInfos == null || resolveInfos.isEmpty()) {
+            return null;
+        }
+        ResolveInfo target = selectMainActivity(resolveInfos);
+        if (target == null) {
+            return null;
+        }
+        Intent intent = new Intent(Intent.ACTION_MAIN);
+        intent.setComponent(new ComponentName(target.activityInfo.packageName, target.activityInfo.name));
+        return intent;
+    }
+
+    private static ResolveInfo selectMainActivity(List<ResolveInfo> resolveInfos) {
+        ResolveInfo fallback = null;
+        for (ResolveInfo info : resolveInfos) {
+            if (!isLaunchableActivity(info)) {
+                continue;
+            }
+            if (info.activityInfo.exported) {
+                return info;
+            }
+            if (fallback == null) {
+                fallback = info;
+            }
+        }
+        return fallback;
+    }
+
+    private static boolean isLaunchableActivity(ResolveInfo info) {
+        if (info == null || info.activityInfo == null || !info.activityInfo.enabled) {
+            return false;
+        }
+        String className = info.activityInfo.name;
+        return className != null && !className.trim().isEmpty();
+    }
+
+    private static void applyAppUser(Intent intent, String appPrefKey) {
+        int user = PrefsBridge.getInt(appPrefKey + "_user", 0);
+        if (user != 0) {
+            intent.putExtra("user", user);
+        }
+    }
+
+    private static void applyLaunchFlags(Intent intent, boolean skipLock) {
+        intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+        if (skipLock) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK);
+            intent.putExtra("ShowCameraWhenLocked", true);
+            intent.putExtra("StartActivityWhenLocked", true);
         }
     }
 
