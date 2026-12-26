@@ -1,60 +1,93 @@
 package com.sevtinge.hyperceiler.tab;
-import android.util.ArrayMap;
+
+import android.content.Context;
+import android.content.res.Configuration;
+import android.os.Bundle;
 import android.view.View;
 import android.view.ViewGroup;
 
 import androidx.annotation.NonNull;
+import androidx.appcompat.app.ActionBar.Tab;
 import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentManager;
 import androidx.fragment.app.FragmentTransaction;
 import androidx.viewpager.widget.PagerAdapter;
 
-import com.sevtinge.hyperceiler.about.AboutPageFragment;
-import com.sevtinge.hyperceiler.home.HomePageFragment;
-import com.sevtinge.hyperceiler.settings.SettingsPageFragment;
-
-import java.util.Map;
-
+import java.util.ArrayList;
 
 public class DynamicFragmentPagerAdapter extends PagerAdapter {
 
-    private String mCurrTab;
-
+    private Context mContext;
     private FragmentManager mFragmentManager;
+
     private Fragment mCurrentPrimaryItem = null;
     private FragmentTransaction mCurTransaction = null;
+    private ArrayList<FragmentInfo> mFragmentInfos = new ArrayList<>();
 
-    private final Map<String, FragmentInfo> mFragmentCache = new ArrayMap<>();
+    public DynamicFragmentPagerAdapter(Fragment fragment) {
+        mContext = fragment.requireContext();
+        mFragmentManager = fragment.getChildFragmentManager();
+    }
 
-    public DynamicFragmentPagerAdapter(Fragment fragment, String tab) {
+    /*public DynamicFragmentPagerAdapter(Fragment fragment, String tab) {
         mCurrTab = tab;
         mFragmentManager = fragment.getChildFragmentManager();
 
         addFragment("HOME", HomePageFragment.class);
         addFragment("SETTINGS", SettingsPageFragment.class);
         addFragment("ABOUT", AboutPageFragment.class);
+    }*/
+
+    public int addFragment(Fragment fragment) {
+        return addFragment(
+            fragment.getClass().getName(),
+            fragment.getClass(),
+            fragment.getArguments(),
+            null,
+            false
+        );
     }
 
-    public void addFragment(String tag, Class<? extends Fragment> clazz) {
-        mFragmentCache.put(tag, new FragmentInfo(tag, clazz, false));
+    int addFragment(String tag, Class<? extends Fragment> clazz, Bundle args, Tab tab, boolean hasActionMenu) {
+        boolean isRTL = isRTL();
+        if (isRTL) {
+            mFragmentInfos.add(0, new FragmentInfo(tag, clazz, args, tab, hasActionMenu));
+        } else {
+            mFragmentInfos.add(new FragmentInfo(tag, clazz, args, tab, hasActionMenu));
+        }
+        notifyDataSetChanged();
+        return mFragmentInfos.size() - 1;
     }
 
-    private String getTabAt(int position) {
-        return TabViewModel.getTabAt(position);
+    int addFragment(String tag, int index, Class<? extends Fragment> clazz, Bundle args, Tab tab, boolean hasActionMenu) {
+        FragmentInfo fi = new FragmentInfo(tag, clazz, args, tab, hasActionMenu);
+        boolean isRTL = isRTL();
+        if (isRTL) {
+            int size = mFragmentInfos.size();
+            if (index >= size) {
+                mFragmentInfos.add(0, fi);
+            } else {
+                mFragmentInfos.add(toIndexForRTL(index) + 1, fi);
+            }
+        } else {
+            mFragmentInfos.add(index, fi);
+        }
+        notifyDataSetChanged();
+        return index;
     }
 
     @NonNull
     @Override
     public Object instantiateItem(@NonNull ViewGroup container, int position) {
-        String tab = getTabAt(position);
         if (mCurTransaction == null) {
             mCurTransaction = mFragmentManager.beginTransaction();
         }
-        Fragment fragment = getFragment(tab, true);
-        if (fragment.getFragmentManager() != null) {
+        Fragment fragment = getFragment(position, true, false);
+        FragmentManager fragmentManager = fragment.getFragmentManager();
+        if (fragmentManager != null) {
             mCurTransaction.attach(fragment);
         } else {
-            mCurTransaction.add(container.getId(), fragment, tab);
+            mCurTransaction.add(container.getId(), fragment, mFragmentInfos.get(position).getTag());
         }
         if (fragment != mCurrentPrimaryItem) {
             fragment.setMenuVisibility(false);
@@ -103,64 +136,71 @@ public class DynamicFragmentPagerAdapter extends PagerAdapter {
 
     @Override
     public int getCount() {
-        return mFragmentCache.size();
+        return mFragmentInfos.size();
     }
 
     @Override
     public int getItemPosition(@NonNull Object object) {
-        int size = mFragmentCache.size();
+        int size = mFragmentInfos.size();
         for (int i = 0; i < size; i++) {
-            if (object == mFragmentCache.get(getTabAt(i)).getFragment()) {
+            if (object == mFragmentInfos.get(i).getFragment()) {
                 return i;
             }
         }
-        return POSITION_NONE; // -2
+        return POSITION_NONE;
     }
 
-    public Fragment getFragment(String tag, boolean create) {
-        FragmentInfo fi = mFragmentCache.get(tag);
-        if (fi == null) {
-            if (create) {
-                return getFragmentByTab(tag);
-            }
-            return mFragmentManager.findFragmentByTag(tag);
+    Fragment getFragment(int position, boolean create) {
+        return getFragment(position, create, true);
+    }
+
+    Fragment getFragment(int position, boolean create, boolean convertRTL) {
+        if (mFragmentInfos.isEmpty() || position < 0 || position > mFragmentInfos.size() - 1) {
+            return null;
         }
-        Fragment fragmentByTag = mFragmentManager.findFragmentByTag(fi.getTag());
-        if (fragmentByTag != null && fi.getClazz() != null && !fragmentByTag.getClass().getName().equals(fi.getClazz().getName())) {
-            if (mCurTransaction != null) {
-                mCurTransaction.remove(fragmentByTag);
-            }
-            fi.setFragment(getFragmentByTab(tag));
-        }
+        FragmentInfo fi = this.mFragmentInfos.get(convertRTL ? toIndexForRTL(position) : position);
         if (fi.getFragment() == null) {
-            fi.setFragment(fragmentByTag);
-        }
-        if (create && fi.getFragment() == null) {
-            fi.setFragment(getFragmentByTab(tag));
+            fi.setFragment(mFragmentManager.findFragmentByTag(fi.getTag()));
+            if (fi.getFragment() == null && create && fi.getClazz() != null) {
+                fi.setFragment(Fragment.instantiate(mContext, fi.getClazz().getName(), fi.getArgs()));
+                fi.setClazz(null);
+                fi.setArgs(null);
+            }
         }
         return fi.getFragment();
     }
 
-    public Fragment getFragmentByTab(String tag) {
-        return switch (tag) {
-            case "HOME" -> new HomePageFragment();
-            case "SETTINGS" -> new SettingsPageFragment();
-            case "ABOUT" -> new AboutPageFragment();
-            default -> null;
-        };
+    int toIndexForRTL(int index) {
+        if (!isRTL()) {
+            return index;
+        }
+        int lastIdx = this.mFragmentInfos.size() - 1;
+        if (lastIdx > index) {
+            return lastIdx - index;
+        }
+        return 0;
     }
 
+    boolean isRTL() {
+        Configuration config = mContext.getResources().getConfiguration();
+        return config.getLayoutDirection() == 1;
+    }
     class FragmentInfo {
         String mTag;
         Class<? extends Fragment> mClazz;
-        boolean mLazyInit;
+
+        Tab mTab;
+        Bundle mArgs;
+        boolean mHasActionMenu;
 
         Fragment mFragment = null;
 
-        FragmentInfo(String tag, Class<? extends Fragment> clazz, boolean lazyInit) {
+        FragmentInfo(String tag, Class<? extends Fragment> clazz, Bundle args, Tab tab, boolean hasActionMenu) {
             mTag = tag;
             mClazz = clazz;
-            mLazyInit = lazyInit;
+            mArgs = args;
+            mTab = tab;
+            mHasActionMenu = hasActionMenu;
         }
 
         public Fragment getFragment() {
@@ -175,12 +215,24 @@ public class DynamicFragmentPagerAdapter extends PagerAdapter {
             return mTag;
         }
 
-        public boolean isLazyInit() {
-            return mLazyInit;
-        }
-
         public Class<? extends Fragment> getClazz() {
             return mClazz;
+        }
+
+        public void setClazz(Class<? extends Fragment> clazz) {
+            mClazz = clazz;
+        }
+
+        public Bundle getArgs() {
+            return mArgs;
+        }
+
+        public void setArgs(Bundle args) {
+            mArgs = args;
+        }
+
+        public boolean hasActionMenu() {
+            return mHasActionMenu;
         }
     }
 }

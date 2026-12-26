@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <dimen name="mask_extra_height">35dp</dimen>
 
     <!--Home-->
     <dimen name="search_history_ly_margin_start">20dp</dimen>

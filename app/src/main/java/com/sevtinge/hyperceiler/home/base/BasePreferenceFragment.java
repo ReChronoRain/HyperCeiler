@@ -17,16 +17,15 @@ import com.sevtinge.hyperceiler.home.adapter.HeaderAdapter;
 import com.sevtinge.hyperceiler.home.adapter.ProxyHeaderViewAdapter;
 import com.sevtinge.hyperceiler.home.utils.HeaderUtils;
 import com.sevtinge.hyperceiler.home.widget.SwitchManager;
-import com.sevtinge.hyperceiler.tab.BasePagerFragment;
+import com.sevtinge.hyperceiler.tab.PagerFragment;
 import com.sevtinge.hyperceiler.ui.HomePageActivity;
 
 import java.util.ArrayList;
 import java.util.List;
 
-import fan.appcompat.app.Fragment;
 import fan.recyclerview.widget.RecyclerView;
 
-public abstract class BasePreferenceFragment extends BasePagerFragment {
+public abstract class BasePreferenceFragment extends PagerFragment {
 
     protected List<Header> mHeaders;
     private RecyclerView mList;
@@ -77,10 +76,16 @@ public abstract class BasePreferenceFragment extends BasePagerFragment {
 
 
     @Override
+    public void onViewInflated(@NonNull View view, @Nullable Bundle savedInstanceState) {
+        buildAdapter();
+        super.onViewInflated(view, savedInstanceState);
+    }
+
+    /*@Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         buildAdapter();
         super.onViewCreated(view, savedInstanceState);
-    }
+    }*/
 
     public void onHeaderClick(Header header, int i) {
         if (header.fragment != null) {

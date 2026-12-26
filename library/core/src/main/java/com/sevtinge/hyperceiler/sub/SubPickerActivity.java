@@ -178,6 +178,8 @@ public class SubPickerActivity extends AppCompatActivity
         mAppListRecyclerView.addItemDecoration(new CardItemDecoration(this));
         mAppListRecyclerView.setItemAnimator(new CardDefaultItemAnimator());
 
+        registerCoordinateScrollView(mNestedHeaderLayout);
+
         setupItemClickListener();
     }
 

@@ -1,5 +1,7 @@
 package com.sevtinge.hyperceiler.tab;
 
+import android.content.Context;
+import android.graphics.Color;
 import android.util.SparseArray;
 import android.util.SparseIntArray;
 import android.view.View;
@@ -11,6 +13,8 @@ import android.util.SparseArray;
 import android.util.SparseIntArray;
 import android.view.View;
 
+import com.sevtinge.hyperceiler.R;
+
 public class TabActionBarStateMemo {
 
     private int mLastPosition = -1;
@@ -21,7 +25,7 @@ public class TabActionBarStateMemo {
         return Build.IS_TABLET;
     }
 
-    public void onTabChanged(ActionBar actionBar, int position) {
+    public void onTabChanged(Context context, ActionBar actionBar, int position) {
         if (actionBar == null) return;
 
         // alpha 通用：平板/手机都走这套保存/恢复逻辑
@@ -29,7 +33,7 @@ public class TabActionBarStateMemo {
 
         if (isLockedDevice()) {
             // 平板：默认 COLLAPSE，不做展开状态缓存
-            applyPadTabActionBarState(actionBar, position);
+            applyPadTabActionBarState(context, actionBar, position);
         } else {
             // 手机：保存上一个 tab 状态 → 恢复当前 tab 缓存状态
             saveLastTabState(actionBar);
@@ -81,16 +85,18 @@ public class TabActionBarStateMemo {
             // 强制展开：覆盖 AboutFragment 预加载时留下的 COLLAPSE
             actionBar.setExpandState(ActionBar.STATE_EXPAND);
         }
+        actionBar.setMaskColor(Color.TRANSPARENT);
     }
 
     /**
      * 平板端：所有位置默认 COLLAPSE；position 2 不可调整
      */
-    public void applyPadTabActionBarState(ActionBar actionBar, int position) {
+    public void applyPadTabActionBarState(Context context, ActionBar actionBar, int position) {
         if (actionBar == null) return;
 
         actionBar.setExpandState(ActionBar.STATE_COLLAPSE);
-        actionBar.setResizable(position != 2);
+        actionBar.setResizable(false);
+        actionBar.setMaskColor(context.getColor(R.color.sys_bg_color));
     }
 
     /**

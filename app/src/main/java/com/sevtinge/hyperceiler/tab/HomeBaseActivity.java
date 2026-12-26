@@ -1,5 +1,7 @@
 package com.sevtinge.hyperceiler.tab;
 
+import static com.sevtinge.hyperceiler.tab.TabContentFragment.NAVIGATOR_FRAGMENT_ID_KEY;
+
 import android.os.Bundle;
 
 import androidx.annotation.DrawableRes;
@@ -17,6 +19,8 @@ import fan.navigator.navigatorinfo.UpdateFragmentNavInfo;
 
 public class HomeBaseActivity extends NavigatorActivity {
 
+
+
     @Override
     public int getBottomTabMenu() {
         return R.menu.bottom_nav_menu;
@@ -28,17 +32,17 @@ public class HomeBaseActivity extends NavigatorActivity {
             Bundle args = new Bundle();
             switch (navigationId) {
                 case 1000 -> {
-                    args.putInt("page", 0);
+                    args.putInt(NAVIGATOR_FRAGMENT_ID_KEY, 0);
                     return new UpdateFragmentNavInfo(navigationId, getDefaultContentFragment(), args);
                 }
 
                 case 1001 -> {
-                    args.putInt("page", 1);
+                    args.putInt(NAVIGATOR_FRAGMENT_ID_KEY, 1);
                     return new UpdateFragmentNavInfo(navigationId, getDefaultContentFragment(), args);
                 }
 
                 case 1002 -> {
-                    args.putInt("page", 2);
+                    args.putInt(NAVIGATOR_FRAGMENT_ID_KEY, 2);
                     return new UpdateFragmentNavInfo(navigationId, getDefaultContentFragment(), args);
                 }
 
@@ -94,7 +98,7 @@ public class HomeBaseActivity extends NavigatorActivity {
 
     private NavigatorInfo onCreateNavigatorInfo(int navigationId) {
         Bundle args = new Bundle();
-        args.putInt("page", navigationId - 1000);
+        args.putInt(NAVIGATOR_FRAGMENT_ID_KEY, navigationId - 1000);
         return new UpdateFragmentNavInfo(navigationId, getDefaultContentFragment(), args);
     }
 }

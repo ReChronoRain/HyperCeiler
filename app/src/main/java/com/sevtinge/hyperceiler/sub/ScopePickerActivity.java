@@ -20,6 +20,7 @@ import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 
+import com.sevtinge.hyperceiler.R;
 import com.sevtinge.hyperceiler.callback.SearchCallback;
 import com.sevtinge.hyperceiler.common.log.AndroidLog;
 import com.sevtinge.hyperceiler.common.utils.PermissionUtils;
@@ -124,7 +125,7 @@ public class ScopePickerActivity extends AppCompatActivity
         mProgressBar = findViewById(com.sevtinge.hyperceiler.core.R.id.am_progressBar);
         mSearchBar = findViewById(com.sevtinge.hyperceiler.core.R.id.search_bar);
         mSearchInputView = mSearchBar.findViewById(android.R.id.input);
-        mNestedHeaderLayout = findViewById(com.sevtinge.hyperceiler.core.R.id.nested_header_layout);
+        mNestedHeaderLayout = findViewById(R.id.nested_header_layout);
         mAppListRecyclerView = findViewById(com.sevtinge.hyperceiler.core.R.id.app_list_rv);
 
         mSearchBar.setClickable(false);
@@ -137,6 +138,8 @@ public class ScopePickerActivity extends AppCompatActivity
         mAppListRecyclerView.setHasFixedSize(true);
         mAppListRecyclerView.addItemDecoration(new CardItemDecoration(this));
         mAppListRecyclerView.setItemAnimator(new CardDefaultItemAnimator());
+
+        registerCoordinateScrollView(mNestedHeaderLayout);
 
         mSearchCallback = new SearchCallback(this, this);
         mSearchCallback.setup(mSearchBar, mNestedHeaderLayout.getScrollableView());

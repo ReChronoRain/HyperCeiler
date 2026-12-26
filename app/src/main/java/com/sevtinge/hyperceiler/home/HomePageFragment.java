@@ -332,8 +332,25 @@ public class HomePageFragment extends BasePreferenceFragment implements OnComple
     }
 
     @Override
-    public View onInflateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle savedInstanceState) {
-        View v = inflater.inflate(R.layout.home_settings, container, false);
+    protected void applySearchMaskAndFloat(boolean contentNotCovered) {
+        if (mNestedHeaderLayout != null) {
+            mNestedHeaderLayout.setStickyMaskEnabled(contentNotCovered);
+            mNestedHeaderLayout.setMaskColor(Color.TRANSPARENT);
+        }
+    }
+
+    @Override
+    public String getPageTitle() {
+        return getString(com.sevtinge.hyperceiler.core.R.string.app_name);
+    }
+
+    @Override
+    public int getLayoutRes() {
+        return R.layout.home_settings;
+    }
+
+    @Override
+    public void initView(@NonNull View v) {
         mSearchResultLinearLayout = v.findViewById(R.id.search_result_ll);
         mListView = v.findViewById(R.id.scroll_headers);
         mListView.setFocusable(true);
@@ -357,15 +374,6 @@ public class HomePageFragment extends BasePreferenceFragment implements OnComple
             setSearchHistoryVisiable(false);
         });
         mSearchHistoryInitialized = false;
-        return v;
-    }
-
-    @Override
-    protected void applySearchMaskAndFloat(boolean contentNotCovered) {
-        if (mNestedHeaderLayout != null) {
-            mNestedHeaderLayout.setStickyMaskEnabled(contentNotCovered);
-            mNestedHeaderLayout.setMaskColor(Color.TRANSPARENT);
-        }
     }
 
     public void updateSearch(String query, boolean z) {
@@ -456,10 +464,14 @@ public class HomePageFragment extends BasePreferenceFragment implements OnComple
     }
 
     @Override
+    public View getScrollView() {
+        return mNestedHeaderLayout;
+    }
+
+    @Override
     public void onViewInflated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewInflated(view, savedInstanceState);
         setExtraHorizontalPaddingEnable(true);
-        registerCoordinateScrollView(mNestedHeaderLayout);
     }
 
     @Override

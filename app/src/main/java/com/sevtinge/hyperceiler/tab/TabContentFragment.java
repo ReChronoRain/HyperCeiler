@@ -1,100 +1,103 @@
 package com.sevtinge.hyperceiler.tab;
 
 import android.os.Bundle;
-import android.view.LayoutInflater;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
-import android.view.ViewGroup;
-import android.view.ViewTreeObserver;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.fragment.app.Fragment;
 import androidx.viewpager.widget.ViewPagerCompat;
 
 import com.sevtinge.hyperceiler.R;
+import com.sevtinge.hyperceiler.about.AboutPageFragment;
+import com.sevtinge.hyperceiler.home.HomePageFragment;
 import com.sevtinge.hyperceiler.home.order.OnCompleteCallBack;
 import com.sevtinge.hyperceiler.home.utils.IntentUtils;
+import com.sevtinge.hyperceiler.settings.SettingsPageFragment;
 import com.sevtinge.hyperceiler.utils.DialogHelper;
 
 import fan.appcompat.app.ActionBar;
-import fan.appcompat.app.Fragment;
-import fan.appcompat.internal.app.widget.ActionBarContainer;
-import fan.appcompat.internal.app.widget.ActionBarImpl;
 import fan.navigator.Navigator;
 import fan.navigator.NavigatorFragmentListener;
-import fan.navigator.navigatorinfo.UpdateFragmentNavInfo;
+import fan.os.Build;
 
-public class TabContentFragment extends Fragment implements NavigatorFragmentListener {
+public class TabContentFragment extends BaseFragment implements NavigatorFragmentListener {
 
-    public static final String ARG_PAGE = "page";
+    public static final String NAVIGATOR_FRAGMENT_ID_KEY = "NAVIGATOR_FRAGMENT_ID_KEY";
 
-    public String mCurrTab = TabViewModel.TAB_HOME;
+    private int mCurrentIndex = 0;
 
     private MenuItem mQuickRestartMenu;
     private MenuItem mFunctionSettingMenu;
 
     private ActionBar mActionBar;
     private DraggableViewPager mViewPager;
-    private DynamicFragmentPagerAdapter mViewPagerAdapter;
+    private DynamicFragmentPagerAdapter mAdapter;
 
+
+    private Fragment mCurrentFragment;
     private final TabActionBarStateMemo mActionBarStateMemo = new TabActionBarStateMemo();
 
     @Override
-    public void onCreate(@Nullable Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
-        setThemeRes(R.style.TabContentFragmentTheme);
-    }
-
-    @Nullable
-    @Override
-    public View onInflateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle savedInstanceState) {
-        return inflater.inflate(R.layout.fragment_content, container, false);
+    public int getThemeRes() {
+        return R.style.TabContentFragmentTheme;
     }
 
     @Override
-    public void onViewInflated(@NonNull View view, @Nullable Bundle savedInstanceState) {
-        super.onViewInflated(view, savedInstanceState);
-        mViewPager = view.findViewById(R.id.vp_fragments);
-        setupViewPager();
+    public int getLayoutRes() {
+        return R.layout.fragment_content;
     }
 
     @Override
-    public void onUpdateArguments(@Nullable Bundle args) {
-        super.onUpdateArguments(args);
-        if (mViewPager != null) {
-            int i = args.getInt(ARG_PAGE, mViewPager.getCurrentItem());
-            mViewPager.setCurrentItem(i, true);
-        }
-    }
-
-    private void setupViewPager() {
+    public void initView(@NonNull View view) {
         mActionBar = getActionBar();
-        if (mActionBar != null) {
-            mActionBar.recheckOverlayMaskState(false);
+        mViewPager = view.findViewById(R.id.vp_fragments);
 
-            if (mActionBar instanceof ActionBarImpl actionBar) {
-                ActionBarContainer actionBarContainer = actionBar.getActionBarContainer();
-                if (actionBarContainer != null) {
-                    actionBarContainer.setClickable(false);
-                }
-            }
-        }
+        setupViewPager();
 
         Navigator navigator = Navigator.get(this);
+        if (navigator != null && mActionBar != null) {
+            navigator.setActionBar(mActionBar);
+        }
         if (navigator != null) {
-            navigator.showTopNavigation();
+            /*navigator.setTopLabelReselectListener(new TopNavigation.OnLabelReselectedListener() {
+                @Override
+                public boolean onLabelReselected(Navigator.Label label, NavigatorInfo navigatorInfo) {
+                    return true;
+                }
+            });*/
+            navigator.setNavigatorSwitchIcon(R.drawable.ic_panel_tab_switch);
+            navigator.setNavigatorNSwitchIcon(R.drawable.ic_panel_sidebar_switch);
             if (navigator.getBottomTabView() != null) {
                 navigator.getBottomTabView().setAdvancedMaterialEnabled(true);
                 navigator.getBottomTabView().setGradientBackground(true);
             }
         }
+    }
 
-        invalidateOptionsMenu();
+    @Override
+    public void onUpdateArguments(@Nullable Bundle args) {
+        super.onUpdateArguments(args);
+        if (mViewPager != null && mAdapter != null) {
+            int index = args.getInt(NAVIGATOR_FRAGMENT_ID_KEY, mViewPager.getCurrentItem());
+            int indexForRTL = mAdapter.toIndexForRTL(index);
+            mViewPager.setCurrentItem(indexForRTL, mViewPager.isDraggable());
+        }
+    }
 
-        mViewPagerAdapter = new DynamicFragmentPagerAdapter(this, mCurrTab);
-        mViewPager.setOffscreenPageLimit(2);
-        mViewPager.setAdapter(mViewPagerAdapter);
+    private void setupViewPager() {
+        if (mActionBar != null) {
+            mActionBar.recheckOverlayMaskState(false);
+        }
+
+        mAdapter = new DynamicFragmentPagerAdapter(this);
+        mAdapter.addFragment(new HomePageFragment());
+        mAdapter.addFragment(new SettingsPageFragment());
+        mAdapter.addFragment(new AboutPageFragment());
+
+        mViewPager.setAdapter(mAdapter);
 
         mViewPager.addOnPageChangeListener(new ViewPagerCompat.OnPageChangeListener() {
             @Override
@@ -113,14 +116,32 @@ public class TabContentFragment extends Fragment implements NavigatorFragmentLis
             }
         });
 
-        if (getArguments() != null && getArguments().containsKey(ARG_PAGE)) {
-            int position = getArguments().getInt(ARG_PAGE, 0);
-            mViewPager.setCurrentItem(position);
-        }
+        mCurrentIndex = mAdapter.toIndexForRTL(mCurrentIndex);
+        mViewPager.setCurrentItem(mCurrentIndex);
+        mViewPager.setDraggable(!Build.IS_TABLET);
+
+        mCurrentFragment = mAdapter.getFragment(mCurrentIndex, true);
+        invalidateOptionsMenu();
+
+        mActionBarStateMemo.onTabChanged(requireContext(), mActionBar, mViewPager.getCurrentItem());
     }
 
     private void handlePageSelected(int position) {
-        mCurrTab = TabViewModel.getTabAt(position);
+        mCurrentIndex = position;
+        mCurrentFragment = mAdapter.getFragment(position, true);
+        if (mCurrentFragment != null) {
+            mCurrentFragment.setUserVisibleHint(true);
+        }
+
+        int indexForRTL = mAdapter.toIndexForRTL(position);
+        if (Navigator.get(this) != null) {
+            Navigator.get(this).selectTab(indexForRTL);
+            Navigator.get(this).selectTopNavigationLabel(indexForRTL);
+        }
+        setupActionBar(position);
+    }
+
+    private void setupActionBar(int position) {
         if (mActionBar != null) {
             if (position == 0) {
                 mActionBar.setTitle(com.sevtinge.hyperceiler.core.R.string.app_name);
@@ -135,72 +156,9 @@ public class TabContentFragment extends Fragment implements NavigatorFragmentLis
                 if (mQuickRestartMenu != null) mQuickRestartMenu.setVisible(false);
                 if (mFunctionSettingMenu != null) mFunctionSettingMenu.setVisible(false);
             }
-            mActionBarStateMemo.onTabChanged(mActionBar, position);
-        }
-        selectNavigationItem(position);
-        setupActionBar(position);
-        invalidateOptionsMenu();
-    }
-
-    private void selectNavigationItem(int index) {
-        switch (index) {
-            case 0 -> navigateToHome();
-            case 1 -> navigateToSettings();
-            case 2 -> navigateToAbout();
+            mActionBarStateMemo.onTabChanged(requireContext(), mActionBar, position);
         }
     }
-
-    private void setupActionBar(int position) {
-        if (mActionBar != null) {
-            if (position == 0) {
-                mActionBar.setTitle(com.sevtinge.hyperceiler.core.R.string.app_name);
-                if (mQuickRestartMenu != null) {
-                    mQuickRestartMenu.setVisible(true);
-                }
-                if (mFunctionSettingMenu != null) {
-                    mFunctionSettingMenu.setVisible(true);
-                }
-            } else if (position == 1) {
-                mActionBar.setTitle(R.string.navigation_settings_title);
-                if (mQuickRestartMenu != null) {
-                    mQuickRestartMenu.setVisible(false);
-                }
-                if (mFunctionSettingMenu != null) {
-                    mFunctionSettingMenu.setVisible(false);
-                }
-            } else if (position == 2) {
-                mActionBar.setTitle(R.string.navigation_about_title);
-
-                if (mQuickRestartMenu != null) {
-                    mQuickRestartMenu.setVisible(false);
-                }
-                if (mFunctionSettingMenu != null) {
-                    mFunctionSettingMenu.setVisible(false);
-                }
-            }
-            mActionBarStateMemo.onTabChanged(mActionBar, position);
-            selectNavigationItem(position);
-        }
-    }
-
-    public void navigateToHome() {
-        Navigator.get(this).navigate(getUpdateFragmentNavInfo(0));
-    }
-
-    public void navigateToSettings() {
-        Navigator.get(this).navigate(getUpdateFragmentNavInfo(1));
-    }
-
-    public void navigateToAbout() {
-        Navigator.get(this).navigate(getUpdateFragmentNavInfo(2));
-    }
-
-    private UpdateFragmentNavInfo getUpdateFragmentNavInfo(int page) {
-        Bundle args = new Bundle();
-        args.putInt(ARG_PAGE, page);
-        return new UpdateFragmentNavInfo(1000 + page, getClass(), args);
-    }
-
 
     @Override
     public boolean onCreateOptionsMenu(Menu menu) {
@@ -211,7 +169,7 @@ public class TabContentFragment extends Fragment implements NavigatorFragmentLis
         mQuickRestartMenu = menu.findItem(R.id.quick_restart);
         mFunctionSettingMenu = menu.findItem(R.id.function_setting);
 
-        if (!mCurrTab.equals(TabViewModel.TAB_HOME)) {
+        if (mCurrentIndex != 0) {
             mQuickRestartMenu.setVisible(false);
             mFunctionSettingMenu.setVisible(false);
         }
@@ -224,8 +182,8 @@ public class TabContentFragment extends Fragment implements NavigatorFragmentLis
         int itemId = item.getItemId();
         if (itemId == R.id.function_setting) {
             if (mViewPager != null) {
-                androidx.fragment.app.Fragment fragment = mViewPagerAdapter.getFragment(mCurrTab, false);
-                if (fragment != null) {
+                Fragment fragment = mAdapter.getFragment(mCurrentIndex, true);
+                if (fragment instanceof HomePageFragment) {
                     IntentUtils.goToCustomOrderDialog(requireActivity(), (OnCompleteCallBack) fragment);
                 }
             }
@@ -263,6 +221,4 @@ public class TabContentFragment extends Fragment implements NavigatorFragmentLis
             }
         }
     }
-
-
 }

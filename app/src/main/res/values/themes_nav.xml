@@ -319,7 +319,7 @@
         <item name="windowActionBarOverlay">true</item>
         <item name="endActionMenuEnabled">true</item>
 
-        <item name="actionBarFloatingMaskColor">@android:color/transparent</item>
+        <item name="actionBarFloatingMaskColor">@color/sys_bg_color</item>
 
         <item name="bottomSheetDialogTheme">@style/MiuixBottomSheetDialog</item>
 
