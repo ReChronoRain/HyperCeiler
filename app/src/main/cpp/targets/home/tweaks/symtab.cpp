@@ -48,6 +48,7 @@ const TargetFunction kTargets[] = {
         {"FolderIconWidget._buildText", "FolderIconWidget._buildText", "OS4 桌面文件夹标题原逻辑"},
         {"ShortcutIconWidget._buildTextWidget", "ShortcutIconWidget._buildTextWidget", "OS4 桌面标题原逻辑"},
         {"GridConfig.getTitleTextSize", "GridConfig.getTitleTextSize", "OS4 抽屉标题字号"},
+        {"GridConfigUtil.getScaleScopeByCellCount", "GridConfigUtil.getScaleScopeByCellCount", "OS4 grid icon scale scope"},
         {"AppIcon.build", "AppIcon.build", "OS4 抽屉标题构建"},
         {"ShortcutIconWidget.getTextColor", "ShortcutIconWidget.getTextColor", "OS4 桌面标题颜色"},
         {"Color.withAlpha", "Color.withAlpha", "OS4 颜色字段和分配器校验"},

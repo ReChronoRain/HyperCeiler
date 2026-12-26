@@ -214,6 +214,9 @@ void *hc_grid_autofit_original[2]{};
 uintptr_t hc_grid_autofit_resume[2]{};
 uint32_t hc_grid_autofit_ready = 0, hc_grid_autofit_requested = 0;
 int hc_grid_autofit_body(uintptr_t saved, uintptr_t frame, unsigned kind);
+void hc_scale_scope_entry();
+void *hc_scale_scope_original = nullptr;
+uint64_t hc_scale_scope_hits = 0, hc_scale_scope_applied = 0;
 void hc_folder_layout_0_entry(); void hc_folder_layout_1_entry();
 void hc_folder_layout_2_entry(); void hc_folder_layout_3_entry();
 void hc_folder_layout_4_entry(); void hc_folder_layout_5_entry();
@@ -595,7 +598,8 @@ constexpr size_t kFreeformShortcutSlot = kShareApkSlot + 1;
 constexpr size_t kShareApkClickSlot = kFreeformShortcutSlot + 1;
 constexpr size_t kFreeformShortcutClickSlot = kShareApkClickSlot + 1;
 constexpr size_t kFolderClosedSizeSlot = kFreeformShortcutClickSlot + 1;
-constexpr size_t kSlotCount = kFolderClosedSizeSlot + 1;
+constexpr size_t kScaleScopeSlot = kFolderClosedSizeSlot + 1;
+constexpr size_t kSlotCount = kScaleScopeSlot + 1;
 using Slot = nhk::InlineSlot<kPatchWords>;
 using Words = nhk::SlotWords<kPatchWords>;
 /* The companion slot's payload, declared here because `Words` only exists from this line down. */
@@ -1610,6 +1614,7 @@ const char* diagnostic_feature(size_t slot) {
         return names[slot-kFolderLayoutSlotBase];
     }
     if(slot>=kGridAutofitSlotBase&&slot<kGridAutofitSlotBase+2)return "桌面行列自适应";
+    if(slot==kScaleScopeSlot)return "grid scale scope";
     if(slot>=kFolderPreviewSlotBase&&slot<kFolderPreviewSlotBase+7)return "文件夹预览与关闭归位动画";
     if(slot==kFolderProbeSlot)return "文件夹归位目标观测";
     if(slot>=kBigFolderSizeSlotBase&&slot<kBigFolderSizeSlotBase+7)return "大文件夹尺寸缩放";
@@ -2972,6 +2977,28 @@ bool bind_grid_autofit() {
     g_grid_autofit_bound = true;
     __android_log_print(ANDROID_LOG_INFO, kTag,
         "grid autofit original-code bank bound=2 after final cap; workspace fills; widths and stock dock preserved; Dart8");
+    return true;
+}
+
+// Unsupported phone column counts hit GridConfigUtil.getScaleScopeByCellCount's
+// fallback Pair(1.0, 1.0), which clamps the launcher's icon scale to 1.0 and makes icons
+// fill the whole cell. Route those counts through a supported scope before the lookup.
+bool bind_grid_scale_scope() {
+    if (g_slots[kScaleScopeSlot].address) return true;
+    if (!g_dart) return false;
+    if (!__atomic_load_n(&hc_native_columns_request, __ATOMIC_ACQUIRE)) return false;
+    uint32_t va = 0, size = 0;
+    if (!home_layout_engine::HomeLayoutEngineFindSymbol(
+            "GridConfigUtil.getScaleScopeByCellCount", &va, &size) || size < 16) return false;
+    uintptr_t address = 0;
+    nhk::CodeSource source{};
+    Words words{};
+    if (!bind_dart_target(va, address, source, words)) return false;
+    if (words[0] != 0xa9bf79fdu || words[1] != 0xaa0f03fdu) return false;
+    g_slots[kScaleScopeSlot] = {address,
+        reinterpret_cast<void *>(hc_scale_scope_entry), &hc_scale_scope_original, source, words};
+    __android_log_print(ANDROID_LOG_INFO, kTag,
+        "grid scale scope original-code bank bound at GridConfigUtil.getScaleScopeByCellCount=%#x", va);
     return true;
 }
 
@@ -5458,6 +5485,7 @@ size_t arm_hooks(std::vector<size_t> &order) {
         (void) bind_grid_autofit();
         if (!autofit_was_checked && g_grid_autofit_checked && !g_grid_autofit_bound)
             __android_log_print(ANDROID_LOG_WARN, kTag, "grid autofit original-code guard declined image; stock retained");
+        (void) bind_grid_scale_scope();
         const bool folder_was_attempted = g_folder_layout_attempted;
         (void) bind_folder_layout();
         /*
@@ -6745,6 +6773,14 @@ void *worker(void *) {
                     __android_log_print(ANDROID_LOG_INFO,kTag,"phone grid runtime request=%#llx ready=%llu hits=%llu applied=%llu",
                         (unsigned long long)grid[0],(unsigned long long)grid[1],
                         (unsigned long long)grid[2],(unsigned long long)grid[3]);}
+            }
+            if(g_slots[kScaleScopeSlot].address){
+                static std::array<uint64_t,2> previous_scope{UINT64_MAX,UINT64_MAX};
+                const std::array<uint64_t,2> scope{__atomic_load_n(&hc_scale_scope_hits,__ATOMIC_RELAXED),
+                    __atomic_load_n(&hc_scale_scope_applied,__ATOMIC_RELAXED)};
+                if(scope!=previous_scope){previous_scope=scope;
+                    __android_log_print(ANDROID_LOG_INFO,kTag,"grid scale scope runtime hits=%llu applied=%llu",
+                        (unsigned long long)scope[0],(unsigned long long)scope[1]);}
             }
             if(g_slots[kDrawerSearchSlot].address||g_drawer_search_requested.load(std::memory_order_acquire))
                 __android_log_print(ANDROID_LOG_INFO,kTag,"drawer search runtime hidden=%d ready=%d hits=%llu applied=%llu",
@@ -8038,9 +8074,14 @@ bool adopt_layout_state() {
     if(!g_slots[kDartColumnsSlot].backend_owned) {
         hc_dart_columns_original=nullptr;hc_dart_columns_continue=0;hc_dart_columns_frame=0;
     }
+    if (!g_slots[kScaleScopeSlot].backend_owned) {
+        hc_scale_scope_original = nullptr;
+    }
     __atomic_store_n(&hc_native_columns_request, 0u, __ATOMIC_RELEASE);
     __atomic_store_n(&hc_dart_columns_hits,0u,__ATOMIC_RELAXED);
     __atomic_store_n(&hc_dart_columns_applied,0u,__ATOMIC_RELAXED);
+    __atomic_store_n(&hc_scale_scope_hits, 0u, __ATOMIC_RELAXED);
+    __atomic_store_n(&hc_scale_scope_applied, 0u, __ATOMIC_RELAXED);
     g_native_columns_prime_next = 0;
     g_native_columns_prime_attempted.store(false,std::memory_order_release);
     g_back_library_notified.store(false, std::memory_order_release);
@@ -8443,7 +8484,7 @@ void prime_home_layout_first_render_locked() {
     // Counts are cached by the first GridInfo calculation. Installing these
     // only on the worker leaves a correctly configured but already-built stock
     // grid unchanged. Include the persistence guards in this same early bank.
-    if(config.grid_enabled){(void)bind_dart_columns();(void)bind_grid_autofit();}
+    if(config.grid_enabled){(void)bind_dart_columns();(void)bind_grid_autofit();(void)bind_grid_scale_scope();}
     bind_indicator_first_render();
     const bool workspace_requested=config.knobs[2].enabled||config.knobs[3].enabled||config.knobs[4].enabled;
     if(workspace_requested)bind_workspace_geometry_first_render();
