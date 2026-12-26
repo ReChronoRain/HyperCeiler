@@ -46,11 +46,7 @@ public class AllowShareApkFrameworkOS4 extends BaseHook {
             findAndHookMethod(activityStarter, "execute", new IMethodHook() {
                 @Override
                 public void before(HookParam param) {
-                    try {
-                        fixRequest(getObjectField(param.getThisObject(), "mRequest"));
-                    } catch (Throwable t) {
-                        XposedLog.d(TAG, "android", "execute hook error: " + t.getMessage());
-                    }
+                    safeFixRequest("execute", getObjectField(param.getThisObject(), "mRequest"));
                 }
             });
         }
@@ -60,54 +56,70 @@ public class AllowShareApkFrameworkOS4 extends BaseHook {
             hookAllMethods(requestClass, "resolveActivity", new IMethodHook() {
                 @Override
                 public void before(HookParam param) {
-                    try {
-                        fixRequest(param.getThisObject());
-                    } catch (Throwable t) {
-                        XposedLog.d(TAG, "android", "resolveActivity hook error: " + t.getMessage());
-                    }
+                    safeFixRequest("resolveActivity", param.getThisObject());
                 }
             });
         }
     }
 
+    private static void safeFixRequest(String stage, Object request) {
+        try {
+            fixRequest(request);
+        } catch (Throwable t) {
+            XposedLog.d(TAG, "android", stage + " hook error: " + t.getMessage());
+        }
+    }
+
     private static void fixRequest(Object request) {
-        if (request == null) return;
-
-        Object callingPackage = getObjectField(request, "callingPackage");
-        if (!TARGET_CALLER.equals(callingPackage)) return;
-
-        Object resolvedType = getObjectField(request, "resolvedType");
-        if (resolvedType instanceof String && !((String) resolvedType).isEmpty()) {
+        Intent intent = extractTargetIntent(request);
+        if (intent == null) {
             return;
         }
-
-        Object intentObj = getObjectField(request, "intent");
-        if (!(intentObj instanceof Intent)) return;
-        Intent intent = (Intent) intentObj;
-
-        if (intent.getComponent() != null) return;
-
         String type = intent.getType();
-        if (type == null || type.isEmpty()) return;
-
-        String action = intent.getAction();
-        if (Intent.ACTION_SEND.equals(action) || Intent.ACTION_SEND_MULTIPLE.equals(action)) {
-            try {
-                Intent chooser = Intent.createChooser(intent, null);
-                if ((intent.getFlags() & Intent.FLAG_ACTIVITY_NEW_TASK) != 0) {
-                    chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                }
-                setObjectField(request, "intent", chooser);
-                XposedLog.d(TAG, "android",
-                    "Wrapped com.miui.home " + action + " (" + type + ") into ACTION_CHOOSER");
-                return;
-            } catch (Throwable t) {
-                XposedLog.d(TAG, "android", "createChooser fallback to resolvedType: " + t.getMessage());
-            }
+        if (isSendAction(intent.getAction()) && tryWrapIntoChooser(request, intent, type)) {
+            return;
         }
-
         setObjectField(request, "resolvedType", type);
         XposedLog.d(TAG, "android",
-            "Filled resolvedType=" + type + " for com.miui.home action=" + action);
+            "Filled resolvedType=" + type + " for com.miui.home action=" + intent.getAction());
+    }
+
+    private static Intent extractTargetIntent(Object request) {
+        if (request == null || !TARGET_CALLER.equals(getObjectField(request, "callingPackage"))) {
+            return null;
+        }
+        if (hasText(getObjectField(request, "resolvedType"))) {
+            return null;
+        }
+        Object intentObj = getObjectField(request, "intent");
+        if (!(intentObj instanceof Intent)) {
+            return null;
+        }
+        Intent intent = (Intent) intentObj;
+        return intent.getComponent() == null && hasText(intent.getType()) ? intent : null;
+    }
+
+    private static boolean hasText(Object value) {
+        return value instanceof String && !((String) value).isEmpty();
+    }
+
+    private static boolean isSendAction(String action) {
+        return Intent.ACTION_SEND.equals(action) || Intent.ACTION_SEND_MULTIPLE.equals(action);
+    }
+
+    private static boolean tryWrapIntoChooser(Object request, Intent intent, String type) {
+        try {
+            Intent chooser = Intent.createChooser(intent, null);
+            if ((intent.getFlags() & Intent.FLAG_ACTIVITY_NEW_TASK) != 0) {
+                chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            }
+            setObjectField(request, "intent", chooser);
+            XposedLog.d(TAG, "android",
+                "Wrapped com.miui.home " + intent.getAction() + " (" + type + ") into ACTION_CHOOSER");
+            return true;
+        } catch (Throwable t) {
+            XposedLog.d(TAG, "android", "createChooser fallback to resolvedType: " + t.getMessage());
+            return false;
+        }
     }
 }
