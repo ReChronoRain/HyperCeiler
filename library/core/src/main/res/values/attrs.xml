@@ -28,23 +28,6 @@
         <attr name="android:background" />
     </declare-styleable>
 
-    <attr name="rebootIconColor" format="color" />
-
-    <!--<declare-styleable name="SeekBarPreference">
-        <attr name="android:defaultValue" />
-        <attr name="minValue" format="integer" />
-        <attr name="maxValue" format="integer" />
-        <attr name="stepValue" format="integer" />
-        <attr name="displayDividerValue" format="integer" />
-        <attr name="negativeShift" format="integer" />
-        <attr name="showplus" format="boolean" />
-        <attr name="format" format="string" />
-        <attr name="note" format="string" />
-        <attr name="offtext" format="string" />
-        <attr name="dynamic" format="boolean" />
-        <attr name="child" format="boolean" />
-    </declare-styleable>-->
-
     <declare-styleable name="VisualCheckBoxPreference">
         <attr name="positiveContent" format="reference" />
         <attr name="positiveTitle" format="string" />

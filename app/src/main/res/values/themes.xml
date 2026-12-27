@@ -1,25 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="AppTheme" parent="Base.Theme.HyperCeiler.DayNight" />
+    <style name="AppTheme" parent="HyperCeilerTheme.DayNight" />
 
     <style name="SplashTheme" parent="Theme.DayNight.NoTitle">
         <item name="android:windowBackground">@color/white</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
-
-        <item name="alertDialogTheme">@layout/miuix_appcompat_alert_dialog_content</item>
     </style>
 
-    <style name="LogViewerTheme" parent="Theme.DayNight">
-        <item name="android:actionBarItemBackground">@android:color/transparent</item>
-        <item name="android:windowBackground">@color/miuix_design_default_color_surface_variant</item>
-        <item name="android:windowTranslucentStatus">true</item>
-        <item name="android:windowTranslucentNavigation">true</item>
-        <item name="android:statusBarColor">@android:color/transparent</item>
-        <item name="android:navigationBarColor">@android:color/transparent</item>
-        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
-        <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
-        <item name="android:useLocalePreferredLineHeightForMinimum">false</item>
-        <item name="searchActionModeInputBackground">@android:color/transparent</item>
+    <style name="LogViewerTheme" parent="HyperCeilerTheme.ActionBarBlur.DayNight">
 
         <item name="preferenceCategoryTextColor">@color/miuix_preference_category_text_color_light</item>
 
@@ -32,7 +20,6 @@
 
         <item name="recyclerViewCardStyle">@style/LogViewerRecyclerViewCardStyle</item>
 
-        <item name="endActionMenuEnabled">true</item>
         <item name="bottomSheetStyle">@style/BottomSheetModalStyle</item>
     </style>
 

@@ -6,4 +6,5 @@
     android:layout_gravity="center"
     android:clickable="false"
     android:focusable="false"
-    android:layoutDirection="rtl"/>
+    android:layoutDirection="rtl"
+    style="@style/Widget.AprilFoolsSlidingButton.DayNight"/>

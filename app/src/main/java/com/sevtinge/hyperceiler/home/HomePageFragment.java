@@ -55,6 +55,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 
+import fan.appcompat.app.SearchModeStubView;
 import fan.core.utils.MiuiBlurUtils;
 import fan.internal.utils.ViewUtils;
 import fan.nestedheader.widget.NestedHeaderLayout;
@@ -79,7 +80,7 @@ public class HomePageFragment extends BasePreferenceFragment implements OnComple
 
     private BannerCallback mBannerCallback;
 
-    private View mAnchorView;
+    private SearchModeStubView mSearchView;
 
     private NestedHeaderLayout mNestedHeaderLayout;
 
@@ -185,7 +186,7 @@ public class HomePageFragment extends BasePreferenceFragment implements OnComple
 
             SearchActionMode searchActionMode = getSearchActionMode((SearchActionMode) mode);
             //searchActionMode.setSearchMaskAlwaysHidden(true);
-            searchActionMode.setAnchorView(mAnchorView);
+            searchActionMode.setAnchorView(mSearchView);
             searchActionMode.setAnimateView(mListView);
             searchActionMode.setResultView(mSearchResultLinearLayout);
             searchActionMode.setAnchorApplyExtraPaddingByUser(true);
@@ -336,6 +337,8 @@ public class HomePageFragment extends BasePreferenceFragment implements OnComple
         if (mNestedHeaderLayout != null) {
             mNestedHeaderLayout.setStickyMaskEnabled(contentNotCovered);
             mNestedHeaderLayout.setMaskColor(Color.TRANSPARENT);
+
+            mSearchView.setMaterialEnabled(contentNotCovered);
         }
     }
 
@@ -474,12 +477,13 @@ public class HomePageFragment extends BasePreferenceFragment implements OnComple
         setExtraHorizontalPaddingEnable(true);
     }
 
+
     @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
-        mAnchorView = view.findViewById(R.id.search_bar);
+        mSearchView = view.findViewById(R.id.search_bar);
         HomePageBannerManager.setRefreshCallback(this::scheduleHeaderRefresh);
-        mAnchorView.setOnClickListener(v -> {
+        mSearchView.setOnClickListener(v -> {
             if (isClicking || mIsInActionMode) return;
             isClicking = true;
             if (!mSearchHistoryInitialized) {
@@ -492,7 +496,7 @@ public class HomePageFragment extends BasePreferenceFragment implements OnComple
             }
             startActionMode(mSearchCallback);
         });
-        TextView textView = mAnchorView.findViewById(android.R.id.input);
+        TextView textView = mSearchView.findViewById(android.R.id.input);
         textView.setHint(com.sevtinge.hyperceiler.core.R.string.search);
 
 
@@ -735,8 +739,8 @@ public class HomePageFragment extends BasePreferenceFragment implements OnComple
         int margin = (int) (extraHorizontalPadding + (ContainerToken.PADDING_BASE_DP * 3 * getResources().getDisplayMetrics().density));
         setExtraPadding(mListView, margin);
         setExtraPadding(mSearchResultListView, margin);
-        if (mAnchorView != null) {
-            FrameLayout frameLayout = mAnchorView.findViewById(fan.appcompat.R.id.search_mode_stub);
+        if (mSearchView != null) {
+            FrameLayout frameLayout = mSearchView.findViewById(fan.appcompat.R.id.search_mode_stub);
             if (frameLayout != null) {
                 frameLayout.setPaddingRelative(margin, frameLayout.getPaddingTop(), margin, frameLayout.getPaddingBottom());
             }

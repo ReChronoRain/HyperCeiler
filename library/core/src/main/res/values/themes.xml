@@ -1,36 +1,41 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ This file is part of HyperCeiler.
+  ~
+  ~ HyperCeiler is free software: you can redistribute it and/or modify
+  ~ it under the terms of the GNU Affero General Public License as
+  ~ published by the Free Software Foundation, either version 3 of the
+  ~ License.
+  ~
+  ~ This program is distributed in the hope that it will be useful,
+  ~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+  ~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  ~ GNU Affero General Public License for more details.
+  ~
+  ~ You should have received a copy of the GNU Affero General Public License
+  ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
+  ~
+  ~ Copyright (C) 2023-2026 HyperCeiler Contributions
+  -->
 <resources>
-    <style name="SubSettingsTheme" parent="Base.Theme.HyperCeiler.DayNight">
+    <style name="CrashTheme" parent="HyperCeilerTheme.ActionBarBlur.DayNight" />
 
-        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
-        <item name="android:windowBackground">@color/miuix_design_default_color_surface_variant</item>
-
-        <item name="contentAutoFitSystemWindow">false</item>
-        <item name="windowExtraPaddingHorizontalEnable">true</item>
-        <item name="windowExtraPaddingApplyToContentEnable">false</item>
-
+    <style name="SubSettingsTheme" parent="HyperCeilerTheme.ActionBarBlur.DayNight">
         <item name="preferenceTheme">@style/ThemeOverlay.Preference.Light.OS2</item>
-
-        <item name="textColorAlertDialogListItem">@color/miuix_appcompat_dialog_list_text_light</item>
-        <item name="dialogListPreferredItemHeight">@dimen/miuix_appcompat_dialog_list_preferred_item_height</item>
-
-        <item name="dialogListItemBackground">@drawable/miuix_appcompat_list_item_bg_dialog_light</item>
-        <item name="dialogMultiChoiceListItemBackground">@drawable/miuix_appcompat_list_item_bg_multichoice_light</item>
-        <item name="dialogMultiChoiceListItemForeground">@drawable/miuix_appcompat_list_item_fg_multichoice_light</item>
     </style>
 
-
-    <style name="SubPickerTheme" parent="Theme.DayNight">
-        <item name="android:actionBarItemBackground">@android:color/transparent</item>
-        <item name="searchActionModeInputBackground">@color/miuix_design_default_color_surface_variant</item>
-        <item name="windowSearchMask">@color/miuix_design_default_color_surface_variant</item>
-        <item name="android:windowBackground">@color/miuix_design_default_color_surface_variant</item>
+    <style name="SubPickerTheme" parent="HyperCeilerTheme.ActionBarBlur.DayNight">
         <item name="windowSplitActionBar">true</item>
-        <item name="endActionMenuEnabled">true</item>
         <item name="windowActionBarOverlay">true</item>
     </style>
 
-    <style name="AprilFoolsPreferenceTheme" parent="@style/ThemeOverlay.Preference.Light.OS2">
-        <item name="switchPreferenceStyle">@style/AprilFoolspreSwitchPreference</item>
+
+    <style name="AprilFoolsTheme" parent="HyperCeilerTheme.ActionBarBlur.DayNight">
+        <item name="slidingButtonStyle">@style/Widget.AprilFoolsSlidingButton.DayNight</item>
+        <item name="preferenceTheme">@style/AprilFoolsPreferenceTheme</item>
+    </style>
+
+    <style name="AprilFoolsPreferenceTheme" parent="@style/ThemeOverlay.Preference.DayNight">
+        <item name="switchPreferenceStyle">@style/Preference.SwitchPreference.AprilFoolspre</item>
     </style>
 </resources>

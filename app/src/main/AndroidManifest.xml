@@ -108,7 +108,7 @@
 
         <activity android:theme="@style/HyperCeilerTabActivityTheme" android:name=".ui.HyperCeilerTabActivity" />
 
-        <activity android:theme="@style/HomePageTheme" android:name=".ui.HomePageActivity" />
+        <activity android:theme="@style/Theme.DayNight" android:name=".ui.HomePageActivity" />
 
         <activity-alias
             android:name=".ui.LauncherActivity"
@@ -164,7 +164,7 @@
             android:exported="true"
             android:finishOnTaskLaunch="true"
             android:launchMode="singleTask"
-            android:theme="@style/Theme.HyperCeiler.Translucent.NoActionBar">
+            android:theme="@style/HyperCeilerTranslucentTheme.NoActionBar">
             <intent-filter>
                 <action android:name="android.intent.action.Crash" />
                 <category android:name="android.intent.category.CrashDailog" />

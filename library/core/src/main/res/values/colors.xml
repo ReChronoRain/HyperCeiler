@@ -10,4 +10,11 @@
     <color name="textview_black_title">#000000</color>
     <color name="textview_black_summary">#80000000</color>
     <color name="textview_black_watermark">#03000000</color>
+
+
+    <color name="main_bg_color">@color/miuix_default_color_surface_low_light</color>
+    <color name="navigation_icon_tint_color">@color/miuix_appcompat_black</color>
+
+    <color name="home_os4_framework_label_foreground">@color/miuix_color_blue_light_primary_default</color>
+    <color name="home_os4_framework_label_background">@color/miuix_color_blue_light_secondary_default</color>
 </resources>

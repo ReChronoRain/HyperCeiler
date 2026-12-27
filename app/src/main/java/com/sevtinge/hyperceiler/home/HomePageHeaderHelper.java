@@ -92,8 +92,7 @@ public class HomePageHeaderHelper {
     }
 
     private static View createCantSeeAppsGuideView(Context context) {
-        Context themedContext = new ContextThemeWrapper(context, com.sevtinge.hyperceiler.R.style.HomeNavigatorContentTheme);
-        LayoutInflater inflater = LayoutInflater.from(themedContext);
+        LayoutInflater inflater = LayoutInflater.from(context);
         View view = inflater.inflate(com.sevtinge.hyperceiler.core.R.layout.preference_recommend, null, false);
         LinearLayout container = view.findViewById(com.sevtinge.hyperceiler.core.R.id.line_layout);
         View itemView = inflater.inflate(com.sevtinge.hyperceiler.core.R.layout.preference_recommend_item, container, false);

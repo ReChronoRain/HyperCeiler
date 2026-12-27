@@ -23,6 +23,7 @@ import android.content.ClipData;
 import android.content.Intent;
 import android.content.pm.ResolveInfo;
 import android.content.res.ColorStateList;
+import android.graphics.Color;
 import android.net.Uri;
 import android.text.TextUtils;
 import android.view.Menu;
@@ -41,6 +42,7 @@ import com.sevtinge.hyperceiler.common.base.BaseActivity;
 import com.sevtinge.hyperceiler.common.log.AndroidLog;
 import com.sevtinge.hyperceiler.common.widget.SearchEditText;
 import com.sevtinge.hyperceiler.log.db.LogRepository;
+import com.sevtinge.hyperceiler.utils.SearchMaskFloatHelper;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -49,6 +51,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import fan.appcompat.app.ISearchActionCallback;
+import fan.appcompat.app.SearchView;
 import fan.appcompat.widget.HyperPopupMenu;
 import fan.miuixbasewidget.widget.FilterSortView;
 import fan.miuixbasewidget.widget.FilterSortView.TabView;
@@ -64,7 +68,7 @@ public class LogViewerActivity extends BaseActivity {
     private LogPagerAdapter mPagerAdapter;
 
     private NestedHeaderLayout mNestedHeaderLayout;
-    private SearchEditText mSearchEditText;
+    private SearchView mSearchView;
     private FilterSortView mLogType;
     private TabView mLogTypeApp;
     private TabView mLogTypeXposed;
@@ -110,6 +114,20 @@ public class LogViewerActivity extends BaseActivity {
         setupTab();
         setupViewPager();
         setupSearch();
+        initActionBar();
+    }
+
+    protected void initActionBar() {
+        if (getAppCompatActionBar() != null) {
+            getAppCompatActionBar().addActionBarTransitionListener(SearchMaskFloatHelper.createListener(this::applySearchMaskAndFloat));
+        }
+    }
+
+    protected void applySearchMaskAndFloat(boolean contentNotCovered) {
+        if (mNestedHeaderLayout != null) {
+            mNestedHeaderLayout.setStickyMaskEnabled(contentNotCovered);
+            mNestedHeaderLayout.setMaskColor(Color.TRANSPARENT);
+        }
     }
 
     @Override
@@ -127,12 +145,10 @@ public class LogViewerActivity extends BaseActivity {
         mNestedHeaderLayout = findViewById(R.id.nested_header_layout);
         mViewPager = findViewById(R.id.view_pager);
 
-        mSearchEditText = findViewById(android.R.id.input);
+        mSearchView = findViewById(R.id.search_bar);
+        mSearchView.setHint(getString(R.string.log_search_hint));
 
-        mNestedHeaderLayout.setEnableBlur(false);
         registerCoordinateScrollView(mNestedHeaderLayout);
-
-        mSearchEditText.setHint(R.string.log_search_hint);
 
         mLogType = findViewById(R.id.log_type);
         mLogType.setMaterialEnabled(true);
@@ -167,10 +183,13 @@ public class LogViewerActivity extends BaseActivity {
     }
 
     private void setupSearch() {
-        mSearchEditText.addTextChangedListener((SimpleTextWatcher) s -> {
-            mKeyword = s.toString();
-            // 搜索框一动，立即同步给当前可见的 Fragment
-            dispatchFilter();
+        mSearchView.setOnSearchActionCallback(new ISearchActionCallback() {
+            @Override
+            public void onSearchTextChanged(CharSequence s, int start, int before, int count) {
+                mKeyword = s.toString();
+                // 搜索框一动，立即同步给当前可见的 Fragment
+                dispatchFilter();
+            }
         });
     }
 
@@ -274,8 +293,8 @@ public class LogViewerActivity extends BaseActivity {
         mSelectedTagPos = 0;
         mCurrentAvailableTags = new ArrayList<>(List.of(ALL_TAG_VALUE));
         mPopupCheckedState.clear();
-        if (mSearchEditText != null) {
-            mSearchEditText.setText("");
+        if (mSearchView != null) {
+            mSearchView.setText("");
         }
     }
 

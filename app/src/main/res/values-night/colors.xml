@@ -52,7 +52,6 @@
     <color name="textview_white">#FF000000</color>
     <color name="textview_black">#BEFFFFFF</color>
 
-
-    <color name="sys_bg_color">@color/miuix_default_color_surface_low_dark</color>
-    <color name="navigation_icon_tint_color">@color/miuix_appcompat_white</color>
+    <color name="hyperos_runtime_label_foreground">@color/miuix_color_blue_dark_primary_default</color>
+    <color name="hyperos_runtime_label_background">@color/miuix_color_blue_dark_secondary_default</color>
 </resources>

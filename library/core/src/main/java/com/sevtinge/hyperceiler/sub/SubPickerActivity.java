@@ -22,6 +22,7 @@ import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.graphics.Bitmap;
+import android.graphics.Color;
 import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
 import android.os.Bundle;
@@ -53,6 +54,7 @@ import com.sevtinge.hyperceiler.model.data.AppData;
 import com.sevtinge.hyperceiler.model.data.AppDataManager;
 import com.sevtinge.hyperceiler.utils.LanguageHelper;
 import com.sevtinge.hyperceiler.utils.ScopeManager;
+import com.sevtinge.hyperceiler.utils.SearchMaskFloatHelper;
 import com.sevtinge.hyperceiler.utils.ThreadUtils;
 
 import java.text.Collator;
@@ -65,6 +67,7 @@ import java.util.Set;
 
 import fan.appcompat.app.AlertDialog;
 import fan.appcompat.app.AppCompatActivity;
+import fan.appcompat.app.SearchModeStubView;
 import fan.nestedheader.widget.NestedHeaderLayout;
 import fan.recyclerview.card.CardDefaultItemAnimator;
 import fan.recyclerview.card.CardItemDecoration;
@@ -89,7 +92,7 @@ public class SubPickerActivity extends AppCompatActivity
     private String mKey;
     private int mModeSelection;
 
-    private View mSearchBar;
+    private SearchModeStubView mSearchBar;
     private TextView mSearchInputView;
     private ProgressBar mProgressBar;
     private NestedHeaderLayout mNestedHeaderLayout;
@@ -122,6 +125,22 @@ public class SubPickerActivity extends AppCompatActivity
         initializeViews();
         invalidateOptionsMenu();
         initializeData();
+        initActionBar();
+    }
+
+    protected void initActionBar() {
+        if (getAppCompatActionBar() != null) {
+            getAppCompatActionBar().addActionBarTransitionListener(SearchMaskFloatHelper.createListener(this::applySearchMaskAndFloat));
+        }
+    }
+
+    protected void applySearchMaskAndFloat(boolean contentNotCovered) {
+        if (mNestedHeaderLayout != null) {
+            mNestedHeaderLayout.setStickyMaskEnabled(contentNotCovered);
+            mNestedHeaderLayout.setMaskColor(Color.TRANSPARENT);
+
+            mSearchBar.setMaterialEnabled(contentNotCovered);
+        }
     }
 
     private void extractIntentData() {

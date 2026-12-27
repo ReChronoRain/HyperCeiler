@@ -21,6 +21,8 @@
     <string name="navigation_home_title" translatable="false">@string/home</string>
     <string name="navigation_settings_title" translatable="false">@string/settings</string>
     <string name="navigation_about_title" translatable="false">@string/about</string>
+    <string name="hyperos_runtime_label" translatable="false">HyperOS Runtime</string>
+
     <string name="search_history_description">Search history</string>
     <string name="search_history_clear_description">Clean search history</string>
     <string name="revert">Revert</string>

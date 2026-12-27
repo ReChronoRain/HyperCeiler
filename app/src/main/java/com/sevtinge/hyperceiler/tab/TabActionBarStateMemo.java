@@ -96,7 +96,7 @@ public class TabActionBarStateMemo {
 
         actionBar.setExpandState(ActionBar.STATE_COLLAPSE);
         actionBar.setResizable(false);
-        actionBar.setMaskColor(context.getColor(R.color.sys_bg_color));
+        actionBar.setMaskColor(context.getColor(com.sevtinge.hyperceiler.core.R.color.main_bg_color));
     }
 
     /**

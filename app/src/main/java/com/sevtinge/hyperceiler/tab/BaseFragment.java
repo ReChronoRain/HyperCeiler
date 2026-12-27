@@ -11,6 +11,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import com.sevtinge.hyperceiler.R;
+import com.sevtinge.hyperceiler.utils.SearchMaskFloatHelper;
 
 import fan.appcompat.app.ActionBarTransitionListener;
 import fan.appcompat.app.Fragment;
@@ -20,20 +21,6 @@ import fan.nestedheader.widget.NestedHeaderLayout;
 public abstract class BaseFragment extends Fragment implements Navigator.NavigatorStateListener {
 
     protected View mRootView;
-
-    protected ActionBarTransitionListener mActionBarTransitionListener = new ActionBarTransitionListener() {
-
-        @Override
-        public void onActionBarResizing(int toState, float collapseRatio, int heightGap) {}
-
-        @Override
-        public void onExpandStateChanged(int newState) {}
-
-        @Override
-        public void onOverlayMaskStateChanged(boolean contentNotCovered) {
-            applySearchMaskAndFloat(!contentNotCovered);
-        }
-    };
 
     public int getThemeRes() {
         return 0;
@@ -49,7 +36,7 @@ public abstract class BaseFragment extends Fragment implements Navigator.Navigat
 
     protected void initActionBar() {
         if (getActionBar() != null) {
-            getActionBar().addActionBarTransitionListener(mActionBarTransitionListener);
+            getActionBar().addActionBarTransitionListener(SearchMaskFloatHelper.createListener(this::applySearchMaskAndFloat));
         }
     }
 

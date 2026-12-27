@@ -15,9 +15,15 @@
         android:layout_height="match_parent" />
 
     <!-- 搜索行 -->
-    <include
+    <fan.appcompat.app.SearchView
         android:id="@+id/search_bar"
-        layout="@layout/search_stub" />
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="?attr/miuixAppcompatSearchViewIconBackground"
+        android:paddingTop="0dp"
+        android:paddingBottom="0dp"
+        app:showSearchIcon="true"
+        android:layout_marginHorizontal="@dimen/miuix_theme_padding_horizontal_common" />
 
     <LinearLayout
         android:id="@id/sticky_view"

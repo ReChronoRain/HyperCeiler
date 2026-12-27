@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="HyperCeilerTheme" parent="Theme.DayNight">
+        <item name="android:windowTranslucentStatus">true</item>
+        <item name="android:windowTranslucentNavigation">true</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
+
+        <item name="android:windowBackground">@color/main_bg_color</item>
+
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+
+        <item name="android:actionBarItemBackground">@android:color/transparent</item>
+
+        <item name="endActionMenuEnabled">true</item>
+        <item name="miuixColorPrimary">@color/main_bg_color</item>
+        <item name="actionBarBackground">@android:color/transparent</item>
+
+        <item name="contentAutoFitSystemWindow">false</item>
+        <item name="windowExtraPaddingHorizontalEnable">true</item>
+        <item name="windowExtraPaddingApplyToContentEnable">false</item>
+        <item name="actionbarSearchMaskColor">@color/main_bg_color</item>
+        <item name="searchActionModeInputBackground">@color/main_bg_color</item>
+
+        <!--<item name="SeekBarPreferenceCompatStyle">@style/Preference.SeekBarPreferenceCompat</item>-->
+    </style>
+
+    <style name="HyperCeilerTheme.Light">
+        <item name="textColorAlertDialogListItem">@color/miuix_appcompat_dialog_list_text_light</item>
+        <item name="dialogListPreferredItemHeight">@dimen/miuix_appcompat_dialog_list_preferred_item_height</item>
+
+        <item name="dialogListItemBackground">@drawable/miuix_appcompat_list_item_bg_dialog_light</item>
+        <item name="dialogMultiChoiceListItemBackground">@drawable/miuix_appcompat_list_item_bg_multichoice_light</item>
+        <item name="dialogMultiChoiceListItemForeground">@drawable/miuix_appcompat_list_item_fg_multichoice_light</item>
+    </style>
+
+    <style name="HyperCeilerTheme.Dark">
+        <item name="textColorAlertDialogListItem">@color/miuix_appcompat_dialog_list_text_dark</item>
+        <item name="dialogListPreferredItemHeight">@dimen/miuix_appcompat_dialog_list_preferred_item_height</item>
+
+        <item name="dialogListItemBackground">@drawable/miuix_appcompat_list_item_bg_dialog_dark</item>
+        <item name="dialogMultiChoiceListItemBackground">@drawable/miuix_appcompat_list_item_bg_multichoice_dark</item>
+        <item name="dialogMultiChoiceListItemForeground">@drawable/miuix_appcompat_list_item_fg_multichoice_dark</item>
+    </style>
+
+    <style name="HyperCeilerTheme.DayNight" parent="HyperCeilerTheme.Light" />
+
+    <style name="HyperCeilerTheme.ActionBarBlur.DayNight" parent="HyperCeilerTheme.DayNight">
+        <item name="windowActionBarOverlay">true</item>
+        <item name="windowSplitActionBar">true</item>
+        <item name="actionBarButtonMaterial">true</item>
+        <item name="actionBarFloatingMaskColor">@android:color/transparent</item>
+
+        <item name="bgBlurOptions">actionBar|splitActionBar</item>
+    </style>
+
+    <style name="HyperCeilerTranslucentTheme" parent="HyperCeilerTheme.DayNight">
+        <item name="android:windowBackground">@color/miuix_color_transparent</item>
+        <item name="android:colorBackgroundCacheHint">@null</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowTranslucentStatus">true</item>
+        <item name="android:windowTranslucentNavigation">true</item>
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:windowEnterAnimation">@null</item>
+        <item name="android:windowExitAnimation">@null</item>
+    </style>
+
+    <style name="HyperCeilerTranslucentTheme.NoActionBar">
+        <item name="windowActionBar">false</item>
+        <item name="windowActionBarOverlay">false</item>
+    </style>
+
+    <style name="HyperCeilerTranslucentTheme.NoActionBar.NoAnimation">
+        <item name="android:windowAnimationStyle">@style/NoAnimation</item>
+    </style>
+</resources>
