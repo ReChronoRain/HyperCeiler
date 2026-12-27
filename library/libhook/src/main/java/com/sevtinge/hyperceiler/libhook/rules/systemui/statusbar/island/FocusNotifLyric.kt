@@ -199,11 +199,12 @@ object FocusNotifLyric : MusicBaseHook() {
             }
         }
 
-        if (!isShowApp && data.lyric!!.text.isNotEmpty()) {
+        val lyricText = lyric?.text
+        if (!isShowApp && !lyricText.isNullOrEmpty()) {
             synchronized(notificationJobLock) {
                 notificationJob?.cancel()
                 notificationJob = notificationScope.launch {
-                    sendNotification(data.lyric!!.text, data)
+                    sendNotification(lyricText, data)
                 }
             }
         }
