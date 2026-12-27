@@ -789,13 +789,14 @@ final class DockGlassHost {
         if (!enableOwnBackground(backdrop)) {
             throw new UnsupportedOperationException("Cross-window background was rejected");
         }
+        DockSfg.bind(view, backdrop);
         invoke(backdrop, "setMiBackgroundBlurMode", 1);
-        invoke(backdrop, "setMiBackgroundBlurRadius", 120);
+        invoke(backdrop, "setMiBackgroundBlurRadius", DockSfg.backgroundRadius());
         invoke(backdrop, "setMiViewBlurMode", 0);
         invoke(view, "setMiBackgroundBlurMode", 0);
         invoke(view, "setMiViewBlurMode", 1);
-        invoke(backdrop, "setMiGlassBlurRadius", DockGlassPreset.SMALL_BLUR_RADIUS,
-                DockGlassPreset.BIG_BLUR_RADIUS);
+        invoke(backdrop, "setMiGlassBlurRadius", DockSfg.glass(DockGlassPreset.SMALL_BLUR_RADIUS),
+                DockSfg.glass(DockGlassPreset.BIG_BLUR_RADIUS));
         try {
             invoke(view, "setMiBackgroundBlurEnhanceFlag", DockGlassPreset.GLASS_ENHANCE_FLAG,
                     DockGlassPreset.GLASS_ENHANCE_FLAG);
@@ -809,7 +810,7 @@ final class DockGlassHost {
         // into the Entry at creation time. `entry.dark` still drives the compositor fallback.
         boolean light = lightWallpaper(view.getContext());
         appliedBrightnessBit = light ? 1 : 0;
-        invoke(view, "setMiGlass", (Object) DockGlassPreset.parameters(light));
+        invoke(view, "setMiGlass", (Object) DockSfg.parameters(view, light));
         // Reapplying the material must not leave a frozen capture behind: thaw it through the same
         // primitive so the vendor's update flag and this entry stay in sync.
         if (entry.capturePaused) setCapturePaused(entry, false);
