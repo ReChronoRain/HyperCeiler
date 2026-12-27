@@ -1,5 +1,6 @@
 package com.sevtinge.hyperceiler.tab;
 
+import android.graphics.Color;
 import android.os.Bundle;
 import android.view.Menu;
 import android.view.MenuItem;
@@ -19,6 +20,7 @@ import com.sevtinge.hyperceiler.settings.SettingsPageFragment;
 import com.sevtinge.hyperceiler.utils.DialogHelper;
 
 import fan.appcompat.app.ActionBar;
+import fan.core.utils.HyperMaterialUtils;
 import fan.navigator.Navigator;
 import fan.navigator.NavigatorFragmentListener;
 import fan.os.Build;
@@ -78,6 +80,13 @@ public class TabContentFragment extends BaseFragment implements NavigatorFragmen
     }
 
     @Override
+    protected void applySearchMaskAndFloat(boolean contentNotCovered) {
+        if (HyperMaterialUtils.isFeatureEnable(getContext())) {
+            getActionBar().setMaskColor(Color.TRANSPARENT);
+        }
+    }
+
+    @Override
     public void onUpdateArguments(@Nullable Bundle args) {
         super.onUpdateArguments(args);
         if (mViewPager != null && mAdapter != null) {
@@ -123,7 +132,7 @@ public class TabContentFragment extends BaseFragment implements NavigatorFragmen
         mCurrentFragment = mAdapter.getFragment(mCurrentIndex, true);
         invalidateOptionsMenu();
 
-        mActionBarStateMemo.onTabChanged(requireContext(), mActionBar, mViewPager.getCurrentItem());
+        mActionBarStateMemo.onTabChanged(mActionBar, mViewPager.getCurrentItem());
     }
 
     private void handlePageSelected(int position) {
@@ -156,7 +165,7 @@ public class TabContentFragment extends BaseFragment implements NavigatorFragmen
                 if (mQuickRestartMenu != null) mQuickRestartMenu.setVisible(false);
                 if (mFunctionSettingMenu != null) mFunctionSettingMenu.setVisible(false);
             }
-            mActionBarStateMemo.onTabChanged(requireContext(), mActionBar, position);
+            mActionBarStateMemo.onTabChanged(mActionBar, position);
         }
     }
 

@@ -31,17 +31,6 @@ public abstract class BaseFragment extends Fragment implements Navigator.Navigat
         super.onCreate(savedInstanceState);
         int themeRes = getThemeRes();
         if (themeRes != 0) setThemeRes(themeRes);
-        initActionBar();
-    }
-
-    protected void initActionBar() {
-        if (getActionBar() != null) {
-            getActionBar().addActionBarTransitionListener(SearchMaskFloatHelper.createListener(this::applySearchMaskAndFloat));
-        }
-    }
-
-    protected void applySearchMaskAndFloat(boolean contentNotCovered) {
-
     }
 
 
@@ -77,6 +66,17 @@ public abstract class BaseFragment extends Fragment implements Navigator.Navigat
             nestedHeaderLayout.setEnableBlur(false);
             nestedHeaderLayout.setScrollableViewClipEnabled(false);
         }
+        initActionBar();
+    }
+
+    protected void initActionBar() {
+        if (getActionBar() != null) {
+            getActionBar().addActionBarTransitionListener(SearchMaskFloatHelper.createListener(this::applySearchMaskAndFloat));
+        }
+    }
+
+    protected void applySearchMaskAndFloat(boolean contentNotCovered) {
+
     }
 
     @Override

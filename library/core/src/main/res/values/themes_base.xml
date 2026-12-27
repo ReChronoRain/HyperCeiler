@@ -76,4 +76,7 @@
     <style name="HyperCeilerTranslucentTheme.NoActionBar.NoAnimation">
         <item name="android:windowAnimationStyle">@style/NoAnimation</item>
     </style>
+
+
+    <style name="PreferenceTheme.DayNight" parent="ThemeOverlay.Preference.Light.OS2" />
 </resources>
