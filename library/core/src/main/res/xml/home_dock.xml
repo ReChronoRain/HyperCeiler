@@ -82,6 +82,14 @@
             app:entries="@array/blur_switch"
             app:entryValues="@array/blur_switch_value" />
 
+        <SwitchPreference
+            android:defaultValue="false"
+            android:dependency="prefs_key_home_dock_bg_custom_enable"
+            android:key="prefs_key_home_dock_hyperlight_sfg"
+            android:summary="@string/home_dock_hyperlight_sfg_summary"
+            android:title="@string/home_dock_hyperlight_sfg"
+            app:isPreferenceVisible="false" />
+
         <Preference
             android:dependency="prefs_key_home_dock_bg_custom_enable"
             android:fragment="com.sevtinge.hyperceiler.sub.CustomBackgroundSettings"

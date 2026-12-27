@@ -6,6 +6,7 @@ import android.content.ContentResolver;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.database.ContentObserver;
+import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -32,6 +33,8 @@ import java.util.concurrent.TimeUnit;
 final class DockSfg {
     private static final int TAG = 0x484C5347;
     private static final int BACKGROUND_RADIUS = 120;
+    private static final Uri ENABLED = Uri.parse("content://" + BuildConfig.APP_MODULE_ID
+            + ".provider.sharedprefs/boolean/prefs_key_home_dock_hyperlight_sfg");
     private static final Uri API = Uri.parse("content://com.kiminonawa.HyperLight.provider.softglass");
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     // Serialize stop/start during resize and let the worker exit after renderer retirement.
@@ -63,7 +66,9 @@ final class DockSfg {
     }
 
     private static final View.OnAttachStateChangeListener DETACH = new View.OnAttachStateChangeListener() {
-        @Override public void onViewAttachedToWindow(View v) {}
+        @Override public void onViewAttachedToWindow(View v) {
+            // bind() is called after the renderer attaches its hardware-accelerated view.
+        }
         @Override public void onViewDetachedFromWindow(View v) {
             v.removeOnAttachStateChangeListener(this);
             views.remove(v);
@@ -79,6 +84,14 @@ final class DockSfg {
         final ContentResolver resolver;
         final PackageManager packages;
         final Bundle identity = new Bundle();
+        // Like the other live Dock controls, follow the committed physical preference.
+        // Both SystemUI and the native :home_glass host can observe this URI.
+        final ContentObserver preference = new ContentObserver(MAIN) {
+            @Override public void onChange(boolean selfChange) {
+                if (connection == Connection.this) IO.execute(Connection.this::syncEnabled);
+            }
+        };
+        private boolean enabled; // Accessed only on the serial IO worker.
         final Runnable refresh = () -> {
             if (connection == this) IO.execute(this::read);
         };
@@ -93,6 +106,30 @@ final class DockSfg {
         }
 
         void start() {
+            try {
+                resolver.registerContentObserver(ENABLED, false, preference);
+            } catch (RuntimeException unavailable) {
+                // Still read the setting when creating the Dock.
+            }
+            syncEnabled();
+        }
+
+        private boolean isEnabled() {
+            try (Cursor cursor = resolver.query(ENABLED, null, null, null, null)) {
+                return cursor != null && cursor.moveToFirst() && cursor.getInt(0) == 1;
+            } catch (RuntimeException unavailable) {
+                return false;
+            }
+        }
+
+        private void syncEnabled() {
+            boolean requested = isEnabled();
+            if (requested == enabled) return;
+            if (!requested) {
+                disconnect();
+                return;
+            }
+            enabled = true;
             try {
                 identity.putString("client_version", packages.getPackageInfo(BuildConfig.APP_MODULE_ID,
                         PackageManager.PackageInfoFlags.of(0)).versionName);
@@ -112,19 +149,30 @@ final class DockSfg {
         }
 
         void read() {
+            if (!enabled) return;
             Snapshot result = null;
             try {
                 result = Snapshot.from(resolver.call(API, "get_snapshot", null, identity));
             } catch (RuntimeException unavailable) {
                 // Fall back to the original launcher material.
             }
-            Snapshot next = result;
+            publish(result);
+        }
+
+        private void publish(Snapshot next) {
             MAIN.post(() -> {
                 if (connection == this) update(next);
             });
         }
 
         void stop() {
+            try { resolver.unregisterContentObserver(preference); } catch (RuntimeException ignored) {}
+            if (enabled) disconnect();
+        }
+
+        private void disconnect() {
+            enabled = false;
+            publish(null);
             try { resolver.unregisterContentObserver(this); } catch (RuntimeException ignored) {}
             try { resolver.call(API, "unregister_client", null, identity); } catch (RuntimeException ignored) {}
         }
@@ -137,13 +185,17 @@ final class DockSfg {
             if (b == null || b.getInt("api_version") != 1 || !b.getBoolean("soft_glass_enabled")) return null;
             int glass = b.getInt("glass_blur_percent", 100);
             int background = b.getInt("background_blur_percent", 100);
-            if (glass < 0 || glass > 200 || background < 0 || background > 200) return null;
+            if (!validPercent(glass) || !validPercent(background)) return null;
             if (!valid(b.getFloatArray("slot_offsets"))
                     || (b.getBoolean("unify_enabled") && !valid(b.getFloatArray("unified_base_params")))) return null;
             float[] light = tune(b, true);
             float[] dark = tune(b, false);
             if (!valid(light) || !valid(dark)) return null;
             return new Snapshot(b.getLong("revision"), glass, background, light, dark);
+        }
+
+        private static boolean validPercent(int percent) {
+            return percent >= 0 && percent <= 200;
         }
 
         private static boolean valid(float[] slots) {

@@ -1938,6 +1938,8 @@
     <string name="home_dock_bg_opacity">不透明度</string>
     <string name="home_dock_os4_window_hint">需勾选系统框架作用域，并在更新后重启手机</string>
     <string name="home_dock_os4_style_glass">柔光玻璃</string>
+    <string name="home_dock_hyperlight_sfg">使用 HyperLight SFG API</string>
+    <string name="home_dock_hyperlight_sfg_summary">跟随 HyperLight「系统界面」的柔光玻璃预设。接口不可用时使用原有 Dock 材质。</string>
 
 <!-- Names are firmware token translations, never vendor ID tables. -->
     <string-array name="home_haptic_firmware_names">

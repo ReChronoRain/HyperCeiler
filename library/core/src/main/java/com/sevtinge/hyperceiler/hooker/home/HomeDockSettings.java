@@ -29,6 +29,7 @@ import androidx.preference.SwitchPreference;
 import com.sevtinge.hyperceiler.core.R;
 import com.sevtinge.hyperceiler.dashboard.DashboardFragment;
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
+import com.sevtinge.hyperceiler.libhook.rules.home.dock.DockGlassPreset;
 import com.sevtinge.hyperceiler.libhook.rules.home.dock.DockWindowPolicy;
 
 import fan.preference.ColorPickerPreference;
@@ -112,6 +113,8 @@ public class HomeDockSettings extends DashboardFragment implements Preference.On
     }
 
     private void setCanBeVisible(int mode) {
+        findPreference("prefs_key_home_dock_hyperlight_sfg")
+            .setVisible(isMoreHyperOSVersion(4f) && mode == DockGlassPreset.MODE);
         mDockBackgroundBlur.setVisible(mode == 2 && !isMoreHyperOSVersion(4f));
         mDockBackgroundColor.setVisible(mode == 0 && !isMoreHyperOSVersion(4f));
     }
