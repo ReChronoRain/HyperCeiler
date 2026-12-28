@@ -447,21 +447,16 @@ public class LogViewerActivity extends BaseActivity {
         int itemId = item.getItemId();
         if (itemId == R.id.menu_hook_diagnostics) {
             startActivity(new Intent(this,com.sevtinge.hyperceiler.diagnostics.HookDiagnosticsActivity.class));
-            return true;
-        }
-        if (itemId == R.id.menu_export) {
+        } else if (itemId == R.id.menu_export) {
             exportLogs();
-            return true;
-        }
-        if (itemId == R.id.menu_share) {
+        } else if (itemId == R.id.menu_share) {
             shareLogs();
-            return true;
-        }
-        if (itemId == R.id.menu_filter) {
+        } else if (itemId == R.id.menu_filter) {
             showFilterMenu(resolveFilterMenuAnchor());
-            return true;
+        } else if (itemId == R.id.log_clear) {
+            clearCurrentLogs();
         }
-        return super.onMenuItemClick(item);
+        return true;
     }
 
     public void showFilterMenu(View view) {
@@ -471,15 +466,14 @@ public class LogViewerActivity extends BaseActivity {
         injectDynamicSubMenu(popupMenu, R.id.log_level, Arrays.asList(LogLevelFilter.getTitles(this)));
         injectDynamicSubMenu(popupMenu, R.id.log_tag, mCurrentAvailableTags);
         popupMenu.preCheckSecondaryItem(mPopupCheckedState);
+        popupMenu.setMaterialEnabled(true);
         popupMenu.notifyDataChanged();
 
         popupMenu.setOnMenuItemClickListener(item -> {
             int itemId = item.getItemId();
             int groupId = item.getGroupId();
 
-            if (itemId == R.id.log_clear) {
-                clearCurrentLogs();
-            } else if (groupId == R.id.log_level) {
+            if (groupId == R.id.log_level) {
                 mSelectedLevelPos = itemId;
                 updateSecondaryMapState(groupId, itemId);
                 dispatchFilter();

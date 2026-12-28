@@ -1,17 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="LogViewerTheme" parent="Theme.DayNight">
-        <item name="android:actionBarItemBackground">@android:color/transparent</item>
-        <item name="android:windowBackground">@color/miuix_design_dark_default_color_surface_variant</item>
-        <item name="android:windowTranslucentStatus">true</item>
-        <item name="android:windowTranslucentNavigation">true</item>
-        <item name="android:statusBarColor">@android:color/transparent</item>
-        <item name="android:navigationBarColor">@android:color/transparent</item>
-        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
-        <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
-        <item name="android:useLocalePreferredLineHeightForMinimum">false</item>
-        <item name="searchActionModeInputBackground">@android:color/transparent</item>
-
+    <style name="LogViewerTheme" parent="HyperCeilerTheme.ActionBarBlur.DayNight">
         <item name="preferenceCategoryTextColor">@color/miuix_preference_category_text_color_dark</item>
 
         <item name="itemViewTitleTextColor">@color/item_view_title_color_dark</item>
@@ -23,7 +12,6 @@
 
         <item name="recyclerViewCardStyle">@style/LogViewerRecyclerViewCardStyle</item>
 
-        <item name="endActionMenuEnabled">true</item>
         <item name="bottomSheetStyle">@style/BottomSheetModalStyle</item>
     </style>
 </resources>
