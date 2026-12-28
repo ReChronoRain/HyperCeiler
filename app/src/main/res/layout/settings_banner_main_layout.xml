@@ -47,7 +47,7 @@
                 android:hyphenationFrequency="full"
                 android:maxLines="2"
                 android:textAlignment="viewStart"
-                android:textAppearance="@style/TextAppearance.PreferenceList" />
+                android:textAppearance="@style/Miuix.AppCompat.TextAppearance.PreferenceList" />
 
             <TextView
                 android:id="@android:id/summary"
@@ -68,6 +68,6 @@
             android:layout_marginStart="@dimen/settings_banner_ly_inner_padding_start_and_end"
             android:gravity="center"
             android:paddingStart="@dimen/settings_banner_arrow_right_padding_start"
-            android:src="@drawable/miuix_preference_icon_arrow_right" />
+            android:src="@drawable/miuix_appcompat_intent_arrow_right" />
     </LinearLayout>
 </LinearLayout>

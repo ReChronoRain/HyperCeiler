@@ -28,7 +28,7 @@
         android:layout_marginHorizontal="18dp"
         android:ellipsize="end"
         android:maxLines="1"
-        android:textAppearance="@style/TextAppearance.PreferenceList"
+        android:textAppearance="@style/Miuix.AppCompat.TextAppearance.PreferenceList"
         android:textColor="@color/textview_black_watermark"
         android:textSize="10sp"
         android:typeface="monospace"

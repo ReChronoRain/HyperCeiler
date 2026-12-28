@@ -34,7 +34,7 @@
         android:layout_centerVertical="true"
         android:clickable="false"
         android:focusable="false"
-        android:textAppearance="@style/TextAppearance.PreferenceList" />
+        android:textAppearance="@style/Miuix.AppCompat.TextAppearance.PreferenceList" />
 
     <ImageView
         android:id="@+id/item_icon"

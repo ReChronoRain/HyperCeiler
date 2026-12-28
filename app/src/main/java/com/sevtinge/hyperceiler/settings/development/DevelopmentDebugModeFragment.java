@@ -134,7 +134,7 @@ public class DevelopmentDebugModeFragment extends SettingsPreferenceFragment {
         if (getContext() == null) {
             return;
         }
-        int iconSize = getResources().getDimensionPixelSize(fan.preference.R.dimen.miuix_preference_icon_height);
+        int iconSize = getResources().getDimensionPixelSize(R.dimen.miuix_preference_icon_height);
         Resources resources = getResources();
         try (XmlResourceParser xml = resources.getXml(R.xml.prefs_development_debug_mode)) {
             int event = xml.getEventType();

@@ -2,6 +2,11 @@
 <resources>
     <dimen name="mask_extra_height">35dp</dimen>
 
+    <dimen name="miuix_preference_icon_height">28dp</dimen>
+
+    <dimen name="miuix_preference_main_padding_start">13dp</dimen>
+    <dimen name="miuix_preference_main_padding_end">@dimen/miuix_theme_content_padding_horizontal_common</dimen>
+
     <!--Home-->
     <dimen name="search_history_ly_margin_start">20dp</dimen>
     <dimen name="search_history_ly_margin_end">20dp</dimen>

@@ -21,7 +21,7 @@
     <style name="CrashTheme" parent="HyperCeilerTheme.ActionBarBlur.DayNight" />
 
     <style name="SubSettingsTheme" parent="HyperCeilerTheme.ActionBarBlur.DayNight">
-        <item name="preferenceTheme">@style/PreferenceTheme.DayNight</item>
+        <item name="preferenceTheme">@style/Theme.PreferenceOverlay.DayNight</item>
     </style>
 
     <style name="SubPickerTheme" parent="HyperCeilerTheme.ActionBarBlur.DayNight" />
@@ -32,7 +32,7 @@
         <item name="preferenceTheme">@style/AprilFoolsPreferenceTheme</item>
     </style>
 
-    <style name="AprilFoolsPreferenceTheme" parent="@style/PreferenceTheme.DayNight">
+    <style name="AprilFoolsPreferenceTheme" parent="@style/Theme.PreferenceOverlay.DayNight">
         <item name="switchPreferenceStyle">@style/Preference.SwitchPreference.AprilFoolspre</item>
     </style>
 </resources>

@@ -16,7 +16,7 @@
 
         <ImageView
             android:id="@android:id/icon"
-            style="@style/Widget.PreferenceIcon.Avator"
+            style="@style/Widget.PreferenceIcon"
             android:layout_gravity="center"
             android:adjustViewBounds="true"
             android:gravity="center"
@@ -40,7 +40,7 @@
             android:hyphenationFrequency="full"
             android:maxLines="2"
             android:textAlignment="viewStart"
-            android:textAppearance="@style/TextAppearance.PreferenceList" />
+            android:textAppearance="@style/Miuix.AppCompat.TextAppearance.PreferenceList" />
 
         <TextView
             android:id="@android:id/summary"
@@ -50,7 +50,7 @@
             android:layout_alignStart="@android:id/title"
             android:layout_marginTop="@dimen/miuix_preference_summary_margin_top"
             android:textAlignment="viewStart"
-            android:textAppearance="@style/TextAppearance.PreferenceList.Secondary" />
+            android:textAppearance="@style/Miuix.AppCompat.TextAppearance.PreferenceList.Secondary" />
     </RelativeLayout>
 
     <LinearLayout
@@ -69,5 +69,5 @@
         android:layout_gravity="center|end"
         android:layout_marginStart="@dimen/miuix_preference_item_padding_inner"
         android:gravity="center"
-        android:src="@drawable/miuix_preference_icon_arrow_right" />
+        android:src="@drawable/miuix_appcompat_intent_arrow_right" />
 </LinearLayout>

@@ -60,6 +60,7 @@ dependencies {
     api(libs.core)
     api(libs.fragment)
     api(libs.recyclerview)
+    api(libs.preference)
     api(libs.coordinatorlayout)
     api(libs.constraintlayout) {
         exclude("androidx.appcompat", "appcompat")

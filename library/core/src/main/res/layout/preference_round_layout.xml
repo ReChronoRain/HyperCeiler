@@ -45,9 +45,9 @@
         android:id="@+id/icon_frame"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:minWidth="@dimen/miuix_preference_icon_minWidth"
+        android:minWidth="@dimen/preference_icon_minWidth"
         android:paddingTop="@dimen/miuix_preference_item_padding_inner"
-        android:paddingEnd="@dimen/miuix_preference_icon_padding_end"
+        android:paddingEnd="@dimen/miuix_preference_item_padding_end"
         android:paddingBottom="@dimen/miuix_preference_item_padding_inner"
         tools:ignore="PrivateResource,RtlSymmetry">
 
@@ -108,6 +108,6 @@
         android:layout_height="wrap_content"
         android:layout_gravity="center|end"
         android:gravity="center"
-        android:src="@drawable/miuix_preference_icon_arrow_right"
+        android:src="@drawable/miuix_appcompat_intent_arrow_right"
         tools:ignore="ContentDescription,PrivateResource" />
 </LinearLayout>

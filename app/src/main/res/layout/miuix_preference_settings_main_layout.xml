@@ -43,7 +43,7 @@
                 android:hyphenationFrequency="full"
                 android:maxLines="2"
                 android:textAlignment="viewStart"
-                android:textAppearance="@style/TextAppearance.PreferenceList" />
+                android:textAppearance="@style/Miuix.AppCompat.TextAppearance.PreferenceList" />
 
             <TextView
                 android:id="@+id/hyperos_runtime_label"
@@ -57,7 +57,7 @@
                 android:paddingHorizontal="6dp"
                 android:paddingVertical="3dp"
                 android:text="@string/hyperos_runtime_label"
-                android:textAppearance="@style/TextAppearance.PreferenceList.Secondary"
+                android:textAppearance="@style/Miuix.AppCompat.TextAppearance.PreferenceList.Secondary"
                 android:textColor="@color/hyperos_runtime_label_foreground"
                 android:textSize="11sp"
                 android:visibility="gone" />
@@ -71,7 +71,7 @@
             android:layout_alignStart="@id/header_title_row"
             android:layout_marginTop="@dimen/miuix_preference_summary_margin_top"
             android:textAlignment="viewStart"
-            android:textAppearance="@style/TextAppearance.PreferenceList.Secondary" />
+            android:textAppearance="@style/Miuix.AppCompat.TextAppearance.PreferenceList.Secondary" />
     </RelativeLayout>
 
     <LinearLayout
@@ -90,5 +90,5 @@
         android:layout_gravity="center|end"
         android:layout_marginStart="@dimen/miuix_preference_item_padding_inner"
         android:gravity="center"
-        android:src="@drawable/miuix_preference_icon_arrow_right" />
+        android:src="@drawable/miuix_appcompat_intent_arrow_right" />
 </LinearLayout>

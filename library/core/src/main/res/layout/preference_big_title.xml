@@ -23,6 +23,6 @@
     android:layout_height="wrap_content"
     android:layout_marginHorizontal="18dp"
     android:paddingVertical="20dp"
-    android:textAppearance="@style/TextAppearance.PreferenceList"
+    android:textAppearance="@style/Miuix.AppCompat.TextAppearance.PreferenceList"
     android:textColor="@color/textview_black_title"
     android:textSize="24sp" />

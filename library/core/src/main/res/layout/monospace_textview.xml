@@ -81,6 +81,6 @@
         android:layout_height="wrap_content"
         android:layout_gravity="center|end"
         android:gravity="center"
-        android:src="@drawable/miuix_preference_icon_arrow_right" />
+        android:src="@drawable/miuix_appcompat_intent_arrow_right" />
 
 </LinearLayout>

@@ -31,7 +31,7 @@
         android:background="?attr/preferenceCategoryBackground"
         android:importantForAccessibility="no"
         android:minHeight="1px"
-        style="@style/TextAppearance.PreferenceCategory"
+        style="@style/Miuix.AppCompat.TextAppearance.PreferenceCategory"
         android:layout_gravity="start|center"
         android:textAlignment="viewStart"
         android:text="@string/preference_recommend_tip"/>

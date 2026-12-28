@@ -13,10 +13,11 @@ core = "1.19.0"
 fragment = "1.9.0"
 recyclerview = "1.4.0"
 roomCompiler = "2.8.5"
+preference = "1.2.1"
 viewpager2 = "1.1.0"
 
 # UI Libraries
-miuix = "4.0.28.1"
+miuix = "4.0.28.3"
 
 # Xposed & Hooks
 xposed-api = "102.0.0"
@@ -47,6 +48,7 @@ recyclerview = { module = "androidx.recyclerview:recyclerview", version.ref = "r
 room-compiler = { module = "androidx.room:room-compiler", version.ref = "roomCompiler" }
 room-ktx = { module = "androidx.room:room-ktx", version.ref = "roomCompiler" }
 room-runtime = { module = "androidx.room:room-runtime", version.ref = "roomCompiler" }
+preference = { module = "androidx.preference:preference", version.ref = "preference" }
 viewpager2 = { module = "androidx.viewpager2:viewpager2", version.ref = "viewpager2" }
 
 # Miuix UI
@@ -61,6 +63,7 @@ miuix-folme = { module = "fan.miuix:folme", version.ref = "miuix" }
 miuix-navigator = { module = "fan.miuix:navigator", version.ref = "miuix" }
 miuix-nestedheader = { module = "fan.miuix:nestedheader", version.ref = "miuix" }
 miuix-pickerwidget = { module = "fan.miuix:pickerwidget", version.ref = "miuix" }
+miuix-slidingwidget = { module = "fan.miuix:slidingwidget", version.ref = "miuix" }
 miuix-preference = { module = "fan.miuix:preference", version.ref = "miuix" }
 miuix-recyclerview = { module = "fan.miuix:recyclerview", version.ref = "miuix" }
 miuix-springback = { module = "fan.miuix:springback", version.ref = "miuix" }
@@ -96,6 +99,6 @@ miuix = [
     "miuix-animation", "miuix-appcompat", "miuix-androidbasewidget", "miuix-miuixbasewidget",
     "miuix-bottomsheet", "miuix-cardview", "miuix-core", "miuix-folme", "miuix-navigator",
     "miuix-nestedheader", "miuix-pickerwidget", "miuix-preference", "miuix-recyclerview",
-    "miuix-springback", "miuix-theme", "miuix-viewpager", "miuix-transition"
+    "miuix-springback", "miuix-theme", "miuix-viewpager", "miuix-transition", "miuix-slidingwidget"
 ]
 #ezxhelper = ["ezxhelper-core", "ezxhelper-xposed-api"]

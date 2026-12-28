@@ -60,7 +60,7 @@
             android:ellipsize="end"
             android:fadingEdge="horizontal"
             android:textAlignment="viewStart"
-            android:textAppearance="@style/TextAppearance.PreferenceList"
+            android:textAppearance="@style/Miuix.AppCompat.TextAppearance.PreferenceList"
             android:textColor="@color/textview_black"
             android:textStyle="bold" />
 
@@ -73,7 +73,7 @@
             android:layout_marginTop="24dp"
             android:scrollbars="none"
             android:textAlignment="viewStart"
-            android:textAppearance="@style/TextAppearance.PreferenceList"
+            android:textAppearance="@style/Miuix.AppCompat.TextAppearance.PreferenceList"
             android:textColor="@color/textview_black"
             android:textSize="14sp" />
     </RelativeLayout>
@@ -95,6 +95,6 @@
         android:layout_gravity="center|end"
         android:gravity="center"
         android:importantForAccessibility="no"
-        android:src="@drawable/miuix_preference_icon_arrow_right" />
+        android:src="@drawable/miuix_appcompat_intent_arrow_right" />
 
 </LinearLayout>
