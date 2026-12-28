@@ -29,13 +29,13 @@
             android:key="prefs_key_development_ui_test_edit_text"
             android:title="EditTextPreference" />
 
-        <DropDownPreference
+        <fan.preference.DropDownPreference
             android:defaultValue="0"
             android:title="DropDownPreference"
             app:entries="@array/development_test"
             app:entryValues="@array/development_test_value" />
 
-        <ColorPickerPreference
+        <fan.preference.ColorPickerPreference
             android:defaultValue="-1"
             android:key="prefs_key_development_ui_test_color_picker"
             android:persistent="false"
@@ -55,7 +55,7 @@
             app:maxValue="100"
             app:showSeekBarValue="true" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:title="SeekBarPreferenceCompat"
             android:key="prefs_key_development_ui_test_seekbar_compat"
             app:defaultValue="50"

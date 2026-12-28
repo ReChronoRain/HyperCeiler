@@ -173,6 +173,7 @@
         </activity>
 
         <activity
+            android:label="@string/error"
             android:name=".home.safemode.ExceptionCrashActivity"
             android:theme="@style/CrashTheme"
             android:exported="true" />

@@ -33,7 +33,7 @@
             android:key="prefs_key_lbe_paste_toast_custom"
             android:title="@string/lbe_paste_toast_custom" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:defaultValue="100"
             android:dependency="prefs_key_lbe_paste_toast_custom"
             android:key="prefs_key_lbe_paste_toast_custom_toast_opacity"

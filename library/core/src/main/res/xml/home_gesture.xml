@@ -51,7 +51,7 @@
             android:key="prefs_key_home_navigation_disable_full_screen_back_gesture"
             android:title="@string/home_navigation_disable_full_screen_back_gesture" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:key="prefs_key_home_navigation_back_area_height"
             android:title="@string/home_navigation_back_area_height"
             app:defaultValue="60"
@@ -62,7 +62,7 @@
             app:showSeekBarValue="true"
             app:stepValue="5" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:key="prefs_key_home_navigation_back_area_width"
             android:title="@string/home_navigation_back_area_width"
             app:defaultValue="100"

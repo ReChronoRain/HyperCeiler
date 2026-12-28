@@ -105,7 +105,7 @@
             app:entries="@array/status_bar_icon_alarm_clock"
             app:entryValues="@array/status_bar_icon_alarm_clock_value" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:defaultValue="0"
             android:key="prefs_key_system_ui_status_bar_icon_alarm_clock_n"
             android:title="@string/system_ui_status_bar_icon_alarm_clock_n"
@@ -122,28 +122,28 @@
             app:entries="@array/status_bar_icon_mode_new"
             app:entryValues="@array/status_bar_icon_mode_new_value" />
 
-        <DropDownPreference
+        <fan.preference.DropDownPreference
             android:defaultValue="0"
             android:key="prefs_key_system_ui_status_bar_icon_vpn"
             android:title="@string/system_ui_status_bar_icon_vpn"
             app:entries="@array/status_bar_icon_mode_new"
             app:entryValues="@array/status_bar_icon_mode_new_value" />
 
-        <DropDownPreference
+        <fan.preference.DropDownPreference
             android:defaultValue="0"
             android:key="prefs_key_system_ui_status_bar_icon_data_saver"
             android:title="@string/system_ui_status_bar_icon_data_saver"
             app:entries="@array/status_bar_icon_mode_new"
             app:entryValues="@array/status_bar_icon_mode_new_value" />
 
-        <DropDownPreference
+        <fan.preference.DropDownPreference
             android:defaultValue="0"
             android:key="prefs_key_system_ui_status_bar_icon_volume"
             android:title="@string/system_ui_status_bar_icon_volume"
             app:entries="@array/status_bar_icon_mode_new"
             app:entryValues="@array/status_bar_icon_mode_new_value" />
 
-        <DropDownPreference
+        <fan.preference.DropDownPreference
             android:defaultValue="0"
             android:key="prefs_key_system_ui_status_bar_icon_zen"
             android:title="@string/system_ui_status_bar_icon_zen"
@@ -163,7 +163,7 @@
             android:key="prefs_key_system_ui_status_bar_notification_icon_maximum_enable"
             android:title="@string/system_ui_status_bar_notification_icon_maximum" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:dependency="prefs_key_system_ui_status_bar_notification_icon_maximum_enable"
             android:key="prefs_key_system_ui_status_bar_notification_icon_maximum"
             android:layout="@layout/miuix_preference_widget_seekbar_compat_no_title"
@@ -224,77 +224,77 @@
     </PreferenceCategory>
 
     <PreferenceCategory android:title="@string/system_ui_statusbar_iconmanage_devices_title">
-        <DropDownPreference
+        <fan.preference.DropDownPreference
             android:defaultValue="0"
             android:key="prefs_key_system_ui_status_bar_icon_car"
             android:title="@string/system_ui_status_bar_icon_car"
             app:entries="@array/status_bar_icon_mode_new"
             app:entryValues="@array/status_bar_icon_mode_new_value" />
 
-        <DropDownPreference
+        <fan.preference.DropDownPreference
             android:defaultValue="0"
             android:key="prefs_key_system_ui_status_bar_icon_pad"
             android:title="@string/system_ui_status_bar_icon_pad"
             app:entries="@array/status_bar_icon_mode_new"
             app:entryValues="@array/status_bar_icon_mode_new_value" />
 
-        <DropDownPreference
+        <fan.preference.DropDownPreference
             android:defaultValue="0"
             android:key="prefs_key_system_ui_status_bar_icon_pc"
             android:title="@string/system_ui_status_bar_icon_pc"
             app:entries="@array/status_bar_icon_mode_new"
             app:entryValues="@array/status_bar_icon_mode_new_value" />
 
-        <DropDownPreference
+        <fan.preference.DropDownPreference
             android:defaultValue="0"
             android:key="prefs_key_system_ui_status_bar_icon_phone"
             android:title="@string/system_ui_status_bar_icon_phone"
             app:entries="@array/status_bar_icon_mode_new"
             app:entryValues="@array/status_bar_icon_mode_new_value" />
 
-        <DropDownPreference
+        <fan.preference.DropDownPreference
             android:defaultValue="0"
             android:key="prefs_key_system_ui_status_bar_icon_soundbox"
             android:title="@string/system_ui_status_bar_icon_soundbox"
             app:entries="@array/status_bar_icon_mode_new"
             app:entryValues="@array/status_bar_icon_mode_new_value" />
 
-        <DropDownPreference
+        <fan.preference.DropDownPreference
             android:defaultValue="0"
             android:key="prefs_key_system_ui_status_bar_icon_soundbox_screen"
             android:title="@string/system_ui_status_bar_icon_soundbox_screen"
             app:entries="@array/status_bar_icon_mode_new"
             app:entryValues="@array/status_bar_icon_mode_new_value" />
 
-        <DropDownPreference
+        <fan.preference.DropDownPreference
             android:defaultValue="0"
             android:key="prefs_key_system_ui_status_bar_icon_soundbox_group"
             android:title="@string/system_ui_status_bar_icon_soundbox_group"
             app:entries="@array/status_bar_icon_mode_new"
             app:entryValues="@array/status_bar_icon_mode_new_value" />
 
-        <DropDownPreference
+        <fan.preference.DropDownPreference
             android:defaultValue="0"
             android:key="prefs_key_system_ui_status_bar_icon_soundbox_group_stereo"
             android:title="@string/system_ui_status_bar_icon_soundbox_group_stereo"
             app:entries="@array/status_bar_icon_mode_new"
             app:entryValues="@array/status_bar_icon_mode_new_value" />
 
-        <DropDownPreference
+        <fan.preference.DropDownPreference
             android:defaultValue="0"
             android:key="prefs_key_system_ui_status_bar_icon_tv"
             android:title="@string/system_ui_status_bar_icon_tv"
             app:entries="@array/status_bar_icon_mode_new"
             app:entryValues="@array/status_bar_icon_mode_new_value" />
 
-        <DropDownPreference
+        <fan.preference.DropDownPreference
             android:defaultValue="0"
             android:key="prefs_key_system_ui_status_bar_icon_headset"
             android:title="@string/system_ui_status_bar_icon_headset"
             app:entries="@array/status_bar_icon_mode_new"
             app:entryValues="@array/status_bar_icon_mode_new_value" />
 
-        <DropDownPreference
+        <fan.preference.DropDownPreference
             android:defaultValue="0"
             android:key="prefs_key_system_ui_status_bar_icon_wireless_headset"
             android:title="@string/system_ui_status_bar_icon_wireless_headset"

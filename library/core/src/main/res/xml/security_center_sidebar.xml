@@ -38,19 +38,19 @@
             android:key="prefs_key_security_center_sidebar_line_color"
             android:title="@string/security_center_sidebar_line_color" />
 
-        <ColorPickerPreference
+        <fan.preference.ColorPickerPreference
             android:defaultValue="-1294740525"
             android:dependency="prefs_key_security_center_sidebar_line_color"
             android:key="prefs_key_security_center_sidebar_line_color_default"
             android:title="@string/security_center_sidebar_line_color_default" />
 
-        <ColorPickerPreference
+        <fan.preference.ColorPickerPreference
             android:defaultValue="-6842473"
             android:dependency="prefs_key_security_center_sidebar_line_color"
             android:key="prefs_key_security_center_sidebar_line_color_dark"
             android:title="@string/security_center_sidebar_line_color_dark" />
 
-        <ColorPickerPreference
+        <fan.preference.ColorPickerPreference
             android:defaultValue="-872415232"
             android:dependency="prefs_key_security_center_sidebar_line_color"
             android:key="prefs_key_security_center_sidebar_line_color_light"
@@ -75,7 +75,7 @@
             android:summary="@string/security_center_invert_color_summary"
             android:title="@string/security_center_invert_color" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             app:defaultValue="60"
             android:dependency="prefs_key_security_center_blur_model_super"
             android:key="prefs_key_security_center_blurradius"
@@ -86,7 +86,7 @@
             app:minValue="30"
             app:stepValue="1" />
 
-        <ColorPickerPreference
+        <fan.preference.ColorPickerPreference
             android:defaultValue="-1"
             android:dependency="prefs_key_se_enable"
             android:key="prefs_key_security_center_color"

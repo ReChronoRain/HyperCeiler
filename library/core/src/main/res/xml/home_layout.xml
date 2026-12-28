@@ -34,7 +34,7 @@
             android:summary="@string/home_layout_unlock_grids_desc"
             android:title="@string/home_layout_unlock_grids" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:dependency="prefs_key_home_layout_unlock_grids_new"
             android:key="prefs_key_home_layout_unlock_grids_cell_x"
             android:title="@string/home_layout_unlock_grids_new_x"
@@ -45,7 +45,7 @@
             app:minValue="3"
             app:stepValue="1" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:dependency="prefs_key_home_layout_unlock_grids_new"
             android:key="prefs_key_home_layout_unlock_grids_cell_y"
             android:title="@string/home_layout_unlock_grids_new_y"
@@ -69,7 +69,7 @@
             android:summary="@string/home_layout_workspace_padding_top_desc"
             android:title="@string/top_margin" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:defaultValue="30"
             android:dependency="prefs_key_home_layout_workspace_padding_top_enable"
             android:key="prefs_key_home_layout_workspace_padding_top"
@@ -85,7 +85,7 @@
             android:summary="@string/home_layout_workspace_padding_bottom_desc"
             android:title="@string/bottom_margin" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:defaultValue="120"
             android:dependency="prefs_key_home_layout_workspace_padding_bottom_enable"
             android:key="prefs_key_home_layout_workspace_padding_bottom"
@@ -101,7 +101,7 @@
             android:summary="@string/home_layout_workspace_padding_horizontal_desc"
             android:title="@string/horizontal_margin" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:defaultValue="20"
             android:dependency="prefs_key_home_layout_workspace_padding_horizontal_enable"
             android:key="prefs_key_home_layout_workspace_padding_horizontal"
@@ -119,7 +119,7 @@
             android:summary="@string/home_layout_indicator_margin_bottom_desc"
             android:title="@string/bottom_margin" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:defaultValue="70"
             android:dependency="prefs_key_home_layout_indicator_margin_bottom_enable"
             android:key="prefs_key_home_layout_indicator_margin_bottom"
@@ -139,7 +139,7 @@
             android:summary="@string/home_layout_hotseats_margin_horizontal_desc"
             android:title="@string/horizontal_margin" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:defaultValue="20"
             android:dependency="prefs_key_home_layout_hotseats_margin_horizontal_enable"
             android:key="prefs_key_home_layout_hotseats_margin_horizontal"
@@ -158,7 +158,7 @@
             android:summary="@string/home_layout_hotseats_margin_bottom_desc"
             android:title="@string/bottom_margin" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:defaultValue="70"
             android:dependency="prefs_key_home_layout_hotseats_margin_bottom_enable"
             android:key="prefs_key_home_layout_hotseats_margin_bottom"
@@ -178,7 +178,7 @@
             android:key="prefs_key_home_layout_searchbar_width_enable"
             android:title="@string/home_layout_searchbar_width" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:defaultValue="30"
             android:dependency="prefs_key_home_layout_searchbar_width_enable"
             android:key="prefs_key_home_layout_searchbar_width"
@@ -194,7 +194,7 @@
             android:summary="@string/home_layout_searchbar_margin_bottom_desc"
             android:title="@string/bottom_margin" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:defaultValue="30"
             android:dependency="prefs_key_home_layout_searchbar_margin_bottom_enable"
             android:key="prefs_key_home_layout_searchbar_margin_bottom"
@@ -225,7 +225,7 @@
             android:summary="@string/home_folder_horizontal_padding_desc"
             android:title="@string/horizontal_margin" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:defaultValue="0"
             android:key="prefs_key_home_folder_horizontal_padding"
             android:layout="@layout/miuix_preference_widget_seekbar_compat_no_title"
@@ -235,7 +235,7 @@
             app:showSeekBarValue="true"
             app:stepValue="1" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:defaultValue="0"
             android:key="prefs_key_home_folder_horizontal_padding_pad_h"
             android:title="@string/horizontal"
@@ -245,7 +245,7 @@
             app:showSeekBarValue="true"
             app:stepValue="1" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:defaultValue="0"
             android:key="prefs_key_home_folder_horizontal_padding_pad_v"
             android:title="@string/vertical"
@@ -255,7 +255,7 @@
             app:showSeekBarValue="true"
             app:stepValue="1" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:key="prefs_key_home_folder_columns"
             android:title="@string/home_folder_cols_title"
             app:defaultValue="3"
@@ -272,7 +272,7 @@
             android:summary="@string/home_folder_vertical_spacing_desc"
             android:title="@string/spacing_margin" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:defaultValue="0"
             android:dependency="prefs_key_home_folder_vertical_spacing_enable"
             android:key="prefs_key_home_folder_vertical_spacing"
@@ -293,7 +293,7 @@
             android:summary="@string/home_layout_pad_grid_desc"
             android:title="@string/home_layout_pad_grid_title" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:defaultValue="8"
             android:dependency="prefs_key_home_layout_pad_grid_enable"
             android:key="prefs_key_home_layout_pad_major"
@@ -305,7 +305,7 @@
             app:showSeekBarValue="true"
             app:stepValue="1" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:defaultValue="5"
             android:dependency="prefs_key_home_layout_pad_grid_enable"
             android:key="prefs_key_home_layout_pad_minor"
@@ -323,7 +323,7 @@
             android:summary="@string/home_layout_fold_grid_desc"
             android:title="@string/home_layout_fold_grid_title" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:defaultValue="8"
             android:dependency="prefs_key_home_layout_fold_grid_enable"
             android:key="prefs_key_home_layout_fold_major"
@@ -335,7 +335,7 @@
             app:showSeekBarValue="true"
             app:stepValue="1" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:defaultValue="5"
             android:dependency="prefs_key_home_layout_fold_grid_enable"
             android:key="prefs_key_home_layout_fold_minor"
@@ -353,7 +353,7 @@
             android:summary="@string/home_layout_icon_scale_desc"
             android:title="@string/home_layout_icon_scale_title" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:defaultValue="70"
             android:dependency="prefs_key_home_layout_icon_scale_enable"
             android:key="prefs_key_home_layout_icon_scale"

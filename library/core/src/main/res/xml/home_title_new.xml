@@ -26,7 +26,7 @@
             android:key="prefs_key_home_title_icon_size_enable"
             android:title="@string/home_title_icon_size" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:layout="@layout/miuix_preference_widget_seekbar_compat_no_title"
             android:dependency="prefs_key_home_title_icon_size_enable"
             android:key="prefs_key_home_title_icon_size"
@@ -43,7 +43,7 @@
             android:title="@string/home_layout_icon_scale_title"
             app:isPreferenceVisible="false" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:defaultValue="70"
             android:dependency="prefs_key_home_layout_icon_scale_enable"
             android:key="prefs_key_home_layout_icon_scale"
@@ -63,7 +63,7 @@
             android:title="@string/home_layout_small_folder_scale_title"
             app:isPreferenceVisible="false" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:defaultValue="100"
             android:dependency="prefs_key_home_layout_small_folder_scale_enable"
             android:key="prefs_key_home_layout_small_folder_scale"
@@ -83,7 +83,7 @@
             android:title="@string/home_layout_big_folder_scale_title"
             app:isPreferenceVisible="false" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:defaultValue="100"
             android:dependency="prefs_key_home_layout_big_folder_scale_enable"
             android:key="prefs_key_home_layout_big_folder_scale"
@@ -103,7 +103,7 @@
             android:title="@string/home_layout_medium_folder_horizontal_scale_title"
             app:isPreferenceVisible="false" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:defaultValue="100"
             android:dependency="prefs_key_home_layout_medium_folder_horizontal_scale_enable"
             android:key="prefs_key_home_layout_medium_folder_horizontal_scale"
@@ -123,7 +123,7 @@
             android:title="@string/home_layout_medium_folder_vertical_scale_title"
             app:isPreferenceVisible="false" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:defaultValue="100"
             android:dependency="prefs_key_home_layout_medium_folder_vertical_scale_enable"
             android:key="prefs_key_home_layout_medium_folder_vertical_scale"
@@ -143,7 +143,7 @@
             android:title="@string/home_layout_widget_scale_title"
             app:isPreferenceVisible="false" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:defaultValue="100"
             android:dependency="prefs_key_home_layout_widget_scale_enable"
             android:key="prefs_key_home_layout_widget_scale"
@@ -198,7 +198,7 @@
             android:key="prefs_key_home_other_use_edit_color"
             android:title="@string/home_other_use_edit_color" />
 
-        <ColorPickerPreference
+        <fan.preference.ColorPickerPreference
             android:defaultValue="-1"
             android:dependency="prefs_key_home_other_use_edit_color"
             android:key="prefs_key_home_other_your_color_qwq"
@@ -209,7 +209,7 @@
             android:key="prefs_key_home_title_notif_color"
             android:title="@string/home_title_notif_color" />
 
-        <ColorPickerPreference
+        <fan.preference.ColorPickerPreference
             android:defaultValue="-1"
             android:dependency="prefs_key_home_title_notif_color"
             android:key="prefs_key_home_title_notif_color_picker"
@@ -238,12 +238,12 @@
             android:key="prefs_key_home_title_title_color_enable"
             android:title="@string/home_title_title_color_enable" />
 
-        <ColorPickerPreference
+        <fan.preference.ColorPickerPreference
             android:defaultValue="-1"
             android:key="prefs_key_home_title_title_color"
             android:title="@string/home_title_title_color" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             app:defaultValue="12"
             android:key="prefs_key_home_title_font_size"
             android:title="@string/home_title_font_size"
@@ -253,7 +253,7 @@
             app:minValue="0"
             app:stepValue="1" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             app:defaultValue="12"
             android:key="prefs_key_home_drawer_title_font_size"
             android:title="@string/home_drawer_title_font_size"

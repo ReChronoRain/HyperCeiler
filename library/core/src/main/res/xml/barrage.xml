@@ -37,7 +37,7 @@
             android:key="prefs_key_barrage_not_touchable"
             android:defaultValue="false" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:key="prefs_key_barrage_custom_barrage_length"
             android:title="@string/barrage_custom_barrage_length"
             android:summary="@string/barrage_custom_barrage_length_desc"

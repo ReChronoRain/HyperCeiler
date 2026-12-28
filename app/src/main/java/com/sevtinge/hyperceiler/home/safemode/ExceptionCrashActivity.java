@@ -40,6 +40,7 @@ import java.io.StringWriter;
 import java.util.Date;
 
 import fan.appcompat.app.AppCompatActivity;
+import fan.springback.view.SpringBackLayout;
 
 public class ExceptionCrashActivity extends AppCompatActivity implements View.OnLongClickListener {
     private String buildMsg;
@@ -55,7 +56,6 @@ public class ExceptionCrashActivity extends AppCompatActivity implements View.On
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_crash);
-        getAppCompatActionBar().setTitle(getString(R.string.error));
 
         Intent intent = getIntent();
         AppCrashStore.clear(this);
@@ -139,6 +139,11 @@ public class ExceptionCrashActivity extends AppCompatActivity implements View.On
         buildViews.setOnLongClickListener(this);
         messageViews.setOnLongClickListener(this);
         stackView.setOnLongClickListener(this);
+
+        SpringBackLayout springBackLayout = findViewById(R.id.scrollable_view_group);
+        if (springBackLayout != null) {
+            registerCoordinateScrollView(springBackLayout);
+        }
     }
 
     @Override

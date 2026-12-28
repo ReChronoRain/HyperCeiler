@@ -39,7 +39,7 @@
             android:key="prefs_key_system_ui_island_media_control_inverse_color"
             android:title="@string/system_ui_control_center_media_control_inverse_color" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:key="prefs_key_system_ui_island_media_control_panel_background_blur"
             android:title="@string/system_ui_control_center_media_control_panel_background_mix_blur_radius"
             app:defaultValue="10"
@@ -99,7 +99,7 @@
             app:entries="@array/system_ui_control_center_media_control_button_mode"
             app:entryValues="@array/system_ui_control_center_media_control_button_mode_value" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:dependency="prefs_key_system_ui_island_media_control_media_button_layout_switch"
             android:key="prefs_key_system_ui_island_media_control_title_margin"
             android:title="@string/system_ui_control_center_media_control_title_margin"
@@ -111,7 +111,7 @@
             app:showSeekBarValue="true"
             app:stepValue="1" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:dependency="prefs_key_system_ui_island_media_control_media_button_layout_switch"
             android:key="prefs_key_system_ui_island_media_control_title_padding"
             android:title="@string/system_ui_control_center_media_control_title_padding"
@@ -123,7 +123,7 @@
             app:showSeekBarValue="true"
             app:stepValue="1" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:dependency="prefs_key_system_ui_island_media_control_media_button_layout_switch"
             android:key="prefs_key_system_ui_island_media_control_media_button"
             android:title="@string/system_ui_control_center_media_control_media_button"
@@ -135,7 +135,7 @@
             app:showSeekBarValue="true"
             app:stepValue="1" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:dependency="prefs_key_system_ui_island_media_control_media_button_layout_switch"
             android:key="prefs_key_system_ui_island_media_control_media_button_custom"
             android:title="@string/system_ui_control_center_media_control_media_button_custom"
@@ -152,7 +152,7 @@
             android:key="prefs_key_system_ui_island_media_control_media_button_size_switch"
             android:title="@string/system_ui_control_center_media_control_media_button_size_switch" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:dependency="prefs_key_system_ui_island_media_control_media_button_size_switch"
             android:key="prefs_key_system_ui_island_media_control_title_size"
             android:title="@string/system_ui_control_center_media_control_title_size"
@@ -165,7 +165,7 @@
             app:showSeekBarValue="true"
             app:stepValue="1" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:dependency="prefs_key_system_ui_island_media_control_media_button_size_switch"
             android:key="prefs_key_system_ui_island_media_control_artist_size"
             android:title="@string/system_ui_control_center_media_control_artist_size"
@@ -178,7 +178,7 @@
             app:showSeekBarValue="true"
             app:stepValue="1" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:dependency="prefs_key_system_ui_island_media_control_media_button_size_switch"
             android:key="prefs_key_system_ui_island_media_control_time_view_text_size"
             android:title="@string/system_ui_control_center_media_control_time_view_text_size"
@@ -219,7 +219,7 @@
             app:entries="@array/system_ui_control_center_media_control_progress_thumb_mode"
             app:entryValues="@array/system_ui_control_center_media_control_progress_thumb_mode_value" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:key="prefs_key_system_ui_island_media_control_progress_corner_radius"
             android:title="@string/system_ui_control_center_media_control_progress_corner_radius"
             app:defaultValue="36"
@@ -230,7 +230,7 @@
             app:showSeekBarValue="true"
             app:stepValue="1" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:key="prefs_key_system_ui_island_media_control_progress_thickness"
             android:title="@string/system_ui_control_center_media_control_progress_thickness"
             app:defaultValue="6"

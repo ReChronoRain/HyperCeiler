@@ -26,7 +26,7 @@
             app:entries="@array/dialog_gravity"
             app:entryValues="@array/dialog_gravity_value" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:key="prefs_key_various_dialog_margin_horizontal"
             android:summary="@string/various_dialog_margin_horizontal_desc"
             android:title="@string/various_dialog_margin_horizontal"
@@ -37,7 +37,7 @@
             app:showSeekBarValue="true"
             app:stepValue="1" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:key="prefs_key_various_dialog_margin_bottom"
             android:summary="@string/various_dialog_margin_bottom_desc"
             android:title="@string/various_dialog_margin_bottom"
@@ -55,7 +55,7 @@
             android:title="@string/various_dialog_window_blur"
             app:defaultValue="false" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:dependency="prefs_key_various_dialog_window_blur"
             android:key="prefs_key_various_dialog_window_blur_radius"
             android:title="@string/various_dialog_window_blur_radius"

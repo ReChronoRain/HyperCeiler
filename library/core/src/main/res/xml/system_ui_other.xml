@@ -30,7 +30,7 @@
             android:summary="@string/system_ui_monet_overlay_custom_desc"
             android:title="@string/system_ui_monet_overlay_custom" />
 
-        <ColorPickerPreference
+        <fan.preference.ColorPickerPreference
             android:defaultValue="-1"
             android:dependency="prefs_key_system_ui_monet_overlay_custom"
             android:key="prefs_key_system_ui_monet_overlay_custom_color"
@@ -81,7 +81,7 @@
             android:key="prefs_key_system_showpct_title"
             android:title="@string/system_showpct_title" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:key="prefs_key_system_ui_others_showpct_top"
             android:summary="@string/system_ui_others_showpct_top_desc"
             android:title="@string/system_ui_others_showpct_top"

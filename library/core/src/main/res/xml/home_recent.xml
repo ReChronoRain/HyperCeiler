@@ -33,7 +33,7 @@
             android:summary="@string/home_recent_card_close_haptic_summary" />
         <Preference android:key="home_recent_haptic_effects"
             android:title="@string/home_recent_haptic_effects" android:summary="@string/home_recent_haptic_effects_summary" />
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:key="prefs_key_home_recent_card_haptic_strength"
             android:title="@string/home_recent_card_haptic_strength"
             android:summary="@string/home_recent_card_haptic_strength_summary"
@@ -55,7 +55,7 @@
             android:key="prefs_key_home_recent_show_launch"
             android:title="@string/home_recent_show_launch" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:dependency="prefs_key_home_recent_show_launch"
             android:key="prefs_key_home_recent_show_launch_size"
             android:title="@string/home_recent_show_launch_size"
@@ -68,7 +68,7 @@
             app:showSeekBarValue="true"
             app:stepValue="1" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:dependency="prefs_key_home_recent_show_launch"
             android:key="prefs_key_home_recent_show_launch_alpha"
             android:title="@string/home_recent_show_launch_alpha"
@@ -171,7 +171,7 @@
             android:key="prefs_key_home_recent_text"
             android:title="@string/home_recent_text" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:key="prefs_key_task_view_corners"
             android:title="@string/home_recent_task_view_card_rounded_corners"
             app:defaultValue="20"
@@ -180,7 +180,7 @@
             app:maxValue="180"
             app:stepValue="1" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:key="prefs_key_task_view_header_height"
             android:title="@string/home_recent_app_name_distance_task_view_card"
             app:defaultValue="40"
@@ -189,7 +189,7 @@
             app:maxValue="150"
             app:stepValue="1" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:key="prefs_key_task_view_header_horizontal_offset"
             android:title="@string/home_recent_card_header_horizontal_position"
             app:defaultValue="30"
@@ -198,7 +198,7 @@
             app:maxValue="150"
             app:stepValue="1" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:key="prefs_key_home_recent_animation_speed"
             android:title="@string/home_recent_animation_speed"
             app:defaultValue="100"
@@ -208,7 +208,7 @@
             app:minValue="10"
             app:stepValue="1" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:key="prefs_key_home_recent_task_view_height"
             android:title="@string/home_recent_task_view_height"
             app:defaultValue="52"
@@ -218,7 +218,7 @@
             app:minValue="30"
             app:stepValue="1" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:key="prefs_key_task_view_horizontal1"
             android:title="@string/home_recent_horizontal_task_view_card_size1"
             app:defaultValue="100"
@@ -228,7 +228,7 @@
             app:minValue="50"
             app:stepValue="1" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:key="prefs_key_task_view_horizontal2"
             android:title="@string/home_recent_horizontal_task_view_card_size2"
             app:defaultValue="100"
@@ -238,7 +238,7 @@
             app:minValue="50"
             app:stepValue="1" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:key="prefs_key_home_recent_vertical_task_view_card_size"
             android:title="@string/home_recent_vertical_task_view_card_size"
             app:defaultValue="100"
@@ -248,7 +248,7 @@
             app:minValue="50"
             app:stepValue="1" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:key="prefs_key_home_recent_text_size"
             android:title="@string/home_recent_text_size"
             app:defaultValue="14"
@@ -257,12 +257,12 @@
             app:maxValue="30"
             app:stepValue="1" />
 
-        <ColorPickerPreference
+        <fan.preference.ColorPickerPreference
             android:defaultValue="-1"
             android:key="prefs_key_home_recent_text_color"
             android:title="@string/home_recent_text_color" />
 
-        <ColorPickerPreference
+        <fan.preference.ColorPickerPreference
             android:defaultValue="-1"
             android:key="prefs_key_home_recent_freeform_background_color"
             android:title="@string/home_recent_freeform_background_color" />

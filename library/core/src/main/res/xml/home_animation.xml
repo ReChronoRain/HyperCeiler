@@ -12,7 +12,7 @@
             android:summary="@string/home_animation_open_rate_enable_desc"
             android:title="@string/home_animation_open_rate_enable" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:dependency="prefs_key_home_animation_open_rate_enable"
             android:key="prefs_key_home_animation_open_rate"
             android:summary="@string/home_animation_open_rate_desc"
@@ -35,7 +35,7 @@
             android:summary="@string/home_animation_recents_enable_desc"
             android:title="@string/home_animation_recents_enable" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:dependency="prefs_key_home_animation_recents_enable"
             android:key="prefs_key_home_animation_recents_rate"
             android:summary="@string/home_animation_open_rate_desc"

@@ -58,13 +58,13 @@
             android:key="prefs_key_system_ui_lock_screen_hyper_blur_button"
             android:title="@string/use_hyper_blur" />
 
-        <ColorPickerPreference
+        <fan.preference.ColorPickerPreference
             android:defaultValue="-1"
             android:dependency="prefs_key_system_ui_lock_screen_hyper_blur_button"
             android:key="prefs_key_system_ui_lock_screen_blur_button_bg_color"
             android:title="@string/system_ui_lock_screen_blur_button_bg_color" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:dependency="prefs_key_system_ui_lock_screen_blur_button"
             android:key="prefs_key_system_ui_lock_screen_blur_button_radius"
             android:title="@string/system_ui_lock_screen_blur_button_radius"
@@ -121,7 +121,7 @@
             android:key="prefs_key_system_ui_lock_screen_show_spacing_value"
             android:title="@string/system_ui_lock_screen_show_spacing" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:dependency="prefs_key_system_ui_lock_screen_show_spacing_value"
             android:key="prefs_key_system_ui_lock_screen_show_spacing"
             android:layout="@layout/miuix_preference_widget_seekbar_compat_no_title"
@@ -167,7 +167,7 @@
             android:key="prefs_key_system_ui_lock_screen_linkage_anim"
             android:title="@string/system_ui_lock_screen_linkage_anim" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:dependency="prefs_key_system_ui_lock_screen_linkage_anim"
             android:key="prefs_key_system_ui_lock_screen_linkage_anim_on"
             android:title="@string/system_ui_lock_screen_linkage_anim_on"
@@ -179,7 +179,7 @@
             app:dividerValue="100"
             app:stepValue="1" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:dependency="prefs_key_system_ui_lock_screen_linkage_anim"
             android:key="prefs_key_system_ui_lock_screen_linkage_anim_off"
             android:title="@string/system_ui_lock_screen_linkage_anim_off"

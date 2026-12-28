@@ -173,7 +173,7 @@
             android:summary="@string/system_settings_develop_speed_mode_desc"
             android:title="@string/system_settings_develop_speed_mode" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             app:defaultValue="100"
             android:key="prefs_key_system_settings_window_animation_scale"
             android:title="@string/system_settings_window_animation_scale"
@@ -185,7 +185,7 @@
             app:showSeekBarValue="true"
             app:stepValue="1" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             app:defaultValue="100"
             android:key="prefs_key_system_settings_transition_animation_scale"
             android:title="@string/system_settings_transition_animation_scale"
@@ -197,7 +197,7 @@
             app:showSeekBarValue="true"
             app:stepValue="1" />
 
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             app:defaultValue="100"
             android:key="prefs_key_system_settings_animator_duration_scale"
             android:title="@string/system_settings_animator_duration_scale"

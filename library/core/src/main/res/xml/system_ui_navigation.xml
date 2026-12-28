@@ -36,7 +36,7 @@
             android:title="@string/system_ui_navigation_custom" />
 
         <!--navigation_bar_height-->
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:dependency="prefs_key_system_ui_navigation_custom"
             android:key="prefs_key_system_ui_navigation_custom_height"
             android:title="@string/system_ui_navigation_custom_height"
@@ -48,7 +48,7 @@
             app:stepValue="1" />
 
         <!--navigation_bar_height_landscape-->
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:dependency="prefs_key_system_ui_navigation_custom"
             android:key="prefs_key_system_ui_navigation_custom_height_land"
             android:title="@string/system_ui_navigation_custom_height_land"
@@ -60,7 +60,7 @@
             app:stepValue="1" />
 
         <!--navigation_bar_frame_height-->
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:dependency="prefs_key_system_ui_navigation_custom"
             android:key="prefs_key_system_ui_navigation_frame_custom_height"
             android:title="@string/system_ui_navigation_frame_custom_height"
@@ -72,7 +72,7 @@
             app:stepValue="1" />
 
         <!--navigation_bar_frame_height_landscape-->
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             android:dependency="prefs_key_system_ui_navigation_custom"
             android:key="prefs_key_system_ui_navigation_frame_custom_height_land"
             android:title="@string/system_ui_navigation_frame_custom_height_land"
@@ -100,7 +100,7 @@
             android:title="@string/system_ui_navigation_handle_custom" />
 
         <!--navigation_handle_radius-->
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             app:defaultValue="185"
             android:dependency="prefs_key_system_ui_navigation_handle_custom"
             android:key="prefs_key_system_ui_navigation_handle_custom_thickness"
@@ -114,7 +114,7 @@
             app:stepValue="5" />
 
         <!--navigation_handle_bottom-->
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             app:defaultValue="600"
             android:dependency="prefs_key_system_ui_navigation_handle_custom"
             android:enabled="false"
@@ -129,7 +129,7 @@
             app:stepValue="5" />
 
         <!--navigation_home_handle_width-->
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             app:defaultValue="145"
             android:dependency="prefs_key_system_ui_navigation_handle_custom"
             android:enabled="false"
@@ -141,7 +141,7 @@
             app:showSeekBarValue="true" />
 
         <!--navigation_home_handle_width land-->
-        <SeekBarPreferenceCompat
+        <fan.preference.SeekBarPreferenceCompat
             app:defaultValue="254"
             android:dependency="prefs_key_system_ui_navigation_handle_custom"
             android:enabled="false"
@@ -153,14 +153,14 @@
             app:showSeekBarValue="true" />
 
         <!--navigation_bar_home_handle_dark_color-->
-        <ColorPickerPreference
+        <fan.preference.ColorPickerPreference
             android:defaultValue="-1"
             android:dependency="prefs_key_system_ui_navigation_handle_custom"
             android:key="prefs_key_system_ui_navigation_handle_custom_color_dark"
             android:title="@string/system_ui_navigation_handle_custom_color_dark" />
 
         <!--navigation_bar_home_handle_light_color-->
-        <ColorPickerPreference
+        <fan.preference.ColorPickerPreference
             android:defaultValue="-872415232"
             android:dependency="prefs_key_system_ui_navigation_handle_custom"
             android:key="prefs_key_system_ui_navigation_handle_custom_color"
