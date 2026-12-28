@@ -17,7 +17,7 @@ preference = "1.2.1"
 viewpager2 = "1.1.0"
 
 # UI Libraries
-miuix = "4.0.28.3"
+miuix = "4.0.28.4"
 
 # Xposed & Hooks
 xposed-api = "102.0.0"
