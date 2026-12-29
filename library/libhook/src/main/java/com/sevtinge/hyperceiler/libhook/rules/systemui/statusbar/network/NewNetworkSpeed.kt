@@ -85,9 +85,9 @@ object NewNetworkSpeed : BaseHook() {
     private val allHideLow by lazy {
         PrefsBridge.getBoolean("system_ui_statusbar_network_speed_hide_all")
     }
-    //  慢速水平
+    // 首次移动滑杆前可能没有配置值，默认值和范围与设置页一致。
     private val lowLevel by lazy {
-        PrefsBridge.getInt("system_ui_statusbar_network_speed_hide_slow", 1) * 1024
+        PrefsBridge.getInt("system_ui_statusbar_network_speed_hide_slow", 64).coerceIn(1, 2048) * 1024L
     }
     // 交换图标与网速位置
     private val swapPlaces by lazy {
