@@ -46,6 +46,12 @@ object NewShowVolumePct {
         val volumePanelViewControllerClazz by lazy {
             loadClass("com.android.systemui.miui.volume.VolumePanelViewController", classLoader)
         }
+        if (isMoreHyperOSVersion(4f)) {
+            VolumePanelLevel.resolve(volumePanelViewControllerClazz)?.let { level ->
+                hookPanel(volumePanelViewControllerClazz, level)
+                return
+            }
+        }
         val volumePanelViewControllerListener by lazy {
             if (isMoreHyperOSVersion(3f)) {
                 loadClass($$"miui.systemui.controlcenter.panel.main.volume.VolumeSliderController$seekBarListener$1", classLoader)
@@ -63,6 +69,76 @@ object NewShowVolumePct {
 
         mVolumeDisable(volumePanelViewControllerClazz)
         onProgressChanged(volumePanelViewControllerListener, mSupportSV)
+    }
+
+    private fun hookPanel(type: Class<*>, level: VolumePanelLevel) {
+        // 仅呼出面板时滑块不会变化，在面板出现后读取当前音频流。
+        val show = type.findMethod { name("showVolumePanelH") }
+        val dismiss = type.findMethod { name("dismissH") }
+        show.createAfterHook { showPanel(it.thisObjectOrNull, level) }
+        dismiss.createAfterHook { dismissPanel(it.thisObjectOrNull) }
+        type.declaredMethods.firstOrNull {
+            it.name == "updateVolumeColumnSliderH" && it.parameterCount == 3
+        }?.createAfterHook { param ->
+            param.thisObjectOrNull?.let { updatePanel(it, level, param.args[0]) }
+        }
+        val listener = type.declaredClasses.firstOrNull { it.simpleName == "VolumeSeekBarChangeListener" }
+        listener?.declaredMethods?.firstOrNull {
+            it.name == "onProgressChanged" && it.parameterCount == 3
+        }?.createAfterHook { param ->
+            if (param.args[2] == true) {
+                updateProgress(param.thisObjectOrNull, level, param.args[0] as? SeekBar, param.args[1] as? Int)
+            }
+        }
+    }
+
+    private fun showPanel(panel: Any?, level: VolumePanelLevel) {
+        if (panel == null) return
+        val host = panel.getObjectFieldOrNull("mVolumePanelView") as? FrameLayout
+            ?: (panel.getObjectFieldOrNull("mVolumeView") as? View)?.parent as? FrameLayout
+            ?: return
+        val label = mPct
+        if (label != null && (label.tag != 3 || label.parent !== host)) return
+        initPct(host, 3)
+        updatePanel(panel, level)
+    }
+
+    private fun dismissPanel(panel: Any?) {
+        if (panel == null) return
+        val label = mPct ?: return
+        if (label.tag != 3 || label.parent == null) return
+        if (label.parent === panel.getObjectFieldOrNull("mVolumePanelView") ||
+            label.parent === (panel.getObjectFieldOrNull("mVolumeView") as? View)?.parent
+        ) removePct(label)
+    }
+
+    private fun updateProgress(listener: Any?, level: VolumePanelLevel, bar: SeekBar?, progress: Int?) {
+        if (listener == null || bar == null) return
+        val panel = listener.getObjectFieldOrNull("this$0") ?: return
+        val column = listener.getObjectFieldOrNull("mColumn") ?: return
+        updatePanel(panel, level, column, progress, bar.max)
+    }
+
+    @SuppressLint("SetTextI18n")
+    private fun updatePanel(
+        panel: Any, level: VolumePanelLevel, changed: Any? = null,
+        progress: Int? = null, maximum: Int = 0
+    ) {
+        val label = mPct ?: return
+        if (label.tag != 3) return
+        val percent = runCatching {
+            level.active(panel)?.let { active ->
+                if (changed != null && changed !== active) return
+                level.percent(active, mSupportSV, progress, maximum)
+            }
+        }.getOrNull()
+        if (percent == null) {
+            label.visibility = View.GONE
+            return
+        }
+        val text = "$percent%"
+        if (label.text != text) label.text = text
+        label.visibility = View.VISIBLE
     }
 
     private fun mVolumeDisable(clazz: Class<*>) {
