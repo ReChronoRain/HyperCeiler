@@ -6,6 +6,7 @@ import android.widget.SeekBar;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.util.function.BiPredicate;
 
 /** 只匹配通知中心公开的媒体接口，复用系统的拖动监听器。 */
 final class MediaRenderBridge {
@@ -13,27 +14,37 @@ final class MediaRenderBridge {
     private static final String LISTENER =
         "com.android.systemui.media.controls.ui.viewmodel.SeekBarViewModel$SeekBarChangeListener";
 
+    final Method attach;
+    final Method detach;
+    final Method render;
+    private final Field holder;
+    private final Field state;
+    private final Field animating;
+    private final Field source;
+    private final Field listener;
+    private final Field scrubbing;
+    private final BiPredicate<Object, Object> sameInstance;
+    private final Bars bars;
+
     interface Bars {
         /** 仅在绑定成功且系统监听器可用时创建进度条。 */
         SeekBar resolve(Object holder, boolean create);
     }
 
-    final Method attach, detach, render;
-    private final Field holder, state, animating, source, listener, scrubbing;
-    private final Bars bars;
-
-    static MediaRenderBridge probe(Class<?> controller, Bars bars) {
+    static MediaRenderBridge probe(Class<?> controller, BiPredicate<Object, Object> sameInstance, Bars bars) {
         if (controller == null || bars == null || !controller.getName().equals(BASE + "MiuiMediaViewControllerImpl")) {
             return null;
         }
         try {
-            return new MediaRenderBridge(controller, bars);
+            return new MediaRenderBridge(controller, sameInstance, bars);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
             return null;
         }
     }
 
-    private MediaRenderBridge(Class<?> cls, Bars bars) throws ReflectiveOperationException {
+    private MediaRenderBridge(Class<?> cls, BiPredicate<Object, Object> sameInstance, Bars bars)
+            throws ReflectiveOperationException {
+        this.sameInstance = sameInstance;
         this.bars = bars;
         holder = cls.getField("holder");
         state = cls.getField("seekBarRenderState");
@@ -74,7 +85,7 @@ final class MediaRenderBridge {
             return null;
         }
         try {
-            if (holder.get(owner) != argument) {
+            if (!sameInstance.test(holder.get(owner), argument)) {
                 return null;
             }
             SeekBar nativeBar = (SeekBar) source.get(argument);
@@ -105,7 +116,7 @@ final class MediaRenderBridge {
             return;
         }
         try {
-            if (animating.getBoolean(owner) || state.get(owner) != argument) {
+            if (animating.getBoolean(owner) || !sameInstance.test(state.get(owner), argument)) {
                 return;
             }
             Object current = holder.get(owner);
