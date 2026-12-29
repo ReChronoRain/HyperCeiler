@@ -1814,6 +1814,10 @@ object BatteryDetailIndicator : BaseHook() {
             } else {
                 ViewGroup.LayoutParams.WRAP_CONTENT
             }
+            // 澎湃 OS 4 的右侧控制器会套用图标高度，电池详情需要按行距和内边距测量。
+            if (fromController && lp.height > 0 && isMoreHyperOSVersion(4f)) {
+                lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
+            }
             iconView.layoutParams = lp
 
             val childWidth = if (hasFixedWidth) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT
