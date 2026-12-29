@@ -1,4 +1,6 @@
 <resources>
+    <color name="diagnostic_title">@color/item_view_title_color_dark</color>
+    <color name="diagnostic_summary">@color/item_view_summary_color_dark</color>
     <color name="diagnostic_accent">#8FB8FF</color>
     <color name="diagnostic_verified">#83CDA6</color>
     <color name="diagnostic_abnormal">#EDB17D</color>

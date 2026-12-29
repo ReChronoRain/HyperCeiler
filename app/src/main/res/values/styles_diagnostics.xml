@@ -25,7 +25,7 @@
         <item name="android:layout_marginTop">5dp</item>
         <item name="android:gravity">center</item>
         <item name="android:textSize">11sp</item>
-        <item name="android:textColor">?itemViewSummaryTextColor</item>
+        <item name="android:textColor">@color/diagnostic_summary</item>
         <item name="android:includeFontPadding">false</item>
         <item name="android:importantForAccessibility">no</item>
     </style>
