@@ -34,6 +34,8 @@ import com.sevtinge.hyperceiler.common.utils.PrefsBridge
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
 import com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isHyperOSVersion
 
+private const val COLOR_RESOURCE_TYPE = "color"
+
 /** 设置页和手机管家共用相同的资源判定。 */
 object SidebarLineColors {
     /** 提供原始颜色的手机管家包名。 */
@@ -51,7 +53,7 @@ object SidebarLineColors {
         return try {
             val names = arrayOf(BASE, "${BASE}_dark", "${BASE}_light")
             IntArray(names.size) { index ->
-                val id = res.getIdentifier(names[index], "color", PACKAGE)
+                val id = res.getIdentifier(names[index], COLOR_RESOURCE_TYPE, PACKAGE)
                 if (id == 0 || res.getResourcePackageName(id) != PACKAGE) return null
                 res.getColor(id, null)
             }
@@ -61,9 +63,14 @@ object SidebarLineColors {
     }
 }
 
-/** 在手机管家初始化侧栏提示线时同步画笔和动画颜色。 */
+/**
+ * 在手机管家初始化侧栏提示线时同步画笔和动画颜色。
+ *
+ * 只使用提示线自身的访问器，避免误改描边和其他同色控件。仅当画笔仍用原色时同步换色，
+ * 以保留宿主的透明状态。注册失败时允许按资源名回退，其他错误继续交给调用方。
+ * 调试版仅记录固定阶段，不记录颜色、设置内容、包名或异常文本。
+ */
 object SidebarLineCustom : BaseHook() {
-    // 调试版仅记录固定阶段，绝不记录颜色、设置内容、包名或异常文本。
     private fun stage(code: String) {
         if (BuildConfig.DEBUG) Log.i("HCTargetPath", "LINE $code")
     }
@@ -89,8 +96,7 @@ object SidebarLineCustom : BaseHook() {
         }
     }
 
-    /** 同步动画起点和画笔，只改仍为原色的画笔，保留原生透明态。 */
-    private fun Palette.applyInitial(line: Any?, getColor: Method, setColor: Method, getPaint: Method) {
+    private fun Palette.syncInitialPaintAndAnimationColor(line: Any?, getColor: Method, setColor: Method, getPaint: Method) {
         try {
             val color = getColor.invoke(null, line) as Int
             val paint = getPaint.invoke(null, line) as? Paint ?: return
@@ -104,8 +110,7 @@ object SidebarLineCustom : BaseHook() {
         }
     }
 
-    /** 只接受提示线自身的颜色访问器，避开描边画笔和其他同色控件。 */
-    private fun accessor(owner: Class<*>, result: Class<*>, vararg args: Class<*>): Method? =
+    private fun findUniqueStaticAccessor(owner: Class<*>, result: Class<*>, vararg args: Class<*>): Method? =
         owner.declaredMethods.singleOrNull {
             Modifier.isStatic(it.modifiers) && it.returnType == result && it.parameterTypes.contentEquals(args)
         }?.apply { isAccessible = true }
@@ -135,9 +140,9 @@ object SidebarLineCustom : BaseHook() {
             val hasContext = args.size == 3 && args[0] == Context::class.java
             hasContext && args[1] == int && args[2].name.startsWith(SIDEBAR)
         } ?: return declined("NO_CONSTRUCTOR")
-        val getColor = accessor(owner, int, owner) ?: return declined("NO_GET_COLOR")
-        val setColor = accessor(owner, Void.TYPE, owner, int) ?: return declined("NO_SET_COLOR")
-        val getPaint = accessor(owner, Paint::class.java, owner) ?: return declined("NO_GET_PAINT")
+        val getColor = findUniqueStaticAccessor(owner, int, owner) ?: return declined("NO_GET_COLOR")
+        val setColor = findUniqueStaticAccessor(owner, Void.TYPE, owner, int) ?: return declined("NO_SET_COLOR")
+        val getPaint = findUniqueStaticAccessor(owner, Paint::class.java, owner) ?: return declined("NO_GET_PAINT")
         // 颜色动画仅在目标改变时启动。排除 Drawable.setAlpha，不拦截逐帧绘制。
         val update = owner.declaredMethods.singleOrNull {
             val instanceMethod = !Modifier.isStatic(it.modifiers) && it.name != "setAlpha"
@@ -155,7 +160,7 @@ object SidebarLineCustom : BaseHook() {
                         stage("NO_TABLE")
                         return
                     }
-                    palette.applyInitial(param.thisObject, getColor, setColor, getPaint)
+                    palette.syncInitialPaintAndAnimationColor(param.thisObject, getColor, setColor, getPaint)
                 }
             }) ?: return declined("NO_HANDLE")
         var installed = false
@@ -184,13 +189,13 @@ object SidebarLineCustom : BaseHook() {
         val base = SidebarLineColors.BASE
         if (!isHyperOSVersion(4f)) {
             stage("OLD_OS")
-            setResReplacement(pkg, "color", base, default)
-            setResReplacement(pkg, "color", "${base}_dark", light)
-            setResReplacement(pkg, "color", "${base}_light", dark)
+            setResReplacement(pkg, COLOR_RESOURCE_TYPE, base, default)
+            setResReplacement(pkg, COLOR_RESOURCE_TYPE, "${base}_dark", light)
+            setResReplacement(pkg, COLOR_RESOURCE_TYPE, "${base}_light", dark)
             return
         }
 
-        if (tryDrawable(intArrayOf(default, dark, light))) return
+        if (installDrawableOrAllowFallback(intArrayOf(default, dark, light))) return
         stage("WAIT_APP")
         var registered = false
         runOnApplicationAttach { context ->
@@ -201,16 +206,15 @@ object SidebarLineCustom : BaseHook() {
                 if (original != null) {
                     registered = true
                     // 未识别的组件保留按资源名称替换的路径。
-                    setObjectReplacement(pkg, "color", base, default)
-                    setObjectReplacement(pkg, "color", "${base}_dark", dark)
-                    setObjectReplacement(pkg, "color", "${base}_light", light)
+                    setObjectReplacement(pkg, COLOR_RESOURCE_TYPE, base, default)
+                    setObjectReplacement(pkg, COLOR_RESOURCE_TYPE, "${base}_dark", dark)
+                    setObjectReplacement(pkg, COLOR_RESOURCE_TYPE, "${base}_light", light)
                 }
             }
         }
     }
 
-    /** 外部注册失败时保留资源回退，其他错误交还调用方。 */
-    private fun tryDrawable(selected: IntArray): Boolean =
+    private fun installDrawableOrAllowFallback(selected: IntArray): Boolean =
         runCatching { installDrawable(selected) }.getOrElse { failure ->
             when (failure) {
                 is LinkageError -> declined("TYPE_ERROR")
