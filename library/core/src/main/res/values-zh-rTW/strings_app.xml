@@ -348,7 +348,7 @@
     <string name="link_open_mode_mi">小米瀏覽器</string>
     <string name="app_sort_running">預設排序</string>
     <string name="app_sort_name">應用程式名稱</string>
-    <string name="app_sort_frequency">使用頻率</string>
+    <string name="app_sort_frequency">最近使用時間</string>
     <string name="app_sort_storage">儲存空間佔用</string>
     <string name="app_sort_install">安裝時間</string>
     <string name="array_pa_blur_official">官方預設糢糊效果</string>

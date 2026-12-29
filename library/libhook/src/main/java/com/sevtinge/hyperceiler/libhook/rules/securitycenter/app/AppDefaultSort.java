@@ -22,67 +22,60 @@ import android.os.Bundle;
 
 import androidx.fragment.app.Fragment;
 
-import com.sevtinge.hyperceiler.common.log.XposedLog;
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
 import com.sevtinge.hyperceiler.libhook.base.BaseHook;
 
 import java.lang.reflect.Field;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 import io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam;
 import io.github.lingqiqi5211.ezhooktool.xposed.java.IMethodHook;
 
 public class AppDefaultSort extends BaseHook {
-
-    private Class<?> mAppManagerCls;
-    private volatile String fragCls = null;
-    private final AtomicBoolean mFragmentHooked = new AtomicBoolean(false);
+    private static final String MANAGE_FRAGMENT = "com.miui.appmanager.fragment.ManageFragment";
 
     @Override
     public void init() {
+        Class<?> activity = findClassIfExists("com.miui.appmanager.AppManagerMainActivity");
+        if (activity == null) return;
 
-        mAppManagerCls = findClassIfExists("com.miui.appmanager.AppManagerMainActivity");
-        if (mAppManagerCls == null) return;
-
-        final Class<?> fragXCls = findClassIfExists("androidx.fragment.app.Fragment");
-
-        findAndHookMethod(mAppManagerCls, "onCreate", Bundle.class, new IMethodHook() {
+        IMethodHook applyOrder = new IMethodHook() {
             @Override
             public void before(HookParam param) {
                 param.getArgs()[0] = checkBundle((Bundle) param.getArgs()[0]);
-                if (mFragmentHooked.get()) {
-                    return;
-                }
-                String resolvedFragCls = fragCls;
-                if (resolvedFragCls == null) {
-                    Field[] fields = param.getThisObject().getClass().getDeclaredFields();
-                    for (Field field : fields) {
-                        if (Fragment.class.isAssignableFrom(field.getType()) || (fragXCls != null && fragXCls.isAssignableFrom(field.getType()))) {
-                            resolvedFragCls = field.getType().getCanonicalName();
-                            fragCls = resolvedFragCls;
-                            break;
-                        }
-                    }
-                }
-                if (resolvedFragCls != null && mFragmentHooked.compareAndSet(false, true)) {
-                    hookAllMethods(resolvedFragCls, "onActivityCreated", new IMethodHook() {
-                        @Override
-                        public void before(final HookParam param) {
-                            try {
-                                param.getArgs()[0] = checkBundle((Bundle) param.getArgs()[0]);
-                            } catch (Throwable t) {
-                                XposedLog.e(TAG, getPackageName(), "", t);
-                            }
-                        }
-                    });
-                }
             }
-        });
+        };
+        findAndHookMethod(activity, "onCreate", Bundle.class, applyOrder);
+        Class<?> fragment = resolveFragment(activity);
+        if (fragment != null) {
+            findAndHookMethod(fragment, "onActivityCreated", Bundle.class, applyOrder);
+        }
+    }
+
+    private static Class<?> resolveFragment(Class<?> activity) {
+        // 部分版本同时声明两种页面。只有管理页读取排序状态，不能依赖反射字段顺序。
+        Class<?> hostFragment = findClassIfExists("androidx.fragment.app.Fragment");
+        Class<?> fallback = null;
+        for (Field field : activity.getDeclaredFields()) {
+            Class<?> type = field.getType();
+            if (!Fragment.class.isAssignableFrom(type)
+                    && (hostFragment == null || !hostFragment.isAssignableFrom(type))) continue;
+            if (type == Fragment.class || type == hostFragment) continue;
+            try {
+                type.getDeclaredMethod("onActivityCreated", Bundle.class);
+            } catch (NoSuchMethodException | LinkageError ignored) {
+                continue;
+            }
+            if (MANAGE_FRAGMENT.equals(type.getName())) return type;
+            if (fallback == null) fallback = type;
+        }
+        return fallback;
     }
 
     public static Bundle checkBundle(Bundle bundle) {
-        if (bundle == null) bundle = new Bundle();
         int order = PrefsBridge.getStringAsInt("security_center_app_default_sort", 0);
+        if (order < 1 || order > 4) return bundle;
+        if (bundle == null) bundle = new Bundle();
+        // 不同手机管家版本分别使用这两种键名。
         bundle.putInt("current_sory_type", order - 1);
         bundle.putInt("current_sort_type", order - 1);
         return bundle;
