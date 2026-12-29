@@ -19,24 +19,20 @@
 package com.sevtinge.hyperceiler.libhook.rules.securityadd;
 
 import com.sevtinge.hyperceiler.libhook.base.BaseHook;
-import com.sevtinge.hyperceiler.libhook.utils.hookapi.dexkit.IDexKit;
 
 import org.json.JSONObject;
-import org.luckypray.dexkit.DexKitBridge;
 import org.luckypray.dexkit.query.FindMethod;
 import org.luckypray.dexkit.query.matchers.MethodMatcher;
-import org.luckypray.dexkit.result.MethodData;
-import org.luckypray.dexkit.result.base.BaseData;
 
 import java.lang.reflect.Method;
 
 import io.github.libxposed.api.XposedInterface;
 
 public class DisableGameBoosterAds extends BaseHook {
+    private static final String REGION_KEY = "is_international";
+    private static final ThreadLocal<Boolean> IN_CONFIG = new ThreadLocal<>();
     private Method mIsInternationalMethod;
     private Method mXunyouMethod;
-
-    private static final ThreadLocal<Boolean> sInIsInternational = new ThreadLocal<>();
 
     @Override
     protected boolean useDexKit() {
@@ -45,50 +41,42 @@ public class DisableGameBoosterAds extends BaseHook {
 
     @Override
     protected boolean initDexKit() {
-        mIsInternationalMethod = requiredMember("IsInternational", new IDexKit() {
-            @Override
-            public BaseData dexkit(DexKitBridge bridge) throws ReflectiveOperationException {
-                MethodData methodData = bridge.findMethod(FindMethod.create()
-                        .matcher(MethodMatcher.create()
-                                .usingStrings("is_international")
-                        )).singleOrNull();
-                return methodData;
-            }
-        });
-        mXunyouMethod = requiredMember("Xunyou", new IDexKit() {
-            @Override
-            public BaseData dexkit(DexKitBridge bridge) throws ReflectiveOperationException {
-                MethodData methodData = bridge.findMethod(FindMethod.create()
-                        .matcher(MethodMatcher.create()
-                                .usingStrings("gt_xunyou_net_privacy_alter_not_show")
-                        )).singleOrNull();
-                return methodData;
-            }
-        });
-        return true;
+        // 部分版本没有加速器的新用户弹窗。两个入口独立查找，不能因缺少一个而跳过另一个。
+        mIsInternationalMethod = optionalMember("IsInternational", bridge -> bridge.findMethod(FindMethod.create()
+            .matcher(MethodMatcher.create().usingStrings(REGION_KEY))).singleOrNull());
+        mXunyouMethod = optionalMember("XunyouDialog", bridge -> bridge.findMethod(FindMethod.create()
+            .matcher(MethodMatcher.create().usingStrings("gt_xunyou_net_privacy_alter_not_show")
+                .returnType(void.class))).singleOrNull());
+        return mIsInternationalMethod != null || mXunyouMethod != null;
+    }
+
+    static Object writeFlag(XposedInterface.Chain chain) throws Throwable {
+        // 同一配置还写入显卡能力。只替换地区标志，不改调用方持有的参数列表。
+        if (REGION_KEY.equals(chain.getArg(0)) && Boolean.TRUE.equals(IN_CONFIG.get())
+                && !Boolean.TRUE.equals(chain.getArg(1))) {
+            return chain.proceed(new Object[]{REGION_KEY, true});
+        }
+        return chain.proceed();
+    }
+
+    static Object withConfig(XposedInterface.Chain chain) throws Throwable {
+        // 嵌套调用沿用外层状态，只有最外层退出时清理，异常路径同样生效。
+        if (Boolean.TRUE.equals(IN_CONFIG.get())) return chain.proceed();
+        IN_CONFIG.set(true);
+        try {
+            return chain.proceed();
+        } finally {
+            IN_CONFIG.remove();
+        }
     }
 
     @Override
     public void init() {
-        findAndChainMethod(JSONObject.class, "put",
-            String.class, boolean.class,
-            (XposedInterface.Hooker) chain -> {
-                if (Boolean.TRUE.equals(sInIsInternational.get())) {
-                    chain.getArgs().set(1, true);
-                }
-                return chain.proceed();
-            }
-        );
-
-        chain(mIsInternationalMethod, chain -> {
-            sInIsInternational.set(true);
-            try {
-                return chain.proceed();
-            } finally {
-                sInIsInternational.remove();
-            }
-        });
-
-        chain(mXunyouMethod, chain -> null);
+        if (mIsInternationalMethod != null) {
+            findAndChainMethod(JSONObject.class, "put", String.class, boolean.class,
+                (XposedInterface.Hooker) DisableGameBoosterAds::writeFlag);
+            chain(mIsInternationalMethod, DisableGameBoosterAds::withConfig);
+        }
+        if (mXunyouMethod != null) chain(mXunyouMethod, chain -> null);
     }
 }
