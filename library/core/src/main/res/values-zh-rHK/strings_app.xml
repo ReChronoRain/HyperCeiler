@@ -1473,6 +1473,7 @@
     <string name="trustservice_disable_mrm_desc">試驗性功能，不得使用此功能進行違反當地及國家法律條文規定的行為</string>
     <!--Weather-->
     <string name="weather">天氣</string>
+    <string name="weather_runtime_tips">修改後請重新啟動天氣應用程式。天氣亦會根據裝置效能選擇動畫等級。只有部分天氣版本支援卡片樣式及進階材質。</string>
     <string name="weather_device_level_title">動畫等級</string>
     <string name="weather_device_level_title_low">低</string>
     <string name="weather_device_level_title_middle">中</string>
