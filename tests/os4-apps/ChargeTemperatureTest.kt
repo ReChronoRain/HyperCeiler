@@ -8,10 +8,13 @@ import com.sevtinge.hyperceiler.libhook.rules.securitycenter.battery.ChargeTempe
 import java.util.Locale
 import kotlin.concurrent.thread
 
+/** 用同名测试类模拟混淆后的温度方法及干扰方法。 */
 object ChargeProtectFragment {
     @JvmStatic private fun renamed(c: Context) = c.toString()
     @JvmStatic private fun other(c: Context) = c.toString()
     @JvmStatic @JvmSynthetic private fun wrapper(c: Context) = renamed(c)
+
+    /** 公开方法即使参数相同也不应被选中。 */
     @JvmStatic fun exposed(c: Context) = c.toString()
     @JvmStatic private fun wrong(c: String) = c
     private fun member(c: Context) = c.toString()
@@ -103,6 +106,7 @@ private fun checkLifecycle() {
     check(context.receivers.isEmpty() && context.removals == context.registrations && errors.isEmpty())
 }
 
+/** 检查温度方法识别、读数边界和页面订阅的释放。 */
 fun main() {
     checkSelection()
     checkReading()
