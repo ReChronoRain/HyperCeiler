@@ -63,7 +63,7 @@ internal class MediaButtonSizeOS4(main: Int, custom: Int) : BaseHook() {
                 if (Looper.myLooper() !== Looper.getMainLooper()) return
                 val button = param.args.firstOrNull() as? ImageButton ?: return
                 val receiver = param.thisObject
-                try {
+                runCatching {
                     // 共享绑定器也处理超级岛。必须能确认当前按钮属于通知面板。
                     if (shared && receiver.getObjectFieldOrNull("island") != false) return
                     val main = if (shared) {
@@ -74,7 +74,9 @@ internal class MediaButtonSizeOS4(main: Int, custom: Int) : BaseHook() {
                         isStandard(button)
                     }
                     session.bind(button, if (main) mainSize else customSize)
-                } catch (error: RuntimeException) {
+                }.onFailure { error ->
+                    // 保留运行时异常兜底，其他错误仍交给宿主处理。
+                    if (error !is RuntimeException) throw error
                     debugCallbackError("通知面板媒体动作绑定", error)
                 }
             }
@@ -137,8 +139,11 @@ internal class MediaButtonSizeOS4(main: Int, custom: Int) : BaseHook() {
             val drawable = button.drawable ?: return
             val width = button.width - button.paddingLeft - button.paddingRight
             val height = button.height - button.paddingTop - button.paddingBottom
-            if (width <= 0 || height <= 0 || drawable.intrinsicWidth <= 0 || drawable.intrinsicHeight <= 0) return
-            val from = RectF(0f, 0f, drawable.intrinsicWidth.toFloat(), drawable.intrinsicHeight.toFloat())
+            if (width <= 0 || height <= 0) return
+            val sourceWidth = drawable.intrinsicWidth
+            val sourceHeight = drawable.intrinsicHeight
+            if (sourceWidth <= 0 || sourceHeight <= 0) return
+            val from = RectF(0f, 0f, sourceWidth.toFloat(), sourceHeight.toFloat())
             val x = (width - size) / 2f
             val y = (height - size) / 2f
             val matrix = Matrix()
