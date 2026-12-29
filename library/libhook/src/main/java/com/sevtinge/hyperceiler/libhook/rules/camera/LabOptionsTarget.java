@@ -21,9 +21,12 @@ final class LabOptionsTarget {
 
     static LabOptionsTarget resolve(int version, ClassLoader loader) {
         try {
+            // 只解析当前版本对应的固定类，延迟初始化以保留首次属性读取的时机。
             return switch (version) {
-                case 670006204 -> match(loader, "Vr.g", "Va.d", "A", "As");
-                case 660005705 -> match(loader, "ur.g", "Qa.b", "z", "yq");
+                case 670006204 -> match(loader, Class.forName("Vr.g", false, loader),
+                    Class.forName("Va.d", false, loader), "A", "As");
+                case 660005705 -> match(loader, Class.forName("ur.g", false, loader),
+                    Class.forName("Qa.b", false, loader), "z", "yq");
                 default -> null;
             };
         } catch (ReflectiveOperationException | LinkageError | SecurityException unavailable) {
@@ -31,11 +34,8 @@ final class LabOptionsTarget {
         }
     }
 
-    private static LabOptionsTarget match(ClassLoader loader, String reader, String flags,
+    private static LabOptionsTarget match(ClassLoader loader, Class<?> props, Class<?> cache,
                                            String field, String builder) throws ReflectiveOperationException {
-        // 定位属性读取方法时避免提前初始化缓存。
-        Class<?> props = Class.forName(reader, false, loader);
-        Class<?> cache = Class.forName(flags, false, loader);
         Class<?> ui = Class.forName("com.android.camera.CameraPreferenceActivity", false, loader);
         Method property = props.getDeclaredMethod("c", String.class, boolean.class);
         Method buildTabs = ui.getDeclaredMethod(builder, Bundle.class);
