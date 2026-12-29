@@ -56,22 +56,20 @@ public class FixTilesList extends BaseHook {
             String original = (String) invocation.proceed();
             String fixed = resolveFixedTiles(invocation.getThisObject());
             if (fixed == null || fixed.isEmpty()) return original;
-            if (original == null || original.isEmpty()) return fixed;
-
-            // 保留自定义磁贴（如 TileUtils 追加的 custom_*）而不覆盖
+            // 优先保留原有顺序，也保留名称不带 custom_ 前缀的新增磁贴。
+            // 编辑页仍由系统的 TileQueryHelper 过滤不可用磁贴。
             Set<String> existing = new LinkedHashSet<>();
-            for (String spec : fixed.split(",")) {
-                String trimmed = spec.trim();
-                if (!trimmed.isEmpty()) existing.add(trimmed);
-            }
-            for (String spec : original.split(",")) {
-                String trimmed = spec.trim();
-                if (trimmed.startsWith("custom_")) {
-                    existing.add(trimmed);
-                }
-            }
+            if (original != null) appendSpecs(existing, original);
+            appendSpecs(existing, fixed);
             return String.join(",", existing);
         }) != null;
+    }
+
+    private static void appendSpecs(Set<String> target, String csv) {
+        for (String item : csv.split(",")) {
+            String spec = item.trim();
+            if (!spec.isEmpty()) target.add(spec);
+        }
     }
 
     private String resolveFixedTiles(Object hostAdapter) {
