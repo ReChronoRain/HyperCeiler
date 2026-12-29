@@ -81,10 +81,10 @@ public class NavigationCustom extends BaseHook {
             if (type == null) continue;
             try {
                 Method build = type.getDeclaredMethod("getBarLayoutParamsForRotation", int.class);
-                Field context = type.getDeclaredField("mContext");
+                Field context = findFieldIfExists(type, "mContext");
+                if (context == null || context.getDeclaringClass() != type) continue;
                 if (build.getReturnType() != WindowManager.LayoutParams.class
                     || !Context.class.isAssignableFrom(context.getType())) continue;
-                context.setAccessible(true);
                 hookMethod(build, new IMethodHook() {
                     @Override public void after(HookParam param) {
                         try {

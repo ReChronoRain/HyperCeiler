@@ -23,30 +23,8 @@ final class NavigationBarLayout {
 
     static void apply(WindowManager.LayoutParams layout, Display display, int requested,
                       float density, float insetDp, float frameDp) throws ReflectiveOperationException {
-        if (display == null || display.getDisplayId() != Display.DEFAULT_DISPLAY
-            || layout.width != WindowManager.LayoutParams.MATCH_PARENT || layout.height < 0
-            || (layout.gravity & Gravity.VERTICAL_GRAVITY_MASK) != Gravity.BOTTOM
-            || !Float.isFinite(density) || density <= 0
-            || !(insetDp >= 0 && insetDp <= 100 && frameDp >= 0 && frameDp <= 100)) return;
-
-        Point size = new Point();
-        int current = display.getRotation();
-        display.getRealSize(size);
-        if (display.getRotation() != current || !landscape(size.x, size.y, current, requested)) return;
-
-        // 按类型定位唯一的导航栏，保留其他手势区域。
-        Field providers = WindowManager.LayoutParams.class.getField("providedInsets");
-        if (!(providers.get(layout) instanceof Object[] entries)) return;
-        Object navigation = null;
-        for (Object entry : entries) {
-            if (entry == null) continue;
-            Method type = entry.getClass().getMethod("getType");
-            if (type.getReturnType() != int.class) return;
-            if ((int) type.invoke(entry) == WindowInsets.Type.navigationBars()) {
-                if (navigation != null) return;
-                navigation = entry;
-            }
-        }
+        if (!supportsLayout(layout, display, requested, density, insetDp, frameDp)) return;
+        Object navigation = findNavigation(layout);
         if (navigation == null) return;
         Class<?> provider = navigation.getClass();
         Object value = provider.getMethod("getInsetsSize").invoke(navigation);
@@ -57,5 +35,36 @@ final class NavigationBarLayout {
             provider.getMethod("setInsetsSize", Insets.class).invoke(navigation, Insets.of(0, 0, 0, inset));
         }
         layout.height = frame;
+    }
+
+    private static boolean supportsLayout(WindowManager.LayoutParams layout, Display display, int requested,
+                                          float density, float insetDp, float frameDp) {
+        if (display == null || display.getDisplayId() != Display.DEFAULT_DISPLAY
+            || layout.width != WindowManager.LayoutParams.MATCH_PARENT || layout.height < 0
+            || (layout.gravity & Gravity.VERTICAL_GRAVITY_MASK) != Gravity.BOTTOM
+            || !Float.isFinite(density) || density <= 0
+            || !(insetDp >= 0 && insetDp <= 100 && frameDp >= 0 && frameDp <= 100)) return false;
+
+        Point size = new Point();
+        int current = display.getRotation();
+        display.getRealSize(size);
+        return display.getRotation() == current && landscape(size.x, size.y, current, requested);
+    }
+
+    private static Object findNavigation(WindowManager.LayoutParams layout) throws ReflectiveOperationException {
+        // 按类型定位唯一的导航栏，保留其他手势区域。
+        Field providers = WindowManager.LayoutParams.class.getField("providedInsets");
+        if (!(providers.get(layout) instanceof Object[] entries)) return null;
+        Object navigation = null;
+        for (Object entry : entries) {
+            if (entry == null) continue;
+            Method type = entry.getClass().getMethod("getType");
+            if (type.getReturnType() != int.class) return null;
+            if ((int) type.invoke(entry) == WindowInsets.Type.navigationBars()) {
+                if (navigation != null) return null;
+                navigation = entry;
+            }
+        }
+        return navigation;
     }
 }
