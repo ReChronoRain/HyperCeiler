@@ -84,23 +84,35 @@ inline bool folder_return_site(std::span<const uint32_t> body, unsigned rn,
 // Select CENTER_HORIZONTAL (gravity masked to 1), not RIGHT (5).
 // Check the branch's common join and independently resolve View.TEXT_ALIGNMENT_CENTER (4).
 // The two named functions must agree on the root; no persistent Dart object pointer.
+// 桌面 8.01.03.343 的居中分支改用另一组寄存器和汇合路径。
+// 分别校验新旧两条完整路径。两种路径同时出现时，各自必须唯一且指向同一常量。
+// 不确定时保留桌面原有布局，避免取错其他对齐方式。
 inline bool folder_center_pool(std::span<const uint32_t> body, uint32_t &pool) {
-    unsigned hits = 0; uint32_t found = 0;
+    unsigned seen = 0; uint32_t found = 0;
     for (size_t i = 0; i + 3 < body.size(); ++i) {
-        if (body[i] != 0x7100043f || body[i + 1] != 0x54000061
-            || (body[i + 2] & 0xffc003ff) != 0xf9400360
+        const bool legacy = body[i] == 0x7100043f && (body[i + 2] & 0xffc003ff) == 0xf9400360;
+        const bool v80103 = body[i] == 0x7100045f && (body[i + 2] & 0xffc003ff) == 0xf9400361;
+        if ((!legacy && !v80103) || body[i + 1] != 0x54000061
             || (body[i + 3] & 0xfc000000) != 0x14000000) continue;
         int32_t jump = int32_t(body[i + 3] & 0x03ffffff);
         if (jump & 0x02000000) jump -= 0x04000000;
         const int64_t join = int64_t(i + 3) + jump;
-        if (join <= int64_t(i + 3) || join + 3 >= int64_t(body.size())
-            || body[size_t(join)] != 0x6b16001f
-            || body[size_t(join + 1)] != 0x54000041
-            || (body[size_t(join + 2)] & 0xffc003ff) != 0xf9400360
-            || body[size_t(join + 3)] != 0xaa1d03ef) continue;
-        found = ((body[i + 2] >> 10) & 4095) * 8; ++hits;
+        if (join <= int64_t(i + 3) || join + (legacy ? 3 : 5) >= int64_t(body.size())) continue;
+        const size_t j = size_t(join);
+        if ((body[j + 2] & 0xffc003ff) != 0xf9400360) continue;
+        if (legacy) {
+            if (body[j] != 0x6b16001f || body[j + 1] != 0x54000041
+                || body[j + 3] != 0xaa1d03ef) continue;
+        } else if (body[j] != 0x6b16003f || body[j + 1] != 0x54000061
+            || body[j + 3] != 0x14000002 || body[j + 4] != 0xaa0103e0
+            || body[j + 5] != 0xaa1d03ef) continue;
+        const unsigned shape = legacy ? 1 : 2;
+        const uint32_t value = ((body[i + 2] >> 10) & 4095) * 8;
+        if ((seen & shape) || (seen && value != found)) return false;
+        found = value;
+        seen |= shape;
     }
-    if (hits != 1 || !found) return false;
+    if (!seen || !found) return false;
     pool = found; return true;
 }
 inline bool folder_text_alignment_center_pool(std::span<const uint32_t> body, uint32_t &pool) {
