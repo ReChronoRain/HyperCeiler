@@ -69,6 +69,10 @@ object StatusBarClockNew : BaseHook() {
     private val ssRegex by lazy { Regex("(ss|s)") }
 
     private val secondsFrameCallback = SecondsFrameCallback()
+    private val headerSize = HeaderClockSizeOS4 { controller ->
+        val context = controller.javaClass.getField("context").get(controller) as Context
+        context.resources.displayMetrics.density
+    }
 
     private val updateTimeMethodCache = ConcurrentHashMap<Class<*>, Method>()
     private val clockEntryNameCache = ConcurrentHashMap<Int, String>()
@@ -224,6 +228,7 @@ object StatusBarClockNew : BaseHook() {
         reloadPrefs()
         val mainLooper = Looper.getMainLooper() ?: return@OnSharedPreferenceChangeListener
         val applyAll = Runnable {
+            headerSize.refresh(clockSizeB)
             lastMainFormatSec = Long.MIN_VALUE
             mainFormatCache.clear()
             minuteTemplateCache.clear()
@@ -253,8 +258,27 @@ object StatusBarClockNew : BaseHook() {
         setMiuiClockStyle(name, textView)
     }
 
+    private fun hookHeaderSize() {
+        val name = "com.android.systemui.controlcenter.shade.NotificationHeaderExpandController"
+        val owner = loadClassOrNull(name, lpparam.classLoader) ?: return
+        val callback = loadClassOrNull("$name\$configurationControllerCallback\$1", lpparam.classLoader)
+            ?: return
+        val config = callback.declaredMethods.filter { it.name == "onConfigChanged" && it.parameterCount == 1 }
+        if (config.isEmpty()) return
+        config.createAfterHooks { param ->
+            val controller = param.thisObject.getObjectFieldOrNull("this\$0") ?: return@createAfterHooks
+            if (owner.isInstance(controller)) headerSize.track(controller, clockSizeB)
+        }
+        owner.declaredConstructors.forEach { constructor ->
+            constructor.createAfterHook { param ->
+                param.thisObject?.let { headerSize.track(it, clockSizeB) }
+            }
+        }
+    }
+
     override fun init() {
         reloadPrefs()
+        if (isMoreHyperOSVersion(4f)) runCatching { hookHeaderSize() }
         runCatching {
             PrefsBridge.getSharedPreferences()?.registerOnSharedPreferenceChangeListener(prefChangeListener)
         }
@@ -262,6 +286,7 @@ object StatusBarClockNew : BaseHook() {
             runCatching {
                 PrefsBridge.getSharedPreferences()?.unregisterOnSharedPreferenceChangeListener(prefChangeListener)
             }
+            headerSize.clear()
             secondsFrameCallback.dispose()
             allClockViews.clear()
             lastMainFormatSec = Long.MIN_VALUE
@@ -533,7 +558,6 @@ object StatusBarClockNew : BaseHook() {
 
         val expectedTextSize = when {
             clockSizeS != 12 && name == "clock" -> clockSizeS.toFloat()
-            // TODO：通知中心大时钟无法调整字体大小，待排查
             clockSizeB != 50 && name == "big_time" -> clockSizeB.toFloat()
             clockSizeN != 12 && isSmallDate -> clockSizeN.toFloat()
             clockSizeP != 12 && name == "pad_clock" -> clockSizeP.toFloat()
