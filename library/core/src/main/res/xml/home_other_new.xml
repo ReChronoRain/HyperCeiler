@@ -78,6 +78,14 @@
 
         <SwitchPreference
             android:defaultValue="false"
+            android:dependency="prefs_key_home_other_allow_share_apk"
+            android:key="prefs_key_home_other_share_apk_native"
+            android:summary="@string/home_other_share_apk_native_desc"
+            android:title="@string/home_other_share_apk_native"
+            app:isPreferenceVisible="false" />
+
+        <SwitchPreference
+            android:defaultValue="false"
             android:key="prefs_key_home_other_shortcut_remove_restrictions"
             android:title="@string/home_other_shortcut_remove_restrictions" />
 

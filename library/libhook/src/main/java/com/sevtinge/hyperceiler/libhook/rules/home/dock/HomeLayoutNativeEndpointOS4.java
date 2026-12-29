@@ -19,6 +19,7 @@ import com.sevtinge.hyperceiler.libhook.base.BaseHook;
 import com.sevtinge.hyperceiler.libhook.base.BaseLoad;
 import com.sevtinge.hyperceiler.libhook.base.FrameworkHookGate;
 import com.sevtinge.hyperceiler.libhook.provider.HomeLayoutPrefsSnapshot;
+import com.sevtinge.hyperceiler.libhook.provider.HomeShareApkProtocol;
 
 import java.io.FileInputStream;
 import java.io.IOException;
@@ -231,6 +232,7 @@ public final class HomeLayoutNativeEndpointOS4 {
             || HomeLayoutPrefsSnapshot.DISMISS_KEY.equals(key)
             || HomeLayoutPrefsSnapshot.FREEFORM_SHORTCUT_KEY.equals(key)
             || HomeLayoutPrefsSnapshot.SHARE_APK_KEY.equals(key)
+            || HomeLayoutPrefsSnapshot.SHARE_APK_NATIVE_KEY.equals(key)
             || HomeLayoutPrefsSnapshot.SHORTCUT_MENU_KEY.equals(key)
             || HomeLayoutPrefsSnapshot.RECENT_ICON_KEY.equals(key)
             || HomeLayoutPrefsSnapshot.RECENT_TEXT_KEY.equals(key)
@@ -602,7 +604,8 @@ public final class HomeLayoutNativeEndpointOS4 {
             int colorOverride = extras.getInt(colorKey, -1);
             if (colorOverride == 0 || colorOverride == 1) values.put(colorKey, colorOverride);
             for (String key : new String[] {HomeLayoutPrefsSnapshot.SHORTCUT_MENU_KEY,
-                    HomeLayoutPrefsSnapshot.SHARE_APK_KEY, HomeLayoutPrefsSnapshot.FREEFORM_SHORTCUT_KEY}) {
+                    HomeLayoutPrefsSnapshot.SHARE_APK_KEY, HomeLayoutPrefsSnapshot.SHARE_APK_NATIVE_KEY,
+                    HomeLayoutPrefsSnapshot.FREEFORM_SHORTCUT_KEY}) {
                 if (extras.getInt(key, 0) == 1) values.put(key, 1);
             }
         }
@@ -927,9 +930,21 @@ public final class HomeLayoutNativeEndpointOS4 {
         return result == null ? unavailableCombined(combinedPublished) : result;
     }
 
-    static boolean shareApkEnabled() {
+    /** ActivityStarter runs under system locks. Only consult the published settings here. */
+    public static boolean launcherShareRequested() {
+        final PublishedSnapshot value = combinedPublished;
+        return !paused && value != null && value.values() != null
+            && readBoolean(value.values(), HomeLayoutPrefsSnapshot.SHARE_APK_KEY, false)
+            && readBoolean(value.values(), HomeLayoutPrefsSnapshot.SHARE_APK_NATIVE_KEY, false);
+    }
+
+    static int shareApkMode() {
+        final PublishedSnapshot value = combinedPublished;
         final CombinedSnapshot snapshot = readCombinedSnapshot();
-        return snapshot.available() == 1 && (snapshot.flags() & HYOS_SHARE_APK) != 0;
+        if (snapshot.available() != 1 || (snapshot.flags() & HYOS_SHARE_APK) == 0
+            || value == null || value != combinedPublished) return HomeShareApkProtocol.UNAVAILABLE;
+        return readBoolean(value.values(), HomeLayoutPrefsSnapshot.SHARE_APK_NATIVE_KEY, false)
+            ? HomeShareApkProtocol.LAUNCHER : HomeShareApkProtocol.EXPORT;
     }
 
     /** Null means the publication changed while its framework gate was inspected. */

@@ -28,6 +28,8 @@ public final class HomeOS4EntryVisibility {
                 || "prefs_key_home_layout_icon_scale".equals(key)
                 || "prefs_key_home_layout_recents_hide_clear".equals(key)
                 || "prefs_key_home_layout_recents_no_clear".equals(key)) return true;
+        } else if (xml == R.xml.home_other_new) {
+            if ("prefs_key_home_other_share_apk_native".equals(key)) return false;
         } else if (xml == R.xml.home_recent) {
             if ("prefs_key_home_recent_hide_clean_up".equals(key)
                 || "prefs_key_always_show_clean_up".equals(key)) return true;

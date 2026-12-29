@@ -54,6 +54,8 @@ public class HomeOtherSettings extends DashboardFragment {
 
         mWindowedMode = findPreference("prefs_key_home_other_freeform_shortcut_menu");
         mShareAPK = findPreference("prefs_key_home_other_allow_share_apk");
+        SwitchPreference nativeShare = findPreference("prefs_key_home_other_share_apk_native");
+        if (nativeShare != null) nativeShare.setVisible(isHyperOSVersion(4f));
         mHideReportText = findPreference("prefs_key_home_title_hide_report_text");
         mDisablePreLoad = findPreference("prefs_key_home_other_disable_prestart");
 

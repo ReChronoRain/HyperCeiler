@@ -6447,9 +6447,6 @@ void *worker(void *) {
     bool shortcut_applied_reported = false;
     for (;;) {
         const uint64_t now = monotonic_ms();
-        home_layout::share_apk::service(share_apk_requested()
-            && g_share_apk_ready.load(std::memory_order_acquire)
-            && g_share_apk_click_ready.load(std::memory_order_acquire), now);
         bool woken = false;
         /*
          * Drawable-desktop gate, the same one the dock maintenance worker uses. While the panel
@@ -6499,6 +6496,10 @@ void *worker(void *) {
         // A late libapp or Rust mapping can still arrive after the first setup.
         // Process its notification under the same lease before admitting slots.
         const bool config_event = home_layout::wait_for_config_event(kPassIntervalMs);
+        home_layout::share_apk::service(share_apk_requested()
+            && g_share_apk_ready.load(std::memory_order_acquire)
+            && g_share_apk_click_ready.load(std::memory_order_acquire),
+            monotonic_ms(), home_layout::config_observer_revision());
         if(g_loader_priming.test_and_set(std::memory_order_acquire))continue;
         struct PassLease {~PassLease(){g_loader_priming.clear(std::memory_order_release);}} pass_lease;
         const bool verify_shortcut = interval_due(last_shortcut_generation_check, now, kGenerationCheckMs);
@@ -7567,7 +7568,8 @@ extern "C" void hc_shareapk_body(home_layout::recent_render::Registers* saved, u
     if (!saved) return;
     const bool enabled = g_share_apk_ready.load(std::memory_order_acquire)
         && g_share_apk_click_ready.load(std::memory_order_acquire)
-        && share_apk_requested() && home_layout::share_apk::ready();
+        && share_apk_requested()
+        && home_layout::share_apk::mode() != home_layout::share_apk::Mode::unavailable;
     if (home_layout::features::shortcut_actions::apply_share_apk(*saved, enabled,
             reinterpret_cast<uintptr_t>(hc_shareapk_original),
             g_share_apk_return.load(std::memory_order_acquire)))
@@ -7581,14 +7583,23 @@ extern "C" void hc_shareapkclick_body(home_layout::recent_render::Registers* sav
         || !share_apk_requested()) return;
     const auto resume = g_share_apk_click_return.load(std::memory_order_acquire);
     if (!resume) return;
-    // Once we own the click, malformed/stale data must not start a stock share.
-    saved->branch = resume;
+    const auto mode = home_layout::share_apk::mode();
+    if (mode == home_layout::share_apk::Mode::unavailable) return;
+    // Reject malformed package data before either share path can launch.
     home_layout::features::shortcut_actions::SharePackage package{};
     if (!home_layout::features::shortcut_actions::read_share_package(*saved,
             g_share_apk_string_layout.load(std::memory_order_acquire), package, nhk::safe_read)) {
+        saved->branch = resume;
         __android_log_print(ANDROID_LOG_WARN, kTag, "share APK click package unavailable");
         return;
     }
+    if (mode == home_layout::share_apk::Mode::launcher) {
+        // Continue through the stock confirmation. Only a missing Dart File
+        // needs the original workaround, never override a failed existsSync.
+        if (saved->x[0] == saved->x[22]) saved->x[0] = saved->x[22] + 0x20;
+        return;
+    }
+    saved->branch = resume;
     home_layout::share_apk::enqueue(package, monotonic_ms());
 }
 
