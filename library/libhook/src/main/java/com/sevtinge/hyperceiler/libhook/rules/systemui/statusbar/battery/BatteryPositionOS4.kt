@@ -6,6 +6,7 @@ import com.sevtinge.hyperceiler.libhook.base.BaseHook
 import io.github.lingqiqi5211.ezhooktool.core.loadClass
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createAfterHook
 
+/** 澎湃 OS 4 外显电量布局完成后，交换百分比与电池图标的水平位置。 */
 object BatteryPositionOS4 : BaseHook() {
     override fun init() {
         val meter = loadClass("com.android.systemui.statusbar.views.MiuiBatteryMeterView")
@@ -17,7 +18,8 @@ object BatteryPositionOS4 : BaseHook() {
         )
         layout.createAfterHook { param ->
             val host = param.thisObject
-            if (!param.hasThrowable && !param.isSkipped && host is View && style.get(host) == 3) {
+            val completed = !param.hasThrowable && !param.isSkipped
+            if (completed && host is View && style.get(host) == 3) {
                 swap(host, icon.get(host) as? View, percent.get(host) as? View)
             }
         }
@@ -25,7 +27,8 @@ object BatteryPositionOS4 : BaseHook() {
 
     // 四代按字段布局，不移动子节点。只交换仍在当前外显容器中且互不重叠的两项。
     private fun swap(host: View, image: View?, text: View?) {
-        if (image == null || text == null || !ready(host, image) || !ready(host, text)) return
+        if (image == null || text == null) return
+        if (!ready(host, image) || !ready(host, text)) return
         val rtl = host.layoutDirection == View.LAYOUT_DIRECTION_RTL
         val originalOrder = if (rtl) text.right <= image.left else image.right <= text.left
         if (!originalOrder) return
