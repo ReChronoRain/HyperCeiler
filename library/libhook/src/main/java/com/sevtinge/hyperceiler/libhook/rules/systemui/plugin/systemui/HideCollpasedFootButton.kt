@@ -36,16 +36,17 @@ object HideCollpasedFootButton {
         }
 
         dialog.replaceMethod("updateFooterVisibility", Boolean::class.java) { param ->
-            val thisObj = param.thisObjectOrNull ?: return@replaceMethod null
-            val mRingerModeLayout = thisObj.getObjectFieldAs<View>("mRingerModeLayout")
-            val mExpandButton = thisObj.getObjectFieldAs<View>("mExpandButton")
-            val mExpanded = thisObj.callMethodAs<Boolean>("isExpanded")
-            if (mExpanded) {
-                mRingerModeLayout.visibility = View.VISIBLE
-                mExpandButton.visibility = View.GONE
-            } else {
-                mRingerModeLayout.visibility = View.GONE
-                mExpandButton.visibility = if (param.args[0] as Boolean) View.VISIBLE else View.GONE
+            param.thisObjectOrNull?.let { thisObj ->
+                val mRingerModeLayout = thisObj.getObjectFieldAs<View>("mRingerModeLayout")
+                val mExpandButton = thisObj.getObjectFieldAs<View>("mExpandButton")
+                val mExpanded = thisObj.callMethodAs<Boolean>("isExpanded")
+                if (mExpanded) {
+                    mRingerModeLayout.visibility = View.VISIBLE
+                    mExpandButton.visibility = View.GONE
+                } else {
+                    mRingerModeLayout.visibility = View.GONE
+                    mExpandButton.visibility = if (param.args[0] as Boolean) View.VISIBLE else View.GONE
+                }
             }
         }
     }
@@ -56,14 +57,19 @@ object HideCollpasedFootButton {
         // 先由插件决定展开按钮和各音量通道的可见性，只隐藏折叠状态的底部控件。
         fun install(method: Method) {
             method.createAfterHook { param ->
-                if (param.hasThrowable || param.isSkipped) return@createAfterHook
-                val owner = param.thisObjectOrNull ?: return@createAfterHook
-                val footer = binding.collapsedFooter(owner) ?: return@createAfterHook
-                if (footer !== owner && footer.visibility == View.VISIBLE) footer.visibility = View.GONE
+                if (!param.hasThrowable && !param.isSkipped) {
+                    hideCollapsedFooter(binding, param.thisObjectOrNull)
+                }
             }
         }
         install(binding.update)
         // 重复打开已创建的面板时，插件会再次初始化铃声控件。
         binding.show?.let(::install)
+    }
+
+    private fun hideCollapsedFooter(binding: VolumeFooterBinding<View>, owner: Any?) {
+        if (owner == null) return
+        val footer = binding.collapsedFooter(owner) ?: return
+        if (footer !== owner && footer.visibility == View.VISIBLE) footer.visibility = View.GONE
     }
 }
