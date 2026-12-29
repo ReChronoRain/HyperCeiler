@@ -68,6 +68,7 @@ import com.sevtinge.hyperceiler.libhook.rules.systemui.lockscreen.KeepNotificati
 import com.sevtinge.hyperceiler.libhook.rules.systemui.lockscreen.LockScreenDoubleTapToSleep;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.lockscreen.NotificationShowOnKeyguard;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.lockscreen.ScramblePIN;
+import com.sevtinge.hyperceiler.libhook.rules.systemui.navigation.HandleLineCustom;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.navigation.HideGestureLine;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.navigation.RotationButtonB;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.other.AutoSEffSwitchForSystemUi;
@@ -137,6 +138,13 @@ public class SystemUIB extends BaseLoad {
         initHook(new com.sevtinge.hyperceiler.libhook.rules.home.dock.DockGlassRendererSystemUI(),
             isHyperOSVersion(4f));
         MiuiStub.createHook();
+        final boolean os4 = isHyperOSVersion(4f);
+        final boolean hideLine = PrefsBridge.getBoolean("system_ui_hide_navigation_bar");
+        final boolean customLine = PrefsBridge.getBoolean("system_ui_navigation_handle_custom");
+        if (os4) {
+            // 隐藏提示线时保留自定义配置，避免两套规则同时替换颜色。
+            initHook(new HandleLineCustom(), customLine && !hideLine);
+        }
         initHook(new com.sevtinge.hyperceiler.libhook.rules.systemui.navigation.BackGestureWidthOS4(),
             isHyperOSVersion(4f));
         if (isHyperOSVersion(4f) && android.os.Build.VERSION.SDK_INT == 37
@@ -215,9 +223,7 @@ public class SystemUIB extends BaseLoad {
         initHook(HideStrongToast.INSTANCE, PrefsBridge.getBoolean("system_ui_status_bar_hide_smart_strong_toast"));
 
         // 导航栏
-        // Hides only the drawn gesture line via color replacements; keeps touch area intact.
-        initHook(new HideGestureLine(), PrefsBridge.getBoolean("system_ui_hide_navigation_bar")
-            && !PrefsBridge.getBoolean("system_ui_navigation_handle_custom"));
+        initHook(new HideGestureLine(), hideLine && (os4 || !customLine));
         initHook(RotationButtonB.INSTANCE, PrefsBridge.getStringAsInt("system_framework_other_rotation_button_int", 0) != 0);
 
         // 控制与通知中心
