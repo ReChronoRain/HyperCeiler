@@ -474,14 +474,7 @@ hc_desktop_title_entry:
     ldr x16, [x16]
     br x16
 
-/* Resize the matching text line box too. Otherwise a larger font is clipped to the old
- * twelve-sp box. Replay the no-call load window, preserving every register and NZCV. */
-.globl hc_desktop_title_height_entry
-.p2align 4
-hc_desktop_title_height_entry:
-    dynamic_load w1, x0, hc_desktop_height_text_field
-    add x1, x1, x28, lsl #32
-    dynamic_load d0, x1, hc_desktop_height_field
+.macro desktop_title_scale_height
     dart_save
     dynamic_load x9, x29, hc_desktop_widget_frame
     dynamic_load w17, x9, hc_desktop_config_field
@@ -515,6 +508,31 @@ hc_desktop_title_height_entry:
 7:
     dart_restore
     dynamic_store d0, x29, hc_desktop_height_frame
+.endm
+
+/* 旧版在标题构建处直接读取行高，按字号同步缩放行框，避免放大后裁字。 */
+.globl hc_desktop_title_height_entry
+.p2align 4
+hc_desktop_title_height_entry:
+    dynamic_load w1, x0, hc_desktop_height_text_field
+    add x1, x1, x28, lsl #32
+    dynamic_load d0, x1, hc_desktop_height_field
+    desktop_title_scale_height
+    adrp x16, hc_desktop_title_height_continue
+    add x16, x16, :lo12:hc_desktop_title_height_continue
+    ldr x16, [x16]
+    br x16
+
+/* 新版已在栈帧中保存行高。缩放后重放四条样式初始化指令，最后将字号读回 d0。 */
+.globl hc_desktop_title_saved_height_entry
+.p2align 4
+hc_desktop_title_saved_height_entry:
+    dynamic_load d0, x29, hc_desktop_height_frame
+    desktop_title_scale_height
+    stur w0, [x1, #7]
+    dynamic_load x2, x29, hc_desktop_style_frame
+    stur w2, [x1, #11]
+    dynamic_load d0, x29, hc_desktop_font_frame
     adrp x16, hc_desktop_title_height_continue
     add x16, x16, :lo12:hc_desktop_title_height_continue
     ldr x16, [x16]
