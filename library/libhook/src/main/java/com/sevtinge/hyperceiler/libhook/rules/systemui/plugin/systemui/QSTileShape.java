@@ -20,9 +20,9 @@ final class QSTileShape implements IMethodHook {
         try {
             Method blend = type.getDeclaredMethod("getApplyBlendStyle");
             if (blend.getReturnType() != boolean.class) return;
-            blend.setAccessible(true);
-            Field state = type.getDeclaredField("state");
-            state.setAccessible(true);
+            // 沿用原有字段查找器，安装时绑定一次，避免误用父类的同名状态。
+            Field state = BaseHook.findFieldIfExists(type, "state");
+            if (state == null || state.getDeclaringClass() != type) return;
             BaseHook.hookMethod(blend, new QSTileShape(state));
         } catch (ReflectiveOperationException | LinkageError | SecurityException ignored) {
             // 旧版插件没有混合背景入口，继续沿用原来的圆角设置。
