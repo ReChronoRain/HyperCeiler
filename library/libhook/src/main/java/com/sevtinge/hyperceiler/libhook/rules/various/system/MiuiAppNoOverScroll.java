@@ -62,6 +62,11 @@ public class MiuiAppNoOverScroll extends BaseHook {
             }
         }
 
+        // 构造时写入失败时，仍独立拦截后续设置。
+        hookSpringSetter(type, setter, flag);
+    }
+
+    private void hookSpringSetter(Class<?> type, String setter, Field flag) {
         try {
             Method method = type.getDeclaredMethod(setter, boolean.class);
             if (method.getReturnType() != void.class || Modifier.isStatic(method.getModifiers())
@@ -77,7 +82,7 @@ public class MiuiAppNoOverScroll extends BaseHook {
         } catch (NoSuchMethodException ignored) {
             // 部分版本只有构造时写入的标志位。
         } catch (RuntimeException | LinkageError e) {
-            XposedLog.e(TAG, name + "." + setter, e);
+            XposedLog.e(TAG, type.getName() + "." + setter, e);
         }
     }
 
