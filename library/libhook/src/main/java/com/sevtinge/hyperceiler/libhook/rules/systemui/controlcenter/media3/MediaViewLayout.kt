@@ -54,6 +54,7 @@ import io.github.lingqiqi5211.ezhooktool.xposed.dsl.setObjectField
 import io.github.lingqiqi5211.ezhooktool.xposed.EzXposed.appContext
 
 object MediaViewLayout : BaseHook() {
+    private const val SET_SEAMLESS = "setSeamless"
 
     // ==================== 资源 ID ====================
 
@@ -199,19 +200,20 @@ object MediaViewLayout : BaseHook() {
         if (!ncHideSeamless) return
         val owner = miuiMediaViewControllerImpl ?: return
         if (!isMoreHyperOSVersion(4f)) {
-            owner.beforeHookMethod("setSeamless") { it.result = null }
+            owner.beforeHookMethod(SET_SEAMLESS) { it.result = null }
             return
         }
 
         // OS4 会在绑定媒体数据时刷新输出设备。保留系统绑定，只在成功后隐藏当前卡片的切换入口。
         val data = findClassIfExists("com.android.systemui.media.controls.shared.model.MediaData") ?: return
         val method = owner.declaredMethods.singleOrNull {
-            it.name == "setSeamless" && it.returnType == Void.TYPE && it.parameterTypes.contentEquals(arrayOf(data))
+            it.name == SET_SEAMLESS && it.returnType == Void.TYPE && it.parameterTypes.contentEquals(arrayOf(data))
         } ?: return
         owner.afterHookMethod(method.name, data) { param ->
-            if (param.hasThrowable || param.isSkipped) return@afterHookMethod
-            val holder = param.thisObject.getObjectFieldOrNull("holder") ?: return@afterHookMethod
-            (holder.getObjectFieldOrNull("seamless") as? View)?.visibility = View.GONE
+            if (!param.hasThrowable && !param.isSkipped) {
+                val holder = param.thisObject.getObjectFieldOrNull("holder")
+                (holder?.getObjectFieldOrNull("seamless") as? View)?.visibility = View.GONE
+            }
         }
     }
 
@@ -303,7 +305,7 @@ object MediaViewLayout : BaseHook() {
 
     private fun initDynamicIslandHideSeamless() {
         if (!diHideSeamless) return
-        miuiIslandMediaViewBinderImpl?.beforeHookMethod("setSeamless") { it.result = null }
+        miuiIslandMediaViewBinderImpl?.beforeHookMethod(SET_SEAMLESS) { it.result = null }
     }
 
     // ==================== 公共方法 ====================
