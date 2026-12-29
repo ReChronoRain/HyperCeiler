@@ -36,7 +36,8 @@ final class KeyguardBarContent implements View.OnAttachStateChangeListener,
         return false;
     }
 
-    private boolean rememberPath(View view) {
+    private boolean rememberPath(View start) {
+        View view = start;
         while (view != header) {
             if (!(view.getParent() instanceof View parent)) return false;
             if (chain.contains(view)) break;
@@ -61,18 +62,23 @@ final class KeyguardBarContent implements View.OnAttachStateChangeListener,
         // 布局变化时不能误隐藏隐私指示、提示区域或用户切换入口。
         View[] keep = {prompt, privacy, find(root, "privacy_area"), find(root, "privacy_container"),
             find(root, "user_switcher_container")};
-        for (View target : binding.targets) {
-            if (target == root || !binding.rememberPath(target)) return null;
-            for (View item : keep) {
-                if (inside(item, target)) return null;
-            }
-        }
-        for (View item : keep) {
-            if (item != null && !binding.rememberPath(item)) return null;
-        }
+        if (!binding.rememberLayout(keep)) return null;
         root.addOnAttachStateChangeListener(binding);
         if (root.isAttachedToWindow()) binding.onViewAttachedToWindow(root);
         return binding;
+    }
+
+    private boolean rememberLayout(View[] keep) {
+        for (View target : targets) {
+            if (target == header || !rememberPath(target)) return false;
+            for (View item : keep) {
+                if (inside(item, target)) return false;
+            }
+        }
+        for (View item : keep) {
+            if (item != null && !rememberPath(item)) return false;
+        }
+        return true;
     }
 
     @Override
