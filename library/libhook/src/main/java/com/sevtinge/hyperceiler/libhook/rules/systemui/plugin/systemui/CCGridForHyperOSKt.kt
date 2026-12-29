@@ -55,6 +55,8 @@ object CCGridForHyperOSKt {
         val loader = classLoader ?: return
         val targetRadius = radius
         val iconViewClass = loadClass("miui.systemui.controlcenter.qs.tileview.QSTileItemIconView", loader)
+        // 混合背景会绕过下面的圆角设置，普通磁贴改用插件自带的形状背景。
+        QSTileShape.install(iconViewClass)
         val stateClass = runCatching {
             loadClass("com.android.systemui.plugins.qs.QSTile\$State", loader)
         }.getOrNull()
