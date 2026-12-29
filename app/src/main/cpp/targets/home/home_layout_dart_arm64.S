@@ -17,6 +17,7 @@
  * launcher's own value is returned untouched and the C side owns every decision.
  */
 #include "targets/home/home_layout_knobs.h"
+#include "targets/home/home_phone_columns.h"
 
 .text
 .p2align 4
@@ -2360,7 +2361,7 @@ hc_dart_columns_entry:
     b.ne 1f
     lsr w9, w9, #8
     sub w10, w9, #1
-    cmp w10, #7
+    cmp w10, #(HC_HOME_PHONE_MAX_COLUMNS - 1)
     b.hi 1f
     adrp x10, hc_grid_transient_seen
     add x10, x10, :lo12:hc_grid_transient_seen
@@ -2419,7 +2420,7 @@ hc_dart_columns_v2_entry:
     b.ne 1f
     lsr w9, w9, #8
     sub w10, w9, #1
-    cmp w10, #7
+    cmp w10, #(HC_HOME_PHONE_MAX_COLUMNS - 1)
     b.hi 1f
     adrp x10, hc_grid_transient_seen
     add x10, x10, :lo12:hc_grid_transient_seen

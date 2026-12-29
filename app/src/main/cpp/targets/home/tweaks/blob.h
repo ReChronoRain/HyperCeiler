@@ -2,6 +2,7 @@
 #pragma once
 
 #include "common.h"
+#include "../home_phone_columns.h"
 
 #include <vector>
 
@@ -29,7 +30,7 @@ constexpr uint32_t kPadGridMin = 2;
 constexpr uint32_t kPadGridMax = 16;
 
 constexpr uint32_t kPhoneColsMin = 1;
-constexpr uint32_t kPhoneColsMax = 8;
+constexpr uint32_t kPhoneColsMax = HC_HOME_PHONE_MAX_COLUMNS;
 
 constexpr uint32_t kPhoneRowsAuto = 0;
 constexpr uint32_t kPhoneRowsMin = 2;

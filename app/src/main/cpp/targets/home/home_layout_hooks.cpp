@@ -721,7 +721,7 @@ bool g_grid_autofit_bound = false, g_grid_autofit_checked = false;
 home_layout::GridAutofitSites g_grid_autofit_fields;
 void sync_folder_layout(const home_layout::Config &config) {
     __atomic_store_n(&hc_native_columns_request,
-        config.grid_enabled ? (1u | (unsigned(std::clamp(config.cell_x, 1, 8)) << 8)) : 0u,
+        config.grid_enabled ? home_layout::pack_phone_columns(config.cell_x) : 0u,
         __ATOMIC_RELEASE);
     __atomic_store_n(&hc_grid_autofit_requested,
         config.grid_enabled ? (1u | (unsigned(config.cell_y) << 8)) : 0u, __ATOMIC_RELEASE);
@@ -8849,7 +8849,7 @@ void prime_native_columns(HookFunction hook, UnhookFunction unhook) {
     g_slots[kNativeColumnsSlot]={address,reinterpret_cast<void*>(hc_native_columns_entry),
         &hc_native_columns_original,source,words};
     __atomic_store_n(&hc_native_columns_request,
-        1u|(unsigned(std::clamp(config.cell_x,1,8))<<8),__ATOMIC_RELEASE);
+        home_layout::pack_phone_columns(config.cell_x), __ATOMIC_RELEASE);
     // The worker's first full bind can finish after the first Dart pipeline.
     // Publish BOTH scalar requests from this same already-read boot snapshot.
     __atomic_store_n(&hc_grid_autofit_requested,
