@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""用合成行验证查找回调与列表，不执行进程命令，也不触发结束应用操作。"""
+"""用合成行生成进程查找回归测试 ProcessLookup.java."""
+
+import sys
 from pathlib import Path
-import subprocess
-import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 fragment = ROOT / "app/src/main/java/com/sevtinge/hyperceiler/settings/development/DevelopmentKillFragment.java"
@@ -10,10 +10,12 @@ src = fragment.read_text(encoding="utf-8")
 query = src[src.index("    private ArrayList<String> pidAndPkg("):src.index("    private boolean killPackage(")]
 start = src.index('case "prefs_key_development_kill_find_process"')
 find = src[start:src.index('case "prefs_key_development_kill_package"', start)]
-assert "killPackage(" not in find and "AppsTool" not in find
+if "killPackage(" in find or "AppsTool" in find:
+    raise ValueError("查找进程时不得触发结束应用操作")
 for key in ("find_process", "package", "app_name"):
     branch = src.split('case "prefs_key_development_kill_' + key + '"')[1].split("case ")[0]
-    assert branch.count("pidAndPkg(pkg)") == 1, "每次操作只应查询一次"
+    if branch.count("pidAndPkg(pkg)") != 1:
+        raise ValueError(f"{key} 每次操作只应查询一次")
 
 harness = r"""
 import java.util.ArrayList;
@@ -83,8 +85,4 @@ class ProcessLookup {
     }
 }
 """
-with tempfile.TemporaryDirectory() as tmp:
-    java = Path(tmp) / "ProcessLookup.java"
-    java.write_text(harness, encoding="utf-8")
-    subprocess.run(["javac", "-encoding", "UTF-8", "-d", tmp, str(java)], check=True)
-    subprocess.run(["java", "-cp", tmp, "ProcessLookup"], check=True)
+sys.stdout.buffer.write(harness.encode("utf-8"))
