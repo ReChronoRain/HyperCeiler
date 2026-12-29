@@ -40,6 +40,7 @@ import com.sevtinge.hyperceiler.common.log.XposedLog
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
 import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.StatusBarRefreshClock
+import com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreHyperOSVersion
 import com.sevtinge.hyperceiler.libhook.utils.api.DisplayUtils.dp2px
 import com.sevtinge.hyperceiler.libhook.utils.api.PropUtils
 import io.github.lingqiqi5211.ezhooktool.core.callMethod
@@ -1811,6 +1812,10 @@ object BatteryDetailIndicator : BaseHook() {
                 (mContext.resources.displayMetrics.density * fixedWidth).toInt()
             } else {
                 ViewGroup.LayoutParams.WRAP_CONTENT
+            }
+            // 澎湃 OS 4 的右侧控制器会套用图标高度，电池详情需要按行距和内边距测量。
+            if (fromController && lp.height > 0 && isMoreHyperOSVersion(4f)) {
+                lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
             }
             iconView.layoutParams = lp
 
