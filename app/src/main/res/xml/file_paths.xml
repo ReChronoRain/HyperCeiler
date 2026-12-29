@@ -24,6 +24,9 @@
     <cache-path
         name="shared_logs"
         path="shared_logs/" />
+    <cache-path
+        name="home_shared_apk"
+        path="home_shared_apk/" />
     <external-files-path
         name="external_logs"
         path="." />

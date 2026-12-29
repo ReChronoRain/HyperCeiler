@@ -179,6 +179,13 @@
             android:theme="@style/LogViewerTheme" />
 
         <activity
+            android:name=".home.share.HomeShareApkActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity="${applicationId}.home.share"
+            android:theme="@style/Theme.HyperCeiler.Translucent.NoActionBar" />
+
+        <activity
             android:name=".log.LogViewerActivity"
             android:exported="false"
             android:label="LogViewer"

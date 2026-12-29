@@ -3,6 +3,9 @@
 
 #include "home_feature_code.h"
 #include "home_recent_render.h"
+#include "home_title_custom.h"
+
+#include <array>
 
 namespace home_layout::features::shortcut_actions {
 struct ShareApk {
@@ -78,7 +81,16 @@ inline bool has_interior_entry(const home_dynamic::Body& words, size_t start, si
     return false;
 }
 
-inline std::optional<uint32_t> resolve_share_apk_click(const Code& code) {
+    struct ShareApkClick {
+        uint32_t site;
+        uint32_t return_site;
+    };
+
+    inline constexpr std::array<uint32_t, 4> share_apk_click_epilogue{
+            0xaa1603e0, 0xaa1d03ef, 0xa8c179fd, 0xd65f03c0,
+    };
+
+    inline std::optional<ShareApkClick> resolve_share_apk_click(const Code &code) {
     constexpr uint32_t file_check[] = {
         0xf85f83a0, 0xb840b001, 0x8b1c8021, 0x6b16003f, 0x54000061,
         0xaa1603e0, 0x14000002,
@@ -103,12 +115,14 @@ inline std::optional<uint32_t> resolve_share_apk_click(const Code& code) {
         0xb8413022, 0x8b1c8042, 0xb8417040, 0x8b1c8000, 0x6b16001f,
         0x540000e0, 0xb840f020, 0x8b1c8000, 0xb8417023, 0x8b1c8063, 0xaa0003e1,
     };
-    constexpr size_t file = 54, exists = 61, result_site = 62;
-    std::optional<uint32_t> result;
+        constexpr uint32_t file = 54, exists = 61, result_site = 62, return_site = 80;
+        std::optional<ShareApkClick> result;
     for (const auto& function : code.functions()) {
         const auto& w = function.words;
         if (w.size() != 84 || w[2] != 0xd100e1ef || w[49] != 0x372000a0
-            || w[80] != 0xaa1603e0 || w[83] != 0xd65f03c0
+                                                    || !std::equal(share_apk_click_epilogue.begin(),
+                                                                   share_apk_click_epilogue.end(),
+                                                                   w.begin() + return_site)
             || !std::equal(std::begin(file_check), std::end(file_check), w.begin() + file)
             || !std::equal(std::begin(check_result), std::end(check_result), w.begin() + result_site)
             || w[5] != 0xf81e83a3 || w[9] != 0xf81e03a0 || w[13] != 0xf85e83a2
@@ -132,37 +146,70 @@ inline std::optional<uint32_t> resolve_share_apk_click(const Code& code) {
             || !home_dynamic::target(callback[38], callback_va + 38 * 4, confirm)
             || !code.body(confirm, confirmation) || confirmation.size() != 151) continue;
         if (result) return {};
-        result = function.va + result_site * 4;
+        // Both existing rejection branches target this return. The stock
+        // menu click handler has already run, so the menu dismisses normally.
+        result = ShareApkClick{function.va + result_site * 4, function.va + return_site * 4};
     }
     return result;
 }
 
-inline const char* share_apk_click_result(const recent_render::Registers& saved) {
-    if (saved.x[0] == saved.x[22]) return "file_missing";
-    if (saved.x[0] == saved.x[22] + 0x30) return "file_not_found";
-    if (saved.x[0] == saved.x[22] + 0x20) return "file_ready";
-    return "unexpected_file_check_result";
+    using SharePackage = std::array<char, 256>;
+
+// Publish only the read-only part of the verified Dart string layout in one
+// atomic word. Neither the worker nor the share endpoint keeps a Dart pointer.
+    inline uint64_t pack_share_string_layout(const home_title::StringLayout &layout) {
+        return uint64_t(layout.one_cid) | (uint64_t(layout.two_cid) << 20)
+               | (uint64_t(layout.length) << 40) | (uint64_t(layout.data) << 52);
 }
 
 template<class Read>
-inline bool apply_share_apk_click(recent_render::Registers& saved, Read read) {
+inline bool read_share_package(const recent_render::Registers &saved, uint64_t layout,
+                               SharePackage &result, Read read) {
+    if (!layout || saved.x[29] < 32) return false;
     const auto dart_null = saved.x[22];
-    if (saved.x[0] != dart_null || saved.x[29] < 32) return false;
+    const auto load = [&](uintptr_t address, auto &value) {
+        return read(address, std::as_writable_bytes(std::span(&value, 1)));
+    };
     const auto object = [&](uint64_t value) {
-        return (value & 1) && uint32_t(value) != uint32_t(dart_null);
+        return (value & 7) == 1 && uint32_t(value) != uint32_t(dart_null)
+               && value >> 32 == (saved.x[28] & 0xffffffffu);
     };
     const auto field = [&](uint64_t owner, unsigned offset, uint64_t& value) {
         uint32_t compressed = 0;
-        if (!object(owner) || !read(owner + offset, compressed)) return false;
+        if (!object(owner) || !load(owner + offset, compressed)) return false;
         value = (saved.x[28] << 32) + compressed;
         return object(value);
     };
     uint64_t closure = 0, item = 0, component = 0, package = 0;
-    if (!read(saved.x[29] - 32, closure) || !field(closure, 0x17, item)
+    if (!load(saved.x[29] - 32, closure) || !field(closure, 0x17, item)
         || !field(item, 0x17, component) || !field(component, 0x7, package)) return false;
-    // Continue through the original confirmation and share callback. A real
-    // file that failed existsSync still takes the stock rejection path.
-    saved.x[0] = dart_null + 0x20;
+    uint32_t header = 0, smi = 0;
+    if (!load(package - 1, header) || !load(package + ((layout >> 40) & 0xfff), smi)
+        || (smi & 1) || (smi >> 1) >= result.size())
+        return false;
+    const uint32_t cid = header >> 12;
+    const unsigned width = cid == (layout & 0xfffff) ? 1
+                                                     : cid == ((layout >> 20) & 0xfffff) ? 2 : 0;
+    if (!width) return false;
+    const size_t length = smi >> 1;
+    const auto data = package + (layout >> 52);
+    // Read the payload in one bounded operation, keeping URI/path handling
+    // entirely outside the launcher.
+    std::array<uint8_t, 510> bytes;
+    if (!length || !read(data, std::as_writable_bytes(std::span(bytes).first(length * width))))
+        return false;
+    bool first = true;
+    for (size_t i = 0; i < length; ++i) {
+        const auto ch = bytes[i * width];
+        if (width == 2 && bytes[i * width + 1]) return false;
+        const bool letter = (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z');
+        if (!letter && (first || !(ch == '.' || ch == '_' || (ch >= '0' && ch <= '9'))))
+            return false;
+        result[i] = static_cast<char>(ch);
+        first = ch == '.';
+    }
+    if (first) return false;
+    result[length] = '\0';
     return true;
 }
 

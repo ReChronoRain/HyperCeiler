@@ -18,19 +18,18 @@
 */
 package com.sevtinge.hyperceiler.libhook.rules.home.dock
 
-import android.content.SharedPreferences
 import android.content.Context
+import android.content.SharedPreferences
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Rect
 import android.hardware.display.DisplayManager
-import android.os.Handler
 import android.os.Bundle
+import android.os.Handler
 import android.os.IBinder
 import android.os.Parcel
 import android.os.PowerManager
 import android.os.SystemClock
-import android.provider.Settings
 import android.view.Display
 import android.view.Surface
 import android.view.SurfaceControl
@@ -38,14 +37,15 @@ import android.view.WindowManager
 import com.sevtinge.hyperceiler.common.log.XposedLog
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
+import com.sevtinge.hyperceiler.libhook.provider.HomeShareApkProtocol
 import io.github.lingqiqi5211.ezhooktool.core.callMethod
 import io.github.lingqiqi5211.ezhooktool.core.loadClass
 import io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createAfterHook
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createBeforeHook
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.getObjectFieldAs
-import java.util.IdentityHashMap
 import java.lang.ref.WeakReference
+import java.util.IdentityHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
@@ -571,6 +571,16 @@ class HomeDockWindow : BaseHook() {
                         // endpoint can observe the same frame, including the newest hook.
                         if (stopped) return@createBeforeHook
                         val code = param.args[0] as Int
+                    if (code == HomeShareApkProtocol.TRANSACTION) {
+                        val reply = param.args[2] as? Parcel ?: return@createBeforeHook
+                        HomeShareApkEndpointOS4.receive(
+                            param.args[1] as Parcel,
+                            reply,
+                            param.args[3] as Int
+                        )
+                        param.result = true
+                        return@createBeforeHook
+                    }
                         if (code == HomeLayoutNativeEndpointOS4.OBSERVE_TRANSACTION_CODE) {
                             val reply = param.args[2] as? Parcel ?: return@createBeforeHook
                             try {

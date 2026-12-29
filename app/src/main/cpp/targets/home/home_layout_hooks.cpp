@@ -49,6 +49,7 @@ extern "C" void hc_home_diagnostic_sample();
 #include "home_shortcut_management.h"
 #include "home_shortcut_menu.h"
 #include "home_shortcut_actions.h"
+#include "home_share_apk_runtime.h"
 #include "home_recents_haptic_runtime.h"
 #include "home_layout_knobs.h"
 #include "home_workspace_geometry.h"
@@ -612,6 +613,8 @@ home_layout::BindingRetry g_shortcut_menu_retry;
 std::atomic_bool g_share_apk_requested{false}, g_share_apk_ready{false};
 std::atomic_bool g_share_apk_click_ready{false};
 std::atomic_uintptr_t g_share_apk_return{0};
+std::atomic_uintptr_t g_share_apk_click_return{0};
+std::atomic_uint64_t g_share_apk_string_layout{0};
 std::atomic_bool g_share_apk_applied{false};
 home_layout::BindingRetry g_share_apk_retry;
 home_layout::BindingRetry g_share_apk_click_retry;
@@ -1538,7 +1541,8 @@ struct RuntimeFeatures {
     std::optional<home_layout::features::shortcuts::Plan> shortcuts;
     std::optional<uint32_t> shortcut_menu;
     std::optional<home_layout::features::shortcut_actions::ShareApk> share_apk;
-    std::optional<uint32_t> share_apk_click;
+    std::optional<home_layout::features::shortcut_actions::ShareApkClick> share_apk_click;
+    std::optional<home_title::StringLayout> dart_strings;
     std::optional<home_layout::features::shortcut_actions::Freeform> freeform_shortcut;
     std::optional<uint32_t> freeform_shortcut_click;
     std::optional<home_layout::haptic::Plan> recents_haptic;
@@ -1881,6 +1885,8 @@ bool ensure_runtime_features() {
     found.share_apk = home_layout::features::shortcut_actions::resolve_share_apk(*code);
     if (found.share_apk)
         found.share_apk_click = home_layout::features::shortcut_actions::resolve_share_apk_click(*code);
+    if (found.share_apk_click)
+        found.dart_strings = home_layout::features::resolve_dart_strings(*code);
     found.freeform_shortcut = home_layout::features::shortcut_actions::resolve_freeform(*code);
     if (found.freeform_shortcut)
         found.freeform_shortcut_click = home_layout::features::shortcut_actions::resolve_freeform_click(*code);
@@ -1924,7 +1930,8 @@ bool ensure_runtime_features() {
     found.magic=home_layout::features::animation_magic_feature(*code);
     found.widget=home_layout::features::widget_scale_feature(*code);
     found.dock_title=home_layout::features::dock_title_feature(*code);
-    if(found.icon&&found.dock_title)found.custom_title=home_layout::features::custom_title_feature(*code,*found.icon,*found.dock_title);
+    if(found.icon&&found.dock_title)found.custom_title=home_layout::features::custom_title_feature(
+        *code,*found.icon,*found.dock_title,found.dart_strings);
     __android_log_print(found.recent?ANDROID_LOG_INFO:ANDROID_LOG_WARN,kTag,
         "recents executable contracts available=%d sites=%zu reason=%s; unique producer/consumer/allocator graph without symbols",
         bool(found.recent),found.recent?found.recent->sites.size():0,recent_failure?recent_failure:"ready");
@@ -5221,6 +5228,15 @@ bool maintain_shortcut_click(size_t index, bool requested, std::optional<uint32_
     return false;
 }
 
+bool share_apk_requested() {
+    if (!g_share_apk_requested.load(std::memory_order_acquire)) return false;
+#ifdef HYPERCEILER_HYOS_BACKEND
+    return hyos_control::feature_enabled(hyos_control::kShareApk);
+#else
+    return true;
+#endif
+}
+
 void maintain_share_apk(uint64_t now, bool verify_mapping = false) {
     static const std::vector<size_t> order{kShareApkSlot};
     auto &slot = g_slots[kShareApkSlot];
@@ -5229,12 +5245,34 @@ void maintain_share_apk(uint64_t now, bool verify_mapping = false) {
         g_share_apk_click_ready.store(false, std::memory_order_release);
         return;
     }
+    const bool requested = share_apk_requested();
     const auto maintain_click = [&] {
-        const bool ready = maintain_shortcut_click(kShareApkClickSlot,
-            g_share_apk_ready.load(std::memory_order_acquire) && g_share_apk_requested.load(std::memory_order_acquire),
-            g_runtime_features.share_apk_click, reinterpret_cast<void*>(hc_shareapkclick_0_entry),
+        const auto& click = g_runtime_features.share_apk_click;
+        const auto& strings = g_runtime_features.dart_strings;
+        std::optional<uint32_t> site;
+        if (click && strings && requested) {
+            uintptr_t resume = g_share_apk_click_return.load(std::memory_order_acquire);
+            if (!resume || verify_mapping) {
+                nhk::CodeSource source;
+                Words words{};
+                if (!bind_dart_target(click->return_site, resume, source, words)
+                    || words != home_layout::features::shortcut_actions::share_apk_click_epilogue
+                    || !nhk::safe_read(resume, std::as_writable_bytes(std::span(words)))
+                    || words != home_layout::features::shortcut_actions::share_apk_click_epilogue)
+                    resume = 0;
+                g_share_apk_click_return.store(resume, std::memory_order_release);
+            }
+            if (resume) {
+                site = click->site;
+                g_share_apk_string_layout.store(
+                    home_layout::features::shortcut_actions::pack_share_string_layout(*strings),
+                    std::memory_order_release);
+            }
+        }
+        const bool ready = maintain_shortcut_click(kShareApkClickSlot, site.has_value(),
+            site, reinterpret_cast<void*>(hc_shareapkclick_0_entry),
             &hc_shareapkclick_original, verify_mapping, g_share_apk_click_retry, now);
-        g_share_apk_click_ready.store(ready, std::memory_order_release);
+        g_share_apk_click_ready.store(ready && site.has_value(), std::memory_order_release);
     };
     maintain_click();
     if (g_share_apk_ready.load(std::memory_order_acquire)) {
@@ -5244,9 +5282,11 @@ void maintain_share_apk(uint64_t now, bool verify_mapping = false) {
         g_share_apk_ready.store(false, std::memory_order_release);
         g_share_apk_retry.reset();
     }
-    if ((!g_share_apk_requested.load(std::memory_order_acquire) && !nhk::slot_has_pending(slot))
+    if ((!requested && !nhk::slot_has_pending(slot))
         || !g_share_apk_retry.due(now)) return;
-    if (!slot.address && ensure_dart_library() && ensure_runtime_features() && g_runtime_features.share_apk) {
+    if (!slot.address && ensure_dart_library() && ensure_runtime_features()
+        && g_runtime_features.share_apk && g_runtime_features.share_apk_click
+        && g_runtime_features.dart_strings) {
         const auto& plan = *g_runtime_features.share_apk;
         Slot bound;
         uintptr_t async_return = 0;
@@ -6407,6 +6447,9 @@ void *worker(void *) {
     bool shortcut_applied_reported = false;
     for (;;) {
         const uint64_t now = monotonic_ms();
+        home_layout::share_apk::service(share_apk_requested()
+            && g_share_apk_ready.load(std::memory_order_acquire)
+            && g_share_apk_click_ready.load(std::memory_order_acquire), now);
         bool woken = false;
         /*
          * Drawable-desktop gate, the same one the dock maintenance worker uses. While the panel
@@ -7522,12 +7565,9 @@ extern "C" void hc_shortcuts_body(home_layout::recent_render::Registers* saved,u
 
 extern "C" void hc_shareapk_body(home_layout::recent_render::Registers* saved, unsigned) {
     if (!saved) return;
-    bool enabled = g_share_apk_ready.load(std::memory_order_acquire)
+    const bool enabled = g_share_apk_ready.load(std::memory_order_acquire)
         && g_share_apk_click_ready.load(std::memory_order_acquire)
-        && g_share_apk_requested.load(std::memory_order_acquire);
-#ifdef HYPERCEILER_HYOS_BACKEND
-    enabled = enabled && hyos_control::feature_enabled(hyos_control::kShareApk);
-#endif
+        && share_apk_requested() && home_layout::share_apk::ready();
     if (home_layout::features::shortcut_actions::apply_share_apk(*saved, enabled,
             reinterpret_cast<uintptr_t>(hc_shareapk_original),
             g_share_apk_return.load(std::memory_order_acquire)))
@@ -7538,19 +7578,18 @@ extern "C" void hc_shareapkclick_body(home_layout::recent_render::Registers* sav
     saved->branch = reinterpret_cast<uintptr_t>(hc_shareapkclick_original);
     if (!g_share_apk_ready.load(std::memory_order_acquire)
         || !g_share_apk_click_ready.load(std::memory_order_acquire)
-        || !g_share_apk_requested.load(std::memory_order_acquire)) return;
-#ifdef HYPERCEILER_HYOS_BACKEND
-    if (!hyos_control::feature_enabled(hyos_control::kShareApk)) return;
-#endif
-    if (home_layout::features::shortcut_actions::apply_share_apk_click(*saved,
-            [](uintptr_t address, auto& value) {
-                return nhk::safe_read(address, std::as_writable_bytes(std::span(&value, 1)));
-            })) {
-        __android_log_print(ANDROID_LOG_INFO, kTag, "share APK click outcome=using_package");
+        || !share_apk_requested()) return;
+    const auto resume = g_share_apk_click_return.load(std::memory_order_acquire);
+    if (!resume) return;
+    // Once we own the click, malformed/stale data must not start a stock share.
+    saved->branch = resume;
+    home_layout::features::shortcut_actions::SharePackage package{};
+    if (!home_layout::features::shortcut_actions::read_share_package(*saved,
+            g_share_apk_string_layout.load(std::memory_order_acquire), package, nhk::safe_read)) {
+        __android_log_print(ANDROID_LOG_WARN, kTag, "share APK click package unavailable");
         return;
     }
-    __android_log_print(ANDROID_LOG_INFO, kTag, "share APK click outcome=%s",
-        home_layout::features::shortcut_actions::share_apk_click_result(*saved));
+    home_layout::share_apk::enqueue(package, monotonic_ms());
 }
 
 extern "C" void hc_freeformshortcut_body(home_layout::recent_render::Registers* saved, unsigned) {
@@ -8180,6 +8219,9 @@ bool adopt_layout_state() {
     g_share_apk_requested.store(false, std::memory_order_release);
     g_share_apk_ready.store(false, std::memory_order_release);
     g_share_apk_click_ready.store(false, std::memory_order_release);
+    g_share_apk_click_return.store(0, std::memory_order_release);
+    g_share_apk_string_layout.store(0, std::memory_order_release);
+    home_layout::share_apk::reset();
     g_share_apk_applied.store(false, std::memory_order_relaxed);
     g_share_apk_retry.reset();
     g_share_apk_click_retry.reset();

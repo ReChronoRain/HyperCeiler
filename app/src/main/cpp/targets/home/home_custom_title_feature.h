@@ -11,7 +11,7 @@ struct CustomTitleSite {
 };
 struct CustomTitleFeature {
     std::array<CustomTitleSite,2> sites{};
-    uint32_t package=0,component=0,pin=0,one_allocator=0,two_allocator=0;
+    uint32_t package = 0, component = 0, pin = 0;
     home_dynamic::ModelLayout model;
     home_title::StringLayout strings;
 };
@@ -33,7 +33,71 @@ inline bool string_allocator(const home_dynamic::Body& b,uint32_t& tag,int32_t& 
     tag=zimm(b[i+14])|(zimm(b[i+15])<<16);top=uoff(b[i+2]);end=uoff(b[i+5]);length=imm9(b[i+19]);
     return top>0&&end==top+8&&field(length)&&((tag>>8)&15)==0;
 }
-inline std::optional<CustomTitleFeature> custom_title_feature(const Code& code,const IconFeature& icon,const DockTitleFeature& dock) {
+
+    inline std::optional<home_title::StringLayout> resolve_dart_strings(const Code &code) {
+        using namespace home_dynamic;
+        home_title::StringLayout strings;
+        uint32_t one_allocator = 0, two_allocator = 0;
+        unsigned allocators = 0;
+        int32_t length = 0;
+        for (const auto &fn: code.functions())
+            for (size_t i = 0; i + 29 <= fn.words.size(); ++i) {
+                if (fn.words[i] != 0xf94001e2u || fn.words[i + 1] != 0x93407c42u)continue;
+                Body b(fn.words.begin() + i, fn.words.end());
+                uint32_t tag = 0;
+                int32_t top = 0, end = 0, len = 0;
+                bool one = false;
+                if (!string_allocator(b, tag, top, end, len, one))continue;
+                if (allocators &&
+                    (uint32_t(top) != strings.top || uint32_t(end) != strings.end || len != length))
+                    return {};
+                strings.top = top;
+                strings.end = end;
+                length = len;
+                size_t alloc_start = one ? 8 : 7;
+                strings.bias = (b[alloc_start] >> 10) & 4095u;
+                strings.size_limit = (b[alloc_start + 11] >> 10) & 4095u;
+                if (one) {
+                    if (one_allocator)return {};
+                    one_allocator = fn.va + uint32_t(i * 4);
+                    strings.one_cid = tag >> 12;
+                }
+                else {
+                    if (two_allocator)return {};
+                    two_allocator = fn.va + uint32_t(i * 4);
+                    strings.two_cid = tag >> 12;
+                    strings.tag = tag;
+                }
+                ++allocators;
+            }
+        if (allocators != 2 || strings.one_cid == strings.two_cid)return {};
+        strings.length = length;
+        // Typed halfword read/write consumer of allocateTwoByteString proves the
+        // data byte offset and element width, independently of allocator padding.
+        std::set<int32_t> data;
+        for (const auto &fn: code.functions()) {
+            const auto &b = fn.words;
+            bool calls = false;
+            for (size_t i = 0; i < b.size(); ++i) {
+                uint32_t to = 0;
+                if (target(b[i], fn.va + uint32_t(i * 4), to) && to == two_allocator)calls = true;
+            }
+            if (!calls)continue;
+            for (size_t i = 0; i + 3 < b.size(); ++i)
+                if (b[i] == 0x8b050470u && mem(b[i + 1], 0x78400000u, 16, 6) &&
+                    b[i + 2] == 0x8b050447u
+                    && mem(b[i + 3], 0x78000000u, 7, 6) && imm9(b[i + 1]) == imm9(b[i + 3]))
+                    data.insert(imm9(b[i + 1]));
+        }
+        if (data.size() != 1)return {};
+        strings.data = *data.begin();
+        if (!strings.usable())return {};
+        return strings;
+    }
+
+    inline std::optional<CustomTitleFeature>
+    custom_title_feature(const Code &code, const IconFeature &icon, const DockTitleFeature &dock,
+                         std::optional<home_title::StringLayout> strings = {}) {
     using namespace home_dynamic;
     Body app;if(!code.body(icon.app,app))return {};
     CustomTitleFeature f;
@@ -123,34 +187,9 @@ inline std::optional<CustomTitleFeature> custom_title_feature(const Code& code,c
             f.sites[1]={icon.app,uint32_t(i*4),uint32_t((i+4)*4),0,imm9(app[i+1]),model,imm9(app[i]),model,0};++drawer;
         }
     if(drawer!=1)return {};
-    unsigned allocators=0;int32_t length=0;
-    for(const auto& fn:code.functions())for(size_t i=0;i+29<=fn.words.size();++i) {
-        if(fn.words[i]!=0xf94001e2u||fn.words[i+1]!=0x93407c42u)continue;
-        Body b(fn.words.begin()+i,fn.words.end());uint32_t tag=0;int32_t top=0,end=0,len=0;bool one=false;
-        if(!string_allocator(b,tag,top,end,len,one))continue;
-        if(allocators&&(uint32_t(top)!=f.strings.top||uint32_t(end)!=f.strings.end||len!=length))return {};
-        f.strings.top=top;f.strings.end=end;length=len;
-        size_t alloc_start=one?8:7;f.strings.bias=(b[alloc_start]>>10)&4095u;f.strings.size_limit=(b[alloc_start+11]>>10)&4095u;
-        if(one){if(f.one_allocator)return {};f.one_allocator=fn.va+uint32_t(i*4);f.strings.one_cid=tag>>12;}
-        else {if(f.two_allocator)return {};f.two_allocator=fn.va+uint32_t(i*4);f.strings.two_cid=tag>>12;f.strings.tag=tag;}
-        ++allocators;
-    }
-    if(allocators!=2||f.strings.one_cid==f.strings.two_cid)return {};
-    f.strings.length=length;
-    // Typed halfword read/write consumer of allocateTwoByteString proves the
-    // data byte offset and element width, independently of allocator padding.
-    std::set<int32_t> data;
-    for(const auto& fn:code.functions()){
-        const auto& b=fn.words;bool calls=false;
-        for(size_t i=0;i<b.size();++i){uint32_t to=0;if(target(b[i],fn.va+uint32_t(i*4),to)&&to==f.two_allocator)calls=true;}
-        if(!calls)continue;
-        for(size_t i=0;i+3<b.size();++i)
-            if(b[i]==0x8b050470u&&mem(b[i+1],0x78400000u,16,6)&&b[i+2]==0x8b050447u
-                &&mem(b[i+3],0x78000000u,7,6)&&imm9(b[i+1])==imm9(b[i+3]))data.insert(imm9(b[i+1]));
-    }
-    if(data.size()!=1)return {};
-    f.strings.data=*data.begin();
-    if(!f.strings.usable())return {};
+        if (!strings) strings = resolve_dart_strings(code);
+        if (!strings) return {};
+        f.strings = *strings;
     return f;
 }
 }

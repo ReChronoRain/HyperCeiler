@@ -927,6 +927,11 @@ public final class HomeLayoutNativeEndpointOS4 {
         return result == null ? unavailableCombined(combinedPublished) : result;
     }
 
+    static boolean shareApkEnabled() {
+        final CombinedSnapshot snapshot = readCombinedSnapshot();
+        return snapshot.available() == 1 && (snapshot.flags() & HYOS_SHARE_APK) != 0;
+    }
+
     /** Null means the publication changed while its framework gate was inspected. */
     @SuppressWarnings("PMD.CompareObjectsWithEquals")
     private static CombinedSnapshot tryReadCombinedSnapshot() {
@@ -1587,7 +1592,7 @@ public final class HomeLayoutNativeEndpointOS4 {
         return false;
     }
 
-    private static boolean verifyLauncherProcess(int uid, int pid) {
+    static boolean verifyLauncherProcess(int uid, int pid) {
         if (pid <= 0 || !uidBelongsToLauncher(uid)) return false;
         final byte[] command = new byte[64];
         try (FileInputStream input = new FileInputStream("/proc/" + pid + "/cmdline")) {
