@@ -29,6 +29,7 @@ import androidx.core.graphics.scale
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
 import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.media3.CustomBackground.isIsland
+import com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreHyperOSVersion
 import com.sevtinge.hyperceiler.libhook.utils.api.DisplayUtils.dp2px
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.systemui.controlcenter.PublicClass.clzConstraintSetClass
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.systemui.controlcenter.PublicClass.miuiIslandMediaControllerImpl
@@ -196,7 +197,22 @@ object MediaViewLayout : BaseHook() {
 
     private fun initHideSeamlessHook() {
         if (!ncHideSeamless) return
-        miuiMediaViewControllerImpl?.beforeHookMethod("setSeamless") { it.result = null }
+        val owner = miuiMediaViewControllerImpl ?: return
+        if (!isMoreHyperOSVersion(4f)) {
+            owner.beforeHookMethod("setSeamless") { it.result = null }
+            return
+        }
+
+        // OS4 会在绑定媒体数据时刷新输出设备。保留系统绑定，只在成功后隐藏当前卡片的切换入口。
+        val data = findClassIfExists("com.android.systemui.media.controls.shared.model.MediaData") ?: return
+        val method = owner.declaredMethods.singleOrNull {
+            it.name == "setSeamless" && it.returnType == Void.TYPE && it.parameterTypes.contentEquals(arrayOf(data))
+        } ?: return
+        owner.afterHookMethod(method.name, data) { param ->
+            if (param.hasThrowable || param.isSkipped) return@afterHookMethod
+            val holder = param.thisObject.getObjectFieldOrNull("holder") ?: return@afterHookMethod
+            (holder.getObjectFieldOrNull("seamless") as? View)?.visibility = View.GONE
+        }
     }
 
     private fun initButtonSize() {
