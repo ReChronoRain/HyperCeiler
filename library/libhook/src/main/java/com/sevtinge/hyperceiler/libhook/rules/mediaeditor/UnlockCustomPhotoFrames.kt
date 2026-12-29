@@ -199,7 +199,7 @@ object UnlockCustomPhotoFrames : BaseHook() {
             }
         }
 
-        if (isLeica && !is24012Version && methodB != null) {
+        if (isLeica && !is24012Version) {
             // 1.10.0.0.6 新增 Xiaomi 15 Ultra 独占定制画框
             // 2.4.0.1.2 取消独占状态
             methodB?.createBeforeHook {
@@ -210,45 +210,37 @@ object UnlockCustomPhotoFrames : BaseHook() {
             }
         }
 
-        if (isRedmi) {
-            // Redmi Note 13 Pro+ 定制版画框
-            val base = methodA.first().declaringClass.name
-            // 优先尝试常见的内部类名，找到即挂钩，避免不必要地回退计算
-            val target = runCatching { findClass($$"$${base}$a") }.getOrNull()
-                ?: runCatching { findClass($$"$${base}$2") }.getOrNull()
+        if (isRedmi) installLegacyRedmi()
+    }
 
-            if (target != null) {
-                target.findMethodOrNull { name("invoke") }
-                    ?.createHook { returnConstant(true) }
-                    ?: XposedLog.e(
-                        TAG,
-                        lpparam.packageName,
-                        "Invoke method not found in ${target.name}"
-                    )
-            } else {
-                // 回退：对 methodC 做差集匹配并钩子，延迟构建签名集合以提升性能
-                val aSigns = methodA.asSequence().map { m ->
-                    "${m.declaringClass.name}#${m.name}(${m.parameterTypes.joinToString(",") { it.name }})"
-                }.toSet()
+    private fun installLegacyRedmi() {
+        // 旧版 Redmi 定制画框优先使用内部类，仅在两个类名都缺失时回退。
+        val base = methodA.first().declaringClass.name
+        val target = runCatching { findClass($$"$${base}$a") }.getOrNull()
+            ?: runCatching { findClass($$"$${base}$2") }.getOrNull()
+            ?: return installRedmiFallback()
 
-                methodC.asSequence()
-                    .filter { m ->
-                        val sig = "${m.declaringClass.name}#${m.name}(${m.parameterTypes.joinToString(",") { it.name }})"
-                        sig !in aSigns
-                    }
-                    .forEach { m ->
-                        try {
-                            m.createHook { returnConstant(true) }
-                        } catch (e: Throwable) {
-                            XposedLog.e(
-                                TAG,
-                                lpparam.packageName,
-                                "Hook failed for ${m.name}: ${e.message}"
-                            )
-                        }
-                    }
+        target.findMethodOrNull { name("invoke") }
+            ?.createHook { returnConstant(true) }
+            ?: XposedLog.e(TAG, lpparam.packageName, "Invoke method not found in ${target.name}")
+    }
+
+    private fun installRedmiFallback() {
+        // 沿用原先按类名、方法名和参数类型去重的规则，保留其他方法的注册顺序。
+        val existing = methodA.mapTo(HashSet(), ::methodSignature)
+        for (method in methodC) {
+            if (methodSignature(method) in existing) continue
+            try {
+                method.createHook { returnConstant(true) }
+            } catch (e: Throwable) {
+                XposedLog.e(TAG, lpparam.packageName, "Hook failed for ${method.name}: ${e.message}")
             }
         }
+    }
+
+    private fun methodSignature(method: Method): String {
+        val parameters = method.parameterTypes.joinToString(",") { it.name }
+        return "${method.declaringClass.name}#${method.name}($parameters)"
     }
 
     override fun init() {
@@ -262,30 +254,27 @@ object UnlockCustomPhotoFrames : BaseHook() {
             installLegacyFrames()
         }
 
-        // 2.0.9.0.6 之后的新水印改成云控方案，和相机一样
-        runCatching {
-            if (isCloudData && cloudA != null) {
-                // 强制拉取云端配置
-                cloudA?.createBeforeHook {
-                    val getConfig = it.args[0]
-                    it.result = getConfig
-                }
-
-                JSONObject::class.java.findMethod { name("optJSONObject") }
-                    .createHook {
-                        before {
-                            // 忽略时间和机型限制
-                            val limitation = it.args[0] as String
-                            if (limitation.contains("limitation")) {
-                                XposedLog.d(TAG, lpparam.packageName, "block limitation optJSONObject")
-                                it.result = null
-                            }
-                        }
-                    }
-            }
-        }.onFailure {
+        runCatching { installCloudFrames() }.onFailure {
             XposedLog.e(TAG, lpparam.packageName, "cloudA not found, maybe not supported")
         }
+    }
+
+    private fun installCloudFrames() {
+        if (!isCloudData) return
+        val cloud = cloudA ?: return
+        cloud.createBeforeHook { it.result = it.args[0] }
+
+        JSONObject::class.java.findMethod { name("optJSONObject") }
+            .createHook {
+                before {
+                    // 忽略时间和机型限制
+                    val limitation = it.args[0] as String
+                    if (limitation.contains("limitation")) {
+                        XposedLog.d(TAG, lpparam.packageName, "block limitation optJSONObject")
+                        it.result = null
+                    }
+                }
+            }
     }
 
     private fun xiaomi(name: Method) {
