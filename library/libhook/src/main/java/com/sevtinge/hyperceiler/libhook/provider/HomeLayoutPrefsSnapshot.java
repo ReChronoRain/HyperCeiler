@@ -32,6 +32,12 @@ public final class HomeLayoutPrefsSnapshot {
     public static final String RECENTS_BAR_VERSION = "hc_recents_bar_version";
     public static final String RECENT_CARDS_KEY = "home_recent_hide_card";
     public static final String RECENT_CARDS_VERSION = "hc_recent_cards_version";
+    /** 旧桌面弹簧响应与新版启动时长均按百分比设置，100 为原速。 */
+    public static final String LEGACY_OPEN_KEY = "home_title_animation_speed";
+    /** 新版打开应用时长开关的完整配置键。 */
+    public static final String OPEN_ENABLE_PREF = "prefs_key_home_animation_open_rate_enable";
+    /** 新版打开应用时长倍率的完整配置键。 */
+    public static final String OPEN_RATE_PREF = "prefs_key_home_animation_open_rate";
     private static final String[][] KEYS = {
         {"boolean", "home_drawer_hide_search"},
         {"integer", "task_view_corners"},
@@ -132,13 +138,6 @@ public final class HomeLayoutPrefsSnapshot {
         return result;
     }
     public static final String TITLE_COLOR_OVERRIDE_KEY = "home_title_title_color_enable";
-
-    /** 旧桌面弹簧响应与新版启动时长均按百分比设置，100 为原速。 */
-    public static final String LEGACY_OPEN_KEY = "home_title_animation_speed";
-    /** 新版打开应用时长开关的完整配置键。 */
-    public static final String OPEN_ENABLE_PREF = "prefs_key_home_animation_open_rate_enable";
-    /** 新版打开应用时长倍率的完整配置键。 */
-    public static final String OPEN_RATE_PREF = "prefs_key_home_animation_open_rate";
 
     /** 仅沿用新版能表达的旧倍率，越界值不截断，也不改动旧配置。 */
     public static int legacyOpenRate(Object saved) {
