@@ -301,7 +301,12 @@ public class PrefsBridge {
     public static boolean getBoolean(String key, boolean def) {
         String rKey = wrap(key);
         Object cached = sHookCache.get(rKey);
-        return cached instanceof Boolean ? (Boolean) cached : requireImpl().getBoolean(rKey, def);
+        if (cached instanceof Boolean) return (Boolean) cached;
+        try {
+            return requireImpl().getBoolean(rKey, def);
+        } catch (ClassCastException ignored) {
+            return def;
+        }
     }
 
     /**
@@ -310,7 +315,14 @@ public class PrefsBridge {
     public static String getString(String key, String def) {
         String rKey = wrap(key);
         Object cached = sHookCache.get(rKey);
-        return cached instanceof String ? (String) cached : requireImpl().getString(rKey, def);
+        if (cached instanceof String) return (String) cached;
+        try {
+            return requireImpl().getString(rKey, def);
+        } catch (ClassCastException ignored) {
+            // A value stored with the wrong type (e.g. by an old backup
+            // restore) must not crash the host process.
+            return def;
+        }
     }
 
     /**
@@ -355,7 +367,13 @@ public class PrefsBridge {
     public static long getLong(String key, long def) {
         String rKey = wrap(key);
         Object cached = sHookCache.get(rKey);
-        return cached instanceof Long ? (Long) cached : requireImpl().getLong(rKey, def);
+        if (cached instanceof Long) return (Long) cached;
+        if (cached instanceof Number) return ((Number) cached).longValue();
+        try {
+            return requireImpl().getLong(rKey, def);
+        } catch (ClassCastException ignored) {
+            return def;
+        }
     }
 
     /**
@@ -364,7 +382,13 @@ public class PrefsBridge {
     public static float getFloat(String key, float def) {
         String rKey = wrap(key);
         Object cached = sHookCache.get(rKey);
-        return cached instanceof Float ? (Float) cached : requireImpl().getFloat(rKey, def);
+        if (cached instanceof Float) return (Float) cached;
+        if (cached instanceof Number) return ((Number) cached).floatValue();
+        try {
+            return requireImpl().getFloat(rKey, def);
+        } catch (ClassCastException ignored) {
+            return def;
+        }
     }
 
     /**
@@ -390,8 +414,12 @@ public class PrefsBridge {
             }
             return result;
         }
-        Set<String> value = requireImpl().getStringSet(rKey, def);
-        return value == null ? null : new LinkedHashSet<>(value);
+        try {
+            Set<String> value = requireImpl().getStringSet(rKey, def);
+            return value == null ? null : new LinkedHashSet<>(value);
+        } catch (ClassCastException ignored) {
+            return def == null ? null : new LinkedHashSet<>(def);
+        }
     }
 
     /**

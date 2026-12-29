@@ -41,12 +41,10 @@ import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.text.SimpleDateFormat;
-import java.util.Arrays;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -141,20 +139,15 @@ public class BackupUtils {
 
             switch (value) {
                 case JSONArray jsonArray -> PrefsBridge.putByApp(key, jsonArrayToStringSet(jsonArray));
-                case String s -> {
-                    if (s.contains("[") && s.contains("]")) {
-                        value = s.replace("[", "").replace("]", "").replace(" ", "");
-                        String[] array = ((String) value).split(",");
-                        List<String> list = Arrays.asList(array);
-                        Set<String> stringSet = new HashSet<>(list);
-                        PrefsBridge.putByApp(key, stringSet);
-                    } else {
-                        PrefsBridge.putByApp(key, s);
-                    }
-                }
+                // Sets are stored as JSONArray (see handleCreateDocument), so a
+                // JSON string is always a plain string preference. Guessing
+                // from brackets turned values like "[HH:mm]" into a StringSet,
+                // which later crashed readers expecting a String.
+                case String s -> PrefsBridge.putByApp(key, s);
                 case Boolean b -> PrefsBridge.putByApp(key, b);
                 case Integer i -> PrefsBridge.putByApp(key, i);
                 case Long l -> PrefsBridge.putByApp(key, l);
+                case Double d -> PrefsBridge.putByApp(key, d.floatValue());
                 default -> {
                 }
             }
@@ -206,21 +199,15 @@ public class BackupUtils {
             if (value instanceof JSONArray jsonArray) {
                 PrefsBridge.putByApp(key, jsonArrayToStringSet(jsonArray));
             } else if (value instanceof String) {
-                if (((String) value).contains("[") && ((String) value).contains("]")) {
-                    value = ((String) value).replace("[", "").replace("]", "").replace(" ", "");
-                    String[] array = ((String) value).split(",");
-                    List<String> list = Arrays.asList(array);
-                    Set<String> stringSet = new HashSet<>(list);
-                    PrefsBridge.putByApp(key, stringSet);
-                } else {
-                    PrefsBridge.putByApp(key, value);
-                }
+                PrefsBridge.putByApp(key, value);
             } else if (value instanceof Boolean) {
                 PrefsBridge.putByApp(key, value);
             } else if (value instanceof Integer) {
                 PrefsBridge.putByApp(key, value);
             } else if (value instanceof Long) {
                 PrefsBridge.putByApp(key, value);
+            } else if (value instanceof Double) {
+                PrefsBridge.putByApp(key, ((Double) value).floatValue());
             }
         }
         bufferedReader.close();
