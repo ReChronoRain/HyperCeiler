@@ -33,13 +33,20 @@ import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 
 object UnlockCustomPhotoFrames : BaseHook() {
-    override fun useDexKit() = true
+    private var frames: PhotoFrameTargets? = null
+
+    override fun useDexKit(): Boolean {
+        frames = PhotoFrameTargets.resolve(getPackageVersionCode(lpparam), getClassLoader())
+        return frames == null || isCloudData
+    }
 
     override fun initDexKit(): Boolean {
-        methodA
-        if (!is24012Version) methodB
-        methodC
-        cloudA
+        if (frames == null) {
+            methodA
+            if (!is24012Version) methodB
+            methodC
+        }
+        if (isCloudData) cloudA
         return true
     }
     private val isCloudData by lazy {
@@ -177,7 +184,7 @@ object UnlockCustomPhotoFrames : BaseHook() {
         }
     }
 
-    override fun init() {
+    private fun installLegacyFrames() {
         var index = 0
         val actions = listOf<(Method) -> Unit>(::xiaomi, ::poco, ::redmi)
 
@@ -241,6 +248,18 @@ object UnlockCustomPhotoFrames : BaseHook() {
                         }
                     }
             }
+        }
+    }
+
+    override fun init() {
+        val targets = frames
+        if (targets != null) {
+            xiaomi(targets.leica)
+            poco(targets.poco)
+            redmi(targets.redmi)
+            targets.common.forEach(::other)
+        } else {
+            installLegacyFrames()
         }
 
         // 2.0.9.0.6 之后的新水印改成云控方案，和相机一样
