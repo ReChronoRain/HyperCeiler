@@ -307,7 +307,7 @@ object NewNetworkSpeed : BaseHook() {
                     out0 = if (isLowSpeed) "" else totalStr
                 }
                 3 -> {
-                    out0 = if (isAllLowSpeed) "" else if (rxStr.isNotEmpty()) "$txStr $rxStr" else txStr
+                    out0 = if (isAllLowSpeed) "" else joinDirections(txStr, rxStr)
                 }
                 4 -> {
                     out0 = if (isAllLowSpeed) "" else "$txStr\n$rxStr"
@@ -323,6 +323,13 @@ object NewNetworkSpeed : BaseHook() {
 
             preparedSpeedRef.set(PreparedSpeed(out0, out1, hasCustom, SystemClock.elapsedRealtime()))
         }
+    }
+
+    // 单行仅显示一个方向时复用该方向的文字，不为隐藏的一侧留空格。
+    private fun joinDirections(upload: String, download: String): String = when {
+        upload.isEmpty() -> download
+        download.isEmpty() -> upload
+        else -> "$upload $download"
     }
 
     @RequiresPermission(Manifest.permission.ACCESS_NETWORK_STATE)
