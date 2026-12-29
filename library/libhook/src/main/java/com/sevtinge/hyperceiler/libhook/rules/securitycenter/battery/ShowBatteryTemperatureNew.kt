@@ -110,10 +110,11 @@ object ShowBatteryTemperatureNew : BaseHook() {
     private fun installChargeTemperature(formatter: Method) {
         formatter.createHook {
             after { param ->
-                if (param.hasThrowable || param.isSkipped) return@after
-                val context = param.args.firstOrNull() as? Context ?: return@after
-                val value = BatteryTemperature.read(context) ?: return@after
-                param.result = BatteryTemperature.display(value)
+                if (!param.hasThrowable && !param.isSkipped) {
+                    val context = param.args.firstOrNull() as? Context
+                    val value = context?.let(BatteryTemperature::read)
+                    if (value != null) param.result = BatteryTemperature.display(value)
+                }
             }
         }
         runCatching { bindUpdates(formatter.declaringClass) }
@@ -137,16 +138,18 @@ object ShowBatteryTemperatureNew : BaseHook() {
         create.createHook {
             before { param -> updates.unbind(param.thisObject) }
             after { param ->
-                if (param.hasThrowable || param.isSkipped) return@after
-                val fragment = param.thisObject
-                runCatching {
-                    val context = (fragment.callMethod("getContext") as? Context)?.applicationContext
-                        ?: return@runCatching
-                    val row = fragment.callMethod("findPreference", "reference_current_temp") ?: return@runCatching
-                    updates.bind(fragment, context, row)
-                }.onFailure { debugCallbackError("订阅电池保护页温度", it) }
+                if (!param.hasThrowable && !param.isSkipped) {
+                    runCatching { subscribe(param.thisObject, updates) }
+                        .onFailure { debugCallbackError("订阅电池保护页温度", it) }
+                }
             }
         }
+    }
+
+    private fun subscribe(fragment: Any, updates: ChargeTemperatureUpdates) {
+        val context = (fragment.callMethod("getContext") as? Context)?.applicationContext ?: return
+        val row = fragment.callMethod("findPreference", "reference_current_temp") ?: return
+        updates.bind(fragment, context, row)
     }
 
     private fun newBatteryTemperature() {
