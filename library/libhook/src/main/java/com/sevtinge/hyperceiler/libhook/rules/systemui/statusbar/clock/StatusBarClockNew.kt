@@ -633,6 +633,22 @@ object StatusBarClockNew : BaseHook() {
         }
     }
 
+    private fun findCalendarFormat(calendarClass: Class<*>): Method? {
+        fun find(patternType: Class<*>) = findMethodInHierarchy(
+            calendarClass,
+            "format",
+            Context::class.java,
+            StringBuilder::class.java,
+            patternType
+        )
+
+        // 澎湃 OS 4 的日历可用 CharSequence 接收格式串。按实际声明查找后复用已有缓存。
+        if (isMoreHyperOSVersion(4f)) {
+            find(CharSequence::class.java)?.let { return it }
+        }
+        return find(StringBuilder::class.java)
+    }
+
     private fun setMiuiClockFormat(context: Context?, name: String, textV: TextView?) {
         if (context == null || textV == null) return
 
@@ -646,13 +662,7 @@ object StatusBarClockNew : BaseHook() {
             val calendar = controller.getObjectField("mCalendar") ?: return@runCatching null
             val calClass = calendar.javaClass
             val setTime = findMethodInHierarchy(calClass, "setTimeInMillis", Long::class.java)
-            val format = findMethodInHierarchy(
-                calClass,
-                "format",
-                Context::class.java,
-                StringBuilder::class.java,
-                StringBuilder::class.java
-            )
+            val format = findCalendarFormat(calClass)
             val cd = CachedClockData(
                 WeakReference(controller),
                 WeakReference(calendar),
