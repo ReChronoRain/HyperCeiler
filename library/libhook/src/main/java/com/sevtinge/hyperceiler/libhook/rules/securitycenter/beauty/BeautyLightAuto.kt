@@ -20,34 +20,58 @@ package com.sevtinge.hyperceiler.libhook.rules.securitycenter.beauty
 
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
-import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createHooks
+import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createHook
 import java.lang.reflect.Method
+import java.lang.reflect.Modifier
 
 object BeautyLightAuto : BaseHook() {
+    private var targets = emptyList<Method>()
+
     override fun useDexKit() = true
 
     override fun initDexKit(): Boolean {
-        beautyAuto
-        return true
+        targets = emptyList()
+        val face = PrefsBridge.getBoolean("security_center_beauty_face")
+        val auto = PrefsBridge.getBoolean("security_center_beauty_light_auto")
+        val faceMethod = if (face) resolve(true) else null
+        val autoMethod = if (auto) resolve(false) else null
+        if (faceMethod != null && faceMethod == autoMethod) return false
+        targets = listOfNotNull(faceMethod, autoMethod)
+        return targets.isNotEmpty()
     }
 
-    private val beautyAuto by lazy<List<Method>> {
-        requiredMemberList("superWirelessCharge") {
-            it.findMethod {
+    // 美颜和补光判断都包含 taoyao，只有美颜读取相机能力。限定调用页面，避免误选其他判断。
+    private fun resolve(face: Boolean): Method? {
+        val key = if (face) "beautyFaceSettingsV1" else "beautyAutoLightSettingsV1"
+        return optionalMemberList<Method>(key) { bridge ->
+            bridge.findMethod {
                 matcher {
-                    usingEqStrings("taoyao")
                     paramCount = 0
                     returnType = "boolean"
+                    if (face) {
+                        usingEqStrings("taoyao", "persist.vendor.vcb.ability")
+                    } else {
+                        usingEqStrings("taoyao")
+                        addUsingField("Landroid/os/Build;->DEVICE:Ljava/lang/String;")
+                    }
+                    callerMethods {
+                        add {
+                            declaredClass = "com.miui.gamebooster.beauty.BeautySettingsFragment"
+                            name = "onCreatePreferences"
+                            paramTypes("android.os.Bundle", "java.lang.String")
+                            returnType = "void"
+                        }
+                    }
                 }
             }
+        }.singleOrNull()?.takeIf {
+            Modifier.isStatic(it.modifiers) && it.parameterCount == 0 &&
+                it.returnType == Boolean::class.javaPrimitiveType &&
+                (face || it.declaringClass.name.startsWith("com.miui.gamebooster.utils."))
         }
     }
 
     override fun init() {
-        if (PrefsBridge.getBoolean("security_center_beauty_face")) {
-            beautyAuto.createHooks {
-                returnConstant(true)
-            }
-        }
+        targets.forEach { method -> method.createHook { returnConstant(true) } }
     }
 }
