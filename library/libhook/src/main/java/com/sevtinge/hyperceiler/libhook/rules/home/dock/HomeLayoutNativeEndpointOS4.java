@@ -229,6 +229,7 @@ public final class HomeLayoutNativeEndpointOS4 {
             ? segment.substring("prefs_key_".length()) : segment;
         if (key.equals("pref") || key.startsWith("home_recent_card_haptic")
             || key.equals("home_recent_card_close_haptic")
+            || HomeLayoutPrefsSnapshot.LEGACY_OPEN_KEY.equals(key)
             || HomeLayoutPrefsSnapshot.DISMISS_KEY.equals(key)
             || HomeLayoutPrefsSnapshot.FREEFORM_SHORTCUT_KEY.equals(key)
             || HomeLayoutPrefsSnapshot.SHARE_APK_KEY.equals(key)
