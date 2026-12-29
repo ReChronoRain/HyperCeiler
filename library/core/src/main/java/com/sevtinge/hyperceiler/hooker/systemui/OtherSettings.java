@@ -91,12 +91,7 @@ public class OtherSettings extends DashboardFragment
         setStyleMode(mPct);
         mPctStyle.setOnPreferenceChangeListener(this);
 
-        mVolume.setOnPreferenceChangeListener(generateListener(
-            new ComponentName(
-                "miui.systemui.plugin",
-                "miui.systemui.volume.VolumeDialogPlugin"
-            )
-        ));
+        bindVolumeDialog();
 
         mPower.setOnPreferenceChangeListener(generateListener(
             new ComponentName(
@@ -121,6 +116,36 @@ public class OtherSettings extends DashboardFragment
         mVolume2.setVisible(mode == 2);
         mShowPctTop.setVisible(mode == 2);
         mShowPctBlur.setVisible(mode == 2);
+    }
+
+    private void bindVolumeDialog() {
+        boolean nativeDialogs = isHyperOSVersion(4f) && android.os.Build.VERSION.SDK_INT == 37;
+        String className = "miui.systemui.volume.VolumeDialogPlugin";
+        if (!nativeDialogs) {
+            mVolume.setOnPreferenceChangeListener(generateListener(new ComponentName("miui.systemui.plugin", className)));
+        } else if (mVolume.isChecked()) {
+            // 旧版可能禁用了插件。只在首次关闭时检查，恢复失败时允许重试。
+            mVolume.setOnPreferenceChangeListener((preference, value) -> {
+                if (Boolean.TRUE.equals(value)) return true;
+                ComponentName plugin = new ComponentName("miui.systemui.plugin", className);
+                if (!restoreLegacyPlugin(preference, plugin)) return false;
+                mVolume.setOnPreferenceChangeListener(null);
+                return true;
+            });
+        }
+    }
+
+    private boolean restoreLegacyPlugin(Preference preference, ComponentName plugin) {
+        try {
+            if (requireContext().getPackageManager().getComponentEnabledSetting(plugin)
+                != PackageManager.COMPONENT_ENABLED_STATE_DISABLED) {
+                return true;
+            }
+        } catch (IllegalArgumentException | SecurityException ignored) {
+            // 无法读取组件时保持系统原有状态。
+            return true;
+        }
+        return generateListener(plugin).onPreferenceChange(preference, false);
     }
 
     private Preference.OnPreferenceChangeListener generateListener(ComponentName componentName) {

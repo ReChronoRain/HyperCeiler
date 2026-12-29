@@ -139,6 +139,10 @@ public class SystemUIB extends BaseLoad {
         MiuiStub.createHook();
         initHook(new com.sevtinge.hyperceiler.libhook.rules.systemui.navigation.BackGestureWidthOS4(),
             isHyperOSVersion(4f));
+        if (isHyperOSVersion(4f) && android.os.Build.VERSION.SDK_INT == 37
+            && PrefsBridge.getBoolean("system_ui_disable_volume")) {
+            initHook(new com.sevtinge.hyperceiler.libhook.rules.systemui.NativeVolumeDialogOS4());
+        }
         // PluginHelper
         initHook(NewPluginHelperKt.INSTANCE);
         // Actions
