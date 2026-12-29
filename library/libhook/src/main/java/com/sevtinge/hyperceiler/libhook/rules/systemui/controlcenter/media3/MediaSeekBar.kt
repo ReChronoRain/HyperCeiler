@@ -250,7 +250,8 @@ object MediaSeekBar : BaseHook() {
     private fun initNcCustomSeekBar() {
         val controllerClass = miuiMediaViewControllerImpl
         val bridge = if (isMoreHyperOSVersion(4f)) {
-            MediaRenderBridge.probe(controllerClass) { holder, create ->
+            // 相等的渲染值可能来自已解绑的卡片，只接受当前实例。
+            MediaRenderBridge.probe(controllerClass, { current, incoming -> current === incoming }) { holder, create ->
                 if (create) getOrCreateRealSeekBar(holder, false)
                 else holder.getAdditionalInstanceField(KEY_REAL_SEEKBAR) as? SeekBar
             }
