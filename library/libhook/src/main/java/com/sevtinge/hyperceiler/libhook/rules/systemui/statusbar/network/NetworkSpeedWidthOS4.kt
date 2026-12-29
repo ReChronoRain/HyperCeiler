@@ -23,16 +23,19 @@ internal class NetworkSpeedWidthOS4(private var requestedDp: Int) {
     @Volatile private var closed = false
 
     // 远端回调可能持有监听器锁，切换到主线程后再读已提交的值。
-    private val refresh = Runnable {
-        val source = owner ?: return@Runnable
+    private val refresh = Runnable(::refreshWidth)
+
+    private fun refreshWidth() {
+        val source = owner ?: return
         val value = runCatching {
             if (source.getBoolean("prefs_key_$ENABLED", false)) source.getInt("prefs_key_$WIDTH", 10)
             else 10
-        }.getOrNull() ?: return@Runnable
-        if (closed || source !== owner) return@Runnable
+        }.getOrNull() ?: return
+        if (closed || source !== owner) return
         requestedDp = value
         tracked.keys.toList().forEach(::apply)
     }
+
     private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         when (key?.removePrefix("prefs_key_")) {
             null, WIDTH, ENABLED -> {
