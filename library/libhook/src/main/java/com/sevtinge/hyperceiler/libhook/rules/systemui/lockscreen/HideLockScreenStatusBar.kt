@@ -70,9 +70,10 @@ object HideLockScreenStatusBar : BaseHook() {
         val live = Collections.newSetFromMap(WeakHashMap<KeyguardBarContent, Boolean>())
         var active = true
         inflate.createAfterHook { param ->
-            if (!active || param.hasThrowable || param.isSkipped) return@createAfterHook
-            val view = param.thisObject as? View ?: return@createAfterHook
-            KeyguardBarContent.bind(view)?.let(live::add)
+            if (active && !param.hasThrowable && !param.isSkipped) {
+                val view = param.thisObject
+                if (view is View) KeyguardBarContent.bind(view)?.let(live::add)
+            }
         }
         registerHotReloadCleanup {
             val dispose = Runnable {
