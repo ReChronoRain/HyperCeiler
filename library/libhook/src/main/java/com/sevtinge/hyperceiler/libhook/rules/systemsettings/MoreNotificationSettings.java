@@ -201,17 +201,24 @@ public class MoreNotificationSettings extends BaseHook {
             Boolean.TRUE.equals(callMethod(settings, "isChannelBlocked", channel)) ||
             !Boolean.TRUE.equals(callMethod(settings, "isChannelConfigurable", channel))) return false;
 
-        if ("allow_keyguard".equals(key)) {
-            if (!(value instanceof Boolean show) || !Boolean.TRUE.equals(callMethod(settings, "canShowKeyguard"))) return false;
-            Class<?> helper = findClassIfExists(
-                "com.android.settings.notification.NotificationSettingsHelper", getClassLoader());
-            Object pkg = getObjectField(settings, "mTargetPkg");
-            Object context = callMethod(settings, "getContext");
-            if (helper == null || !(pkg instanceof String target) || target.isEmpty() || context == null) return false;
-            callStaticMethod(helper, "setShowKeyguard", context, target, channel.getId(), show);
-            return show.equals(callMethod(settings, "canShowKeyguard", channel.getId()));
-        }
+        if ("allow_keyguard".equals(key)) return applyKeyguardChange(settings, channel, value);
+        return updateChannelPreference(settings, channel, key, value);
+    }
 
+    // 锁屏通知使用目标应用的独立策略，不依赖渠道后端。写入后按渠道编号回读。
+    private boolean applyKeyguardChange(Object settings, NotificationChannel channel, Object value) {
+        if (!(value instanceof Boolean show) || !Boolean.TRUE.equals(callMethod(settings, "canShowKeyguard"))) return false;
+        Class<?> helper = findClassIfExists(
+            "com.android.settings.notification.NotificationSettingsHelper", getClassLoader());
+        Object pkg = getObjectField(settings, "mTargetPkg");
+        Object context = callMethod(settings, "getContext");
+        if (helper == null || !(pkg instanceof String target) || target.isEmpty() || context == null) return false;
+        callStaticMethod(helper, "setShowKeyguard", context, target, channel.getId(), show);
+        return show.equals(callMethod(settings, "canShowKeyguard", channel.getId()));
+    }
+
+    // 重要程度和角标由同一后端保存。先核对包名与用户编号，再修改渠道对象。
+    private boolean updateChannelPreference(Object settings, NotificationChannel channel, String key, Object value) {
         Object backend = getObjectField(settings, "mBackend");
         Object pkg = getObjectField(settings, "mPkg");
         Object uid = getObjectField(settings, "mUid");
