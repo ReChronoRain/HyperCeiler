@@ -12,6 +12,7 @@ extern "C" void hc_home_diagnostic_sample();
 #include "home_folder_preview_return_state.h"
 #include "home_animation_feature_resolver.h"
 #include "home_widget_feature_resolver.h"
+#include "home_desktop_title_feature.h"
 #include "home_title_feature_resolver.h"
 #include "home_custom_title_feature.h"
 #include "home_grid_feature_resolver.h"
@@ -384,6 +385,8 @@ uint32_t hc_desktop_title_sp = 12;
 double hc_shared_drawer_title_baseline = 12.0;
 double hc_desktop_title_baseline = 12.0; // Native scalar only, written by the Dart UI builder.
 void hc_desktop_title_height_entry();
+void hc_desktop_title_saved_height_entry();
+int64_t hc_desktop_style_frame=0;
 void *hc_desktop_title_height_original = nullptr;
 uintptr_t hc_desktop_title_height_continue = 0;
 uint32_t hc_title_hide_new_install = 0;
@@ -1535,6 +1538,7 @@ struct DartLibrary {
 
 std::optional<DartLibrary> g_dart;
 struct RuntimeFeatures {
+    std::optional<home_layout::features::desktop_title::ReturnedHeight> desktop_title;
     std::optional<home_layout::features::CapacityFeature> capacity;
     std::optional<home_layout::features::FolderClosedSize> closed_size;
     std::optional<home_layout::features::ReportFeature> report;
@@ -1830,6 +1834,10 @@ bool ensure_runtime_features() {
     // symbol/XZ lookup, Binder call or waiting on another worker. Delaying these
     // until the general bank is ready caches stock icon widgets and Dock offsets.
     if(g_first_render_discovery) {
+        if (g_title_desktop_sp.load(std::memory_order_acquire)!=12
+            || g_title_drawer_sp.load(std::memory_order_acquire)!=12) {
+            g_runtime_features.desktop_title=home_layout::features::desktop_title::resolve(*code);
+        }
         if(g_capacity_requested.load(std::memory_order_acquire))
             g_runtime_features.capacity=home_layout::features::capacity_feature(*code);
         if(g_knobs[6].requested.load(std::memory_order_relaxed)||g_knobs[7].requested.load(std::memory_order_relaxed)) {
@@ -1877,6 +1885,7 @@ bool ensure_runtime_features() {
         return true;
     }
     RuntimeFeatures found;
+    found.desktop_title=home_layout::features::desktop_title::resolve(*code);
     found.capacity=home_layout::features::capacity_feature(*code);
     found.drawer=home_layout::features::drawer::resolve(*code);
     found.report=home_layout::features::report_feature(*code);
@@ -4731,6 +4740,33 @@ bool bind_desktop_title() {
     if (!g_dart || (g_title_desktop_sp.load(std::memory_order_acquire) == 12
         && g_title_drawer_sp.load(std::memory_order_acquire) == 12)) return false;
     uint32_t va = 0, size = 0;
+    if (g_runtime_features.desktop_title) {
+        const auto& title = *g_runtime_features.desktop_title;
+        uintptr_t address=0, height=0;
+        nhk::CodeSource font_source{}, height_source{};
+        Words font_words{}, height_words{};
+        if (!bind_dart_target(title.font,address,font_source,font_words)
+            || !bind_dart_target(title.height,height,height_source,height_words)
+            || address>UINTPTR_MAX-sizeof(Words) || height>UINTPTR_MAX-sizeof(Words)
+            || g_slots[kDesktopTitleSlot].address || g_slots[kDesktopTitleHeightSlot].address) return false;
+        hc_desktop_font_field=title.font_field;
+        hc_desktop_widget_frame=title.widget_frame;
+        hc_desktop_font_frame=title.font_frame;
+        hc_desktop_config_field=title.config_field;
+        hc_desktop_config_flag=title.flag;
+        hc_desktop_height_frame=title.height_frame;
+        hc_desktop_style_frame=title.style_frame;
+        hc_desktop_title_continue=address+sizeof(Words);
+        hc_desktop_title_height_continue=height+sizeof(Words);
+        g_slots[kDesktopTitleSlot]={address,reinterpret_cast<void *>(hc_desktop_title_entry),
+            &hc_desktop_title_original,font_source,font_words};
+        g_slots[kDesktopTitleHeightSlot]={height,reinterpret_cast<void *>(hc_desktop_title_saved_height_entry),
+            &hc_desktop_title_height_original,height_source,height_words};
+        g_desktop_title_bound=true;
+        __android_log_print(ANDROID_LOG_INFO,kTag,"desktop title matched desktop=%d drawer=%d layout=returned-height",
+            g_title_desktop_sp.load(),g_title_drawer_sp.load());
+        return true;
+    }
     if (!home_layout_engine::HomeLayoutEngineFindSymbol("ShortcutIconWidget._buildTextWidget", &va, &size)) return false;
     // Both desktop and modern drawer use this builder. Only the drawer/search creates
     // customShortcutIconConfig (true at +0xb); preserve independent settings at that branch.
@@ -8500,6 +8536,8 @@ void prime_home_layout_first_render_locked() {
     bind_indicator_first_render();
     const bool workspace_requested=config.knobs[2].enabled||config.knobs[3].enabled||config.knobs[4].enabled;
     if(workspace_requested)bind_workspace_geometry_first_render();
+    // 桌面首次绘制后会缓存标题。仅在字号与行高均匹配时提前绑定，避免首帧加载符号表。
+    const bool early_title=g_runtime_features.desktop_title && bind_desktop_title();
     (void)bind_icon_render();(void)bind_desktop_icon_render();(void)bind_progress_icon_render();
     (void)bind_folder_icon_scale();(void)bind_folder_animation_scale();
     (void)bind_folder_app_return_scale();(void)bind_widget_scale();
@@ -8551,6 +8589,10 @@ void prime_home_layout_first_render_locked() {
     if(workspace_requested)for(size_t i=2;i<=3;++i)
         if(g_slots[kKnobHookSlotBase+i].address)order.push_back(kKnobHookSlotBase+i);
     for(size_t i=kDrawerSearchSlot;i<kDrawerSearchSlot+2;++i)if(g_slots[i].address)order.push_back(i);
+    if(early_title) {
+        order.push_back(kDesktopTitleHeightSlot);
+        order.push_back(kDesktopTitleSlot);
+    }
 #ifdef HYPERCEILER_DOCK_NATIVE_MOTION
     const bool guard_ready=order.empty()||home_madvise_prepare_first_render();
     const bool order_valid=nhk::valid_slot_order(g_slots,order);
