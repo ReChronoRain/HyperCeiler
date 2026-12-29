@@ -34,7 +34,7 @@ import io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam;
 
 public class MoreNotificationSettings extends BaseHook {
 
-    // HyperOS uses "setting_badge" in channel notification settings; keep "badge" for legacy builds.
+    // 澎湃系统的渠道设置使用 setting_badge，旧版保留 badge。
     private static final String[] VISIBLE_PREF_KEYS = {
         "importance", "badge", "setting_badge", "allow_keyguard"
     };
@@ -48,8 +48,6 @@ public class MoreNotificationSettings extends BaseHook {
 
         Class<?> baseNotificationSettings = findClassIfExists(
             "com.android.settings.notification.BaseNotificationSettings", getClassLoader());
-        Class<?> channelNotificationSettings = findClassIfExists(
-            "com.android.settings.notification.ChannelNotificationSettings", getClassLoader());
 
         if (baseNotificationSettings != null) {
             hookSetPrefVisible(baseNotificationSettings);
@@ -57,11 +55,25 @@ public class MoreNotificationSettings extends BaseHook {
             XposedLog.w(TAG, getPackageName(), "BaseNotificationSettings not found");
         }
 
-        if (channelNotificationSettings != null) {
-            hookAllMethods(channelNotificationSettings, "setupChannelDefaultPrefs", new SetupChannelDefaultPrefsHook());
-        } else {
-            XposedLog.w(TAG, getPackageName(), "ChannelNotificationSettings not found");
+        // OS4 在同一台设备上可能由系统设置和通知栏分别打开不同的渠道页面。
+        boolean found = false;
+        for (String name : new String[]{
+            "com.android.settings.notification.ChannelNotificationSettings",
+            "com.android.settings.notification.app.ChannelNotificationSettings"
+        }) {
+            Class<?> fragment = findClassIfExists(name, getClassLoader());
+            if (fragment == null) continue;
+            try {
+                fragment.getDeclaredMethod("setupChannelDefaultPrefs");
+                hookAllMethods(fragment, "setupChannelDefaultPrefs", new SetupChannelDefaultPrefsHook());
+                found = true;
+            } catch (NoSuchMethodException ignored) {
+                // 继承方法由实际声明该方法的类处理。
+            } catch (Throwable t) {
+                XposedLog.e(TAG, getPackageName(), "无法注册渠道设置回调 " + name, t);
+            }
         }
+        if (!found) XposedLog.w(TAG, getPackageName(), "未找到渠道设置回调");
     }
 
     private void hookSetPrefVisible(Class<?> clazz) {
@@ -126,90 +138,102 @@ public class MoreNotificationSettings extends BaseHook {
     private class SetupChannelDefaultPrefsHook implements IMethodHook {
         @Override
         public void after(HookParam param) {
-            try {
-                Object thisObject = param.getThisObject();
-                Object pref = callMethod(thisObject, "findPreference", "importance");
-
-                if (pref == null) {
-                    XposedLog.w(TAG, getPackageName(), "importance preference not found");
-                    return;
-                }
-
-                setObjectField(thisObject, "mImportance", pref);
-
-                Object backupImportanceObj = getObjectField(thisObject, "mBackupImportance");
-                int backupImportance = backupImportanceObj != null ? (int) backupImportanceObj : 0;
-
-                if (backupImportance <= 0) return;
-
-                int index = (int) callMethod(pref, "findSpinnerIndexOfValue", String.valueOf(backupImportance));
-                if (index > -1) {
-                    callMethod(pref, "setValueIndex", index);
-                }
-
-                // 创建监听器
-                Object listener = createImportanceListener(thisObject);
-                if (listener != null) {
-                    callMethod(pref, "setOnPreferenceChangeListener", listener);
-                }
-
-            } catch (Throwable t) {
-                XposedLog.e(TAG, getPackageName(), "setupChannelDefaultPrefs hook error", t);
-            }
+            Object settings = param.getThisObject();
+            bindPreference(settings, "importance", "mImportance");
+            bindPreference(settings, "setting_badge", "mBadge");
+            bindPreference(settings, "badge", "mBadge");
+            bindPreference(settings, "allow_keyguard", "mAllowKeyguard");
         }
     }
 
-    private Object createImportanceListener(Object settings) {
+    // OS4 可能只创建控件而未绑定更新回调。保留原厂监听器，跳过旧版不存在的控件。
+    private void bindPreference(Object settings, String key, String field) {
         try {
-            Class<?> listenerClass = findClassIfExists(
-                "androidx.preference.Preference$OnPreferenceChangeListener", getClassLoader());
-            if (listenerClass == null) return null;
-
-            InvocationHandler handler = (proxy, method, args) -> {
-                if (method.getDeclaringClass() == Object.class) {
-                    return switch (method.getName()) {
-                        case "equals" -> proxy == args[0];
-                        case "hashCode" -> System.identityHashCode(proxy);
-                        case "toString" -> listenerClass.getName() + "@"
-                            + Integer.toHexString(System.identityHashCode(proxy));
-                        default -> null;
-                    };
-                }
-
-                if (!"onPreferenceChange".equals(method.getName())) {
-                    return true;
-                }
-
+            Object pref = callMethod(settings, "findPreference", key);
+            if (pref == null || callMethod(pref, "getOnPreferenceChangeListener") != null) return;
+            setObjectField(settings, field, pref);
+            if ("importance".equals(key)) {
+                Object backup = getObjectField(settings, "mBackupImportance");
+                if (!(backup instanceof Integer value) || value <= 0) return;
+                int index;
                 try {
-                    int importance = Integer.parseInt((String) args[1]);
-                    setObjectField(settings, "mBackupImportance", importance);
-
-                    NotificationChannel channel = (NotificationChannel) getObjectField(settings, "mChannel");
-                    if (channel != null) {
-                        channel.setImportance(importance);
-                        callMethod(channel, "lockFields", 4);
-
-                        Object backend = getObjectField(settings, "mBackend");
-                        String pkg = (String) getObjectField(settings, "mPkg");
-                        Object uidObj = getObjectField(settings, "mUid");
-                        int uid = uidObj != null ? (int) uidObj : 0;
-
-                        callMethod(backend, "updateChannel", pkg, uid, channel);
-                        callMethod(settings, "updateDependents", false);
-                    }
-                } catch (Throwable t) {
-                    XposedLog.e(TAG, getPackageName(), "onPreferenceChange error", t);
+                    index = (int) pref.getClass().getMethod("findIndexOfValue", String.class)
+                        .invoke(pref, value.toString());
+                } catch (NoSuchMethodException legacy) {
+                    index = (int) callMethod(pref, "findSpinnerIndexOfValue", value.toString());
                 }
-
-                return true;
-            };
-
-            return Proxy.newProxyInstance(getClassLoader(), new Class[]{listenerClass}, handler);
-
+                if (index >= 0) callMethod(pref, "setValueIndex", index);
+            }
+            Object listener = createChannelListener(settings, key);
+            if (listener != null) callMethod(pref, "setOnPreferenceChangeListener", listener);
         } catch (Throwable t) {
-            XposedLog.e(TAG, getPackageName(), "createImportanceListener error", t);
-            return null;
+            XposedLog.e(TAG, getPackageName(), "无法绑定通知渠道设置项 " + key, t);
         }
+    }
+
+    private Object createChannelListener(Object settings, String key) {
+        Class<?> listenerClass = findClassIfExists(
+            "androidx.preference.Preference$OnPreferenceChangeListener", getClassLoader());
+        if (listenerClass == null) return null;
+        InvocationHandler handler = (proxy, method, args) -> {
+            if (method.getDeclaringClass() == Object.class) {
+                return switch (method.getName()) {
+                    case "equals" -> proxy == args[0];
+                    case "hashCode" -> System.identityHashCode(proxy);
+                    case "toString" -> listenerClass.getName() + "@" + Integer.toHexString(System.identityHashCode(proxy));
+                    default -> null;
+                };
+            }
+            if (!"onPreferenceChange".equals(method.getName()) || args == null || args.length != 2) return false;
+            try {
+                return applyChannelChange(settings, key, args[1]);
+            } catch (Throwable t) {
+                XposedLog.e(TAG, getPackageName(), "无法应用通知渠道设置项 " + key, t);
+                return false;
+            }
+        };
+        return Proxy.newProxyInstance(getClassLoader(), new Class[]{listenerClass}, handler);
+    }
+
+    private boolean applyChannelChange(Object settings, String key, Object value) {
+        NotificationChannel channel = (NotificationChannel) getObjectField(settings, "mChannel");
+        if (channel == null || channel.getImportance() == 0 ||
+            Boolean.TRUE.equals(callMethod(settings, "isChannelBlocked", channel)) ||
+            !Boolean.TRUE.equals(callMethod(settings, "isChannelConfigurable", channel))) return false;
+
+        if ("allow_keyguard".equals(key)) {
+            if (!(value instanceof Boolean show) || !Boolean.TRUE.equals(callMethod(settings, "canShowKeyguard"))) return false;
+            Class<?> helper = findClassIfExists(
+                "com.android.settings.notification.NotificationSettingsHelper", getClassLoader());
+            Object pkg = getObjectField(settings, "mTargetPkg");
+            Object context = callMethod(settings, "getContext");
+            if (helper == null || !(pkg instanceof String target) || target.isEmpty() || context == null) return false;
+            callStaticMethod(helper, "setShowKeyguard", context, target, channel.getId(), show);
+            return show.equals(callMethod(settings, "canShowKeyguard", channel.getId()));
+        }
+
+        Object backend = getObjectField(settings, "mBackend");
+        Object pkg = getObjectField(settings, "mPkg");
+        Object uid = getObjectField(settings, "mUid");
+        if (backend == null || !(pkg instanceof String name) || name.isEmpty() ||
+            !(uid instanceof Integer userId) || userId < 0) return false;
+
+        if ("importance".equals(key)) {
+            if (!(value instanceof String text) || !text.matches("[1-5]")) return false;
+            int importance = Integer.parseInt(text);
+            channel.setImportance(importance);
+            callMethod(channel, "lockFields", 4); // 用户已指定重要程度
+            callMethod(backend, "updateChannel", name, userId, channel);
+            setObjectField(settings, "mBackupImportance", importance);
+            callMethod(settings, "updateDependents", false);
+        } else {
+            if (!(value instanceof Boolean show)) return false;
+            channel.setShowBadge(show);
+            callMethod(channel, "lockFields", 128); // 用户已指定角标显示状态
+            callMethod(backend, "updateChannel", name, userId, channel);
+            callMethod(settings, "refreshNotificationShade", false);
+        }
+        return true;
     }
 
     private Intent createIntent(Object notification, String channelId) {
