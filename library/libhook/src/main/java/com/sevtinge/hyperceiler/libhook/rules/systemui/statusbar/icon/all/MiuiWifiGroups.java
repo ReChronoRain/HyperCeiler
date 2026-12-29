@@ -35,8 +35,7 @@ final class MiuiWifiGroups {
         Class<?> container = findClassIfExists(PREFIX + "views.MiuiStatusIconContainer");
         Class<?> adapter = findClassIfExists(PREFIX + "pipeline.wifi.ui.WifiUiAdapter");
         Class<?> model = findClassIfExists(PREFIX + "pipeline.wifi.ui.viewmodel.LocationBasedWifiViewModel");
-        if (adapter == null || model == null || container == null
-            || !ViewGroup.class.isAssignableFrom(container)) return;
+        if (adapter == null || model == null || !isContainer(container)) return;
 
         XposedInterface.HookHandle reset = null;
         try {
@@ -86,6 +85,10 @@ final class MiuiWifiGroups {
                 if (BuildConfig.DEBUG) Log.d("HCWifiOS4", "容器未绑定，沿用原忽略列表");
             }
         }
+    }
+
+    private static boolean isContainer(Class<?> type) {
+        return type != null && ViewGroup.class.isAssignableFrom(type);
     }
 
     private static boolean slotMethod(Method method, Class<?> owner) {

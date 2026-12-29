@@ -1,13 +1,10 @@
 #!/usr/bin/env python3
-"""用临时测试类执行真实的无线网络图标回调，需要 JDK 21 或更高版本。"""
+"""生成无线网络图标回调的测试类，请用同目录的 wifi_icon.sh 执行测试."""
 # SPDX-License-Identifier: AGPL-3.0-or-later
 from pathlib import Path
-import subprocess
-import tempfile
+import sys
 
-HERE = Path(__file__).resolve().parent
 PACKAGE = 'com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.icon.all'
-SRC = HERE.parents[1] / 'library/libhook/src/main/java' / PACKAGE.replace('.', '/') / 'WifiIconOS4.java'
 BAR = 'com.android.systemui.statusbar.'
 EZ = 'io.github.lingqiqi5211.ezhooktool.xposed.'
 TYPES = {
@@ -238,15 +235,12 @@ import io.github.libxposed.api.XposedInterface.HookHandle;
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
 import static com.sevtinge.hyperceiler.libhook.base.BaseHook.*;
 '''
-    with tempfile.TemporaryDirectory(prefix='wifi-icon-') as work:
-        root = Path(work)
-        for name, body in {**TYPES, PACKAGE + '.WifiTest': TEST}.items():
-            package, simple = name.rsplit('.', 1)
-            source = f'package {package};\n{imports}\npublic {body}\n'
-            (root / (simple + '.java')).write_text(source, encoding='utf-8')
-        subprocess.run(['javac', '--release', '21', '-encoding', 'UTF-8', '-d', root,
-                        *root.glob('*.java'), SRC, SRC.with_name('MiuiWifiGroups.java')], check=True)
-        subprocess.run(['java', '-ea', '-cp', root, PACKAGE + '.WifiTest'], check=True)
+    root = Path(sys.argv[1])
+    root.mkdir()
+    for name, body in {**TYPES, PACKAGE + '.WifiTest': TEST}.items():
+        package, simple = name.rsplit('.', 1)
+        source = f'package {package};\n{imports}\npublic {body}\n'
+        (root / (simple + '.java')).write_text(source, encoding='utf-8')
 
 
 if __name__ == '__main__':
