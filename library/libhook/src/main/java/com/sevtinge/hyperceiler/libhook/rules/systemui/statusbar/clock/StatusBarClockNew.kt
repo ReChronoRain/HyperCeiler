@@ -141,6 +141,7 @@ object StatusBarClockNew : BaseHook() {
     @Volatile private var pClockRightMargin: Int = 0
     @Volatile private var pClockVerticalOffset: Int = 12
     @Volatile private var clockAlign: Int = 0
+    private val clockLineAlignment = ClockLineAlignment()
 
     // 时钟格式
     @Volatile private var getFormatS: String = "HH:mm"
@@ -599,7 +600,9 @@ object StatusBarClockNew : BaseHook() {
             }
         }
 
-        if (expectedAlign != null && text.textAlignment != expectedAlign) {
+        if (name == "clock" && isMoreHyperOSVersion(4f)) {
+            clockLineAlignment.apply(text, expectedAlign)
+        } else if (expectedAlign != null && text.textAlignment != expectedAlign) {
             text.textAlignment = expectedAlign
         }
 
