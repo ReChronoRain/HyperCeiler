@@ -2,6 +2,7 @@
 #pragma once
 #include "home_layout_elf_targets.h"
 #include "home_dynamic_layout.h"
+#include "home_phone_columns.h"
 namespace home_layout {
 // PhoneRowColHandler converges its map/default arms at this scalar argument bank.
 // Override the argument, not only the two fallback constants. The zero-row
@@ -239,7 +240,7 @@ inline std::optional<NativeColumns> resolve_native_columns(
 // current native frame is changed; no Rust/Dart object, reference or heap write.
 inline bool apply_native_columns(std::byte* saved,const NativeColumns& shape,uint32_t request) {
     const uint32_t columns=request>>8;
-    if(!(request&1)||columns<1||columns>8||shape.slot+4>shape.frame||!shape.splice)return false;
+    if(!(request&1)||columns<1||columns>HC_HOME_PHONE_MAX_COLUMNS||shape.slot+4>shape.frame||!shape.splice)return false;
     std::memcpy(saved+784+shape.slot,&columns,4);return true;
 }
 }
