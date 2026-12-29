@@ -89,14 +89,8 @@ object NewNetworkSpeed : BaseHook() {
     private val lowLevel by lazy {
         PrefsBridge.getInt("system_ui_statusbar_network_speed_hide_slow", 64).coerceIn(1, 2048) * 1024L
     }
-    // 交换图标与网速位置
-    private val swapPlaces by lazy {
-        PrefsBridge.getBoolean("system_ui_statusbar_network_speed_swap_places")
-    }
-    // 网速图标
-    private val icons by lazy {
-        PrefsBridge.getStringAsInt("system_ui_statusbar_network_speed_icon", 2)
-    }
+    private val options = NetworkSpeedOptions()
+
     // 网速指示器样式
     private val networkStyle by lazy {
         PrefsBridge.getStringAsInt("system_ui_statusbar_network_speed_style", 0)
@@ -149,9 +143,15 @@ object NewNetworkSpeed : BaseHook() {
 
     @RequiresPermission(Manifest.permission.ACCESS_NETWORK_STATE)
     override fun init() {
+        // 仅分向显示使用网速图标，原生和合计样式无需监听。
+        if (networkStyle in 3..4 && isMoreHyperOSVersion(4f)) {
+            runCatching { options.observe(PrefsBridge.getSharedPreferences()) }
+                .onFailure { XposedLog.e(TAG, lpparam.packageName, "网速偏好暂不可用", it) }
+        }
         StatusBarRefreshClock.registerVisibilitySyncCallback(visibilitySyncCallback)
         registerHotReloadCleanup {
             StatusBarRefreshClock.unregisterVisibilitySyncCallback(visibilitySyncCallback)
+            options.close()
             dirtyMeters.clear()
             unregisterNetworkCallback()
             preparedSpeedRef.set(null)
@@ -270,9 +270,10 @@ object NewNetworkSpeed : BaseHook() {
             ensureNetworkCallback(mContext)
             updateNetworkSpeed(mContext)
 
+            val format = options.current()
             val txLow = txSpeed < lowLevel
             val rxLow = rxSpeed < lowLevel
-            val txArrow = when (icons) {
+            val txArrow = when (format.icon) {
                 2 -> if (txLow) "△" else "▲"
                 3 -> if (txLow) " ▵" else " ▴"
                 4 -> if (txLow) " ☖" else " ☗"
@@ -280,7 +281,7 @@ object NewNetworkSpeed : BaseHook() {
                 6 -> "⇧"
                 else -> ""
             }
-            val rxArrow = when (icons) {
+            val rxArrow = when (format.icon) {
                 2 -> if (rxLow) "▽" else "▼"
                 3 -> if (rxLow) " ▿" else " ▾"
                 4 -> if (rxLow) " ⛉" else " ⛊"
@@ -291,11 +292,11 @@ object NewNetworkSpeed : BaseHook() {
 
             val txStr = if (hideLow && !allHideLow && txLow) "" else {
                 val v = humanReadableByteCount(mContext, txSpeed)
-                if (swapPlaces) "$txArrow$v" else "$v$txArrow"
+                if (format.swap) "$txArrow$v" else "$v$txArrow"
             }
             val rxStr = if (hideLow && !allHideLow && rxLow) "" else {
                 val v = humanReadableByteCount(mContext, rxSpeed)
-                if (swapPlaces) "$rxArrow$v" else "$v$rxArrow"
+                if (format.swap) "$rxArrow$v" else "$v$rxArrow"
             }
             val totalStr = if (needTotal) humanReadableByteCount(mContext, txSpeed + rxSpeed) else ""
 
