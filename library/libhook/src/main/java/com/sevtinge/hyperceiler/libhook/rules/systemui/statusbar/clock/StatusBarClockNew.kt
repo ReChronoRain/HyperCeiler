@@ -266,8 +266,10 @@ object StatusBarClockNew : BaseHook() {
         val config = callback.declaredMethods.filter { it.name == "onConfigChanged" && it.parameterCount == 1 }
         if (config.isEmpty()) return
         config.createAfterHooks { param ->
-            val controller = param.thisObject.getObjectFieldOrNull("this\$0") ?: return@createAfterHooks
-            if (owner.isInstance(controller)) headerSize.track(controller, clockSizeB)
+            val controller = param.thisObject.getObjectFieldOrNull("this\$0")
+            if (controller != null && owner.isInstance(controller)) {
+                headerSize.track(controller, clockSizeB)
+            }
         }
         owner.declaredConstructors.forEach { constructor ->
             constructor.createAfterHook { param ->
