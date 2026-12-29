@@ -22,9 +22,11 @@ package com.sevtinge.hyperceiler.libhook.rules.home.dock;
 public final class DockWindowPolicy {
     private DockWindowPolicy() {}
 
-    /** OS4 offers only system material (1) and glass (3); preserve their saved IDs. */
+    /** A fresh ID leaves the legacy 0 and 2 migration to system material intact. */
+    public static final int COLOR_MODE = 4;
+
     public static int normalizeBackgroundMode(int mode) {
-        return mode == DockGlassPreset.MODE ? DockGlassPreset.MODE : 1;
+        return mode == DockGlassPreset.MODE || mode == COLOR_MODE ? mode : 1;
     }
 
     public static boolean isLauncherWindow(String owner, String title, int type, int displayId) {

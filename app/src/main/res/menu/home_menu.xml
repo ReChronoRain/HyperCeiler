@@ -27,7 +27,7 @@
         <item
             android:id="@+id/function_setting"
             android:icon="@drawable/ic_function_setting"
-            android:title="@string/hyperceiler_restart_quick"
+            android:title="@string/custom_order_title"
             android:showAsAction="always" />
     </group>
 </menu>

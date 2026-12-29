@@ -122,7 +122,9 @@ public class VariousThirdApps extends BaseLoad {
             return;
         }
 
-        initHook(MusicHooks.INSTANCE, needMusicHook);
+        if (needMusicHook) {
+            initHook(MusicHooks.INSTANCE);
+        }
     }
 
     private void initInputMethodHooks() {
@@ -141,9 +143,6 @@ public class VariousThirdApps extends BaseLoad {
         initHook(new BaiduClipboard(), enableClipboardHook && isBaiduPackage(mPackageName));
     }
 
-    private void initMusicHooks() {
-        initHook(MusicHooks.INSTANCE, PrefsBridge.getBoolean("system_ui_statusbar_music_switch") && PrefsBridge.getBoolean("system_ui_statusbar_music_show_app"));
-    }
     private Set<String> getEnabledInputMethodPackages(Context context) {
         try {
             if (context == null) {

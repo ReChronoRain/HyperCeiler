@@ -19,10 +19,8 @@
 
 package com.sevtinge.hyperceiler.libhook.rules.systemframework.others;
 
-
 import android.content.Intent;
 import android.net.Uri;
-import android.util.Log;
 
 import com.sevtinge.hyperceiler.common.log.XposedLog;
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
@@ -46,114 +44,58 @@ public class BypassForceMiAppStore extends BaseHook {
 
     @Override
     public void init() {
-
-        try {
-            Class<?> atmsClass = findClassIfExists("com.android.server.wm.ActivityTaskManagerService");
-            if (atmsClass == null) {
-                XposedLog.w(TAG, getPackageName(), "Class not found: com.android.server.wm.ActivityTaskManagerService");
-                return;
-            }
-
-            List<XposedInterface.HookHandle> handles = hookAllMethods(atmsClass, "startActivity", new IMethodHook() {
-                @Override
-                public void before(HookParam param) {
-                    try {
-                        Object[] args = param.getArgs();
-                        int intentIndex = findIntentArgIndex(args);
-                        if (intentIndex < 0) return;
-
-                        Intent intent = (Intent) args[intentIndex];
-                        if (intent == null || !Intent.ACTION_VIEW.equals(intent.getAction())) return;
-
-                        final boolean forceChooserEnabled = PrefsBridge.getBoolean(PREF_FORCE_CHOOSER);
-                        final boolean detailMiniEnabled = PrefsBridge.getBoolean(PREF_DETAIL_MINI);
-                        if (!forceChooserEnabled && !detailMiniEnabled) return;
-
-                        Uri data = intent.getData();
-                        if (data == null) return;
-
-                        Uri newData = data;
-                        String type = intent.getType();
-
-                        // 注意：该 hook 属于系统层 startActivity 拦截，开关间存在联动影响，必须将改写范围收窄到 market 相关 URI。
-                        if ("mimarket".equals(newData.getScheme())) {
-                            newData = newData.buildUpon().scheme("market").build();
+        Class<?> service = findClassIfExists("com.android.server.wm.ActivityTaskManagerService");
+        if (service == null) return;
+        List<XposedInterface.HookHandle> handles = hookAllMethods(service, "startActivity", new IMethodHook() {
+            @Override
+            public void before(HookParam param) {
+                Object[] args = param.getArgs();
+                for (int i = 0; i < args.length; i++) {
+                    if (args[i] instanceof Intent input) {
+                        try {
+                            Intent result = route(input);
+                            if (result != input) args[i] = result;
+                        } catch (RuntimeException ignored) {
+                            // 输入来自其他应用。异常时保留原请求，不记录可能包含私人内容的地址。
                         }
-
-                        // 如果启用了 detailmini，则将 market://details?id=... 改写为 market://details/detailmini?id=...
-                        String path = newData.getPath();
-                        if (detailMiniEnabled
-                            && isMarketDetailsHost(newData)
-                            && (path == null || path.isEmpty() || "/".equals(path))) {
-                            newData = newData.buildUpon().path("/detailmini").build();
-                        }
-
-                        // setData(...) 会清空 type，使用 setDataAndType(...) 保留 MIME type。
-                        if (!newData.equals(data)) {
-                            if (type != null) {
-                                intent.setDataAndType(newData, type);
-                            } else {
-                                intent.setData(newData);
-                            }
-                        }
-
-                        Uri finalData = intent.getData();
-                        if (finalData == null) return;
-
-                        // 只处理 market://details[(/detailmini)]?id=...，避免影响其他 ACTION_VIEW intent。
-                        if (isMarketDetailsIntent(finalData) && finalData.getQueryParameter("id") != null) {
-                            // 移除指定包名
-                            if (intent.getPackage() != null) {
-                                XposedLog.d(TAG, getPackageName(), "Removed package=：" + intent.getPackage());
-                                intent.setPackage(null);
-                            }
-
-                            // FLAG_ACTIVITY_RESET_TASK_IF_NEEDED 会导致小米应用商店无法打开，原因未知
-                            intent.removeFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
-
-                            // 如果启用了 bypass_force_mi_appstore，则强制使用 chooser 打开应用商店
-                            if (forceChooserEnabled) {
-                                intent = Intent.createChooser(intent, null);
-                                XposedLog.d(TAG, getPackageName(), "Forced chooser for market://details intent");
-                            }
-                        }
-
-                        args[intentIndex] = intent;
-                    } catch (Throwable t) {
-                        XposedLog.w(TAG, getPackageName(), "Error - " + Log.getStackTraceString(t));
+                        return;
                     }
                 }
-            });
-            if (handles == null || handles.isEmpty()) {
-                XposedLog.w(TAG, getPackageName(), "No startActivity overload hooked");
-            } else {
-                XposedLog.d(TAG, getPackageName(), "Hooked startActivity overloads: " + handles.size());
             }
-
-        } catch (Throwable t) {
-            XposedLog.w(TAG, getPackageName(), "Failed to hook -  " + Log.getStackTraceString(t));
+        });
+        if (handles == null || handles.isEmpty()) {
+            XposedLog.w(TAG, getPackageName(), "未找到应用商店跳转入口");
         }
     }
 
-    private static int findIntentArgIndex(Object[] args) {
-        if (args == null) return -1;
-        for (int i = 0; i < args.length; i++) {
-            if (args[i] instanceof Intent) return i;
+    // 普通网页、搜索页和缺少应用标识的地址都不需要读取偏好，也不能改写原协议。
+    private static Intent route(Intent input) {
+        if (!Intent.ACTION_VIEW.equals(input.getAction())) return input;
+        Uri data = input.getData();
+        if (data == null) return input;
+        boolean xiaomi = "mimarket".equals(data.getScheme());
+        if (!xiaomi && !"market".equals(data.getScheme())) return input;
+        if (!"details".equals(data.getEncodedAuthority())) return input;
+        String path = data.getEncodedPath();
+        boolean compact = "/detailmini".equals(path);
+        if (!compact && path != null && !path.isEmpty() && !"/".equals(path)) return input;
+        String id = data.getQueryParameter("id");
+        if (id == null || id.trim().isEmpty()) return input;
+
+        boolean chooser = PrefsBridge.getBoolean(PREF_FORCE_CHOOSER);
+        boolean mini = PrefsBridge.getBoolean(PREF_DETAIL_MINI);
+        if (!chooser && !mini) return input;
+
+        // 原请求可能由调用方复用。只在副本上调整详情地址，并保留类型、查询参数、显式组件和其他标记。
+        Intent target = new Intent(input);
+        if (xiaomi || (mini && !compact)) {
+            Uri.Builder builder = data.buildUpon();
+            if (xiaomi) builder.scheme("market");
+            if (mini && !compact) builder.path("/detailmini");
+            target.setDataAndType(builder.build(), input.getType());
         }
-        return -1;
+        target.setPackage(null);
+        target.removeFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+        return chooser ? Intent.createChooser(target, null) : target;
     }
-
-    private static boolean isMarketDetailsHost(Uri uri) {
-        return uri != null
-            && "market".equals(uri.getScheme())
-            && "details".equals(uri.getHost());
-    }
-
-    private static boolean isMarketDetailsIntent(Uri uri) {
-        if (!isMarketDetailsHost(uri)) return false;
-
-        String path = uri.getPath();
-        return path == null || path.isEmpty() || "/".equals(path) || "/detailmini".equals(path);
-    }
-
 }

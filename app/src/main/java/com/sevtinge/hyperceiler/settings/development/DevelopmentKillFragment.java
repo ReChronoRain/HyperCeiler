@@ -99,8 +99,10 @@ public class DevelopmentKillFragment extends SettingsPreferenceFragment implemen
                         }
                     }
                     if (!(pkg == null || pkg.isEmpty())) {
-                        showOutDialog(listToString(getString(R.string.development_kill_process_header),
-                            pidAndPkg(pkg)));
+                        ArrayList<String> processes = pidAndPkg(pkg);
+                        showOutDialog(processes.isEmpty()
+                            ? getString(R.string.development_kill_process_not_found, userInput)
+                            : listToString(getString(R.string.development_kill_process_header), processes));
                         return;
                     }
                     showOutDialog(getString(R.string.development_kill_package_invalid_for_find, userInput));
@@ -120,8 +122,9 @@ public class DevelopmentKillFragment extends SettingsPreferenceFragment implemen
                             showOutDialog(getString(R.string.development_kill_package_invalid, userInput));
                             return;
                         }
-                        if (!pidAndPkg(pkg).isEmpty()) {
-                            String result = listToString(getString(R.string.development_kill_success_prefix), pidAndPkg(pkg));
+                        ArrayList<String> processes = pidAndPkg(pkg);
+                        if (!processes.isEmpty()) {
+                            String result = listToString(getString(R.string.development_kill_success_prefix), processes);
                             if (killPackage(pkg)) {
                                 showOutDialog(result);
                             } else {
@@ -144,8 +147,9 @@ public class DevelopmentKillFragment extends SettingsPreferenceFragment implemen
                             }
                         }
                         if (!(pkg == null || pkg.isEmpty())) {
-                            if (!pidAndPkg(pkg).isEmpty()) {
-                                String result = listToString(getString(R.string.development_kill_success_prefix), pidAndPkg(pkg));
+                            ArrayList<String> processes = pidAndPkg(pkg);
+                            if (!processes.isEmpty()) {
+                                String result = listToString(getString(R.string.development_kill_success_prefix), processes);
                                 if (killPackage(pkg)) {
                                     showOutDialog(result);
                                 } else {
@@ -164,20 +168,20 @@ public class DevelopmentKillFragment extends SettingsPreferenceFragment implemen
     }
 
     private ArrayList<String> pidAndPkg(String pkg) {
-        mShell.add("pid=$(ps -A -o PID,ARGS=CMD | grep \"" + pkg + "\" | grep -v \"grep\")")
-            .add("if [[ $pid == \"\" ]]; then")
-            .add(" echo \"No Find Pid!\"")
-            .add("else")
-            .add(" ps -A -o PID,ARGS=CMD | grep \"" + pkg + "\" | grep -v \"grep\"")
-            .add("fi").over().sync();
-        ArrayList<String> pid = mShell.getOutPut();
-        if (pid.isEmpty()) {
-            return new ArrayList<>();
+        ArrayList<String> processes = new ArrayList<>();
+        if (!pkg.matches("[A-Za-z0-9_.]+")) return processes;
+
+        // The package may also occur in arguments, e.g. when a tool queries an idle app.
+        mShell.add("ps -A -o PID,ARGS=CMD | grep -F '" + pkg + "'").over().sync();
+        for (String row : mShell.getOutPut()) {
+            String[] fields = row.trim().split("\\s+", 3);
+            if (fields.length < 2 || !fields[0].matches("[0-9]+")) continue;
+            String name = fields[1];
+            if (name.equals(pkg) || name.startsWith(pkg + ":")) {
+                processes.add(fields[0] + "       " + name);
+            }
         }
-        if (pid.get(0).equals("No Find Pid!")) {
-            return new ArrayList<>();
-        }
-        return pid;
+        return processes;
     }
 
     private String listToString(String title, ArrayList<String> arrayList) {

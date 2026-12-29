@@ -28,6 +28,7 @@ import android.graphics.drawable.Drawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.InputFilter;
 import android.view.ActionMode;
 import android.view.LayoutInflater;
 import android.view.Menu;
@@ -49,6 +50,7 @@ import com.sevtinge.hyperceiler.common.utils.PermissionUtils;
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
 import com.sevtinge.hyperceiler.core.R;
 import com.sevtinge.hyperceiler.libhook.utils.api.BitmapUtils;
+import com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper;
 import com.sevtinge.hyperceiler.model.adapter.AppDataAdapter;
 import com.sevtinge.hyperceiler.model.data.AppData;
 import com.sevtinge.hyperceiler.model.data.AppDataManager;
@@ -103,7 +105,6 @@ public class SubPickerActivity extends AppCompatActivity
 
     private final AppDataManager mAppDataManager = new AppDataManager();
     private final List<AppData> mOriginalAppDataList = new ArrayList<>(); // 原始数据备份
-    private final List<AppData> mCurrentAppDataList = new ArrayList<>();  // 当前显示数据
     private final Set<String> mAvailableImePackages = new LinkedHashSet<>();
     private boolean mImeSelectionApplying = false;
 
@@ -248,16 +249,26 @@ public class SubPickerActivity extends AppCompatActivity
         try {
             View view = LayoutInflater.from(this).inflate(R.layout.edit_dialog, null);
             EditText input = view.findViewById(R.id.title);
-            input.setText(data.label);
+            // Keep the installed label as the reset value across repeated edits.
+            String currentLabel = mAppListAdapter.getDisplayLabel(data);
+            input.setText(currentLabel);
+            // Apply the OS4 packet limit only after prefill. Confirming an old long
+            // label without editing must not shorten the saved value.
+            if ("prefs_key_home_title_title_icontitlecustomization".equals(mKey)
+                && DeviceHelper.System.isHyperOSVersion(4f)) {
+                InputFilter[] current = input.getFilters();
+                InputFilter[] filters = java.util.Arrays.copyOf(current, current.length + 1);
+                filters[current.length] = new InputFilter.LengthFilter(512);
+                input.setFilters(filters);
+            }
 
             new AlertDialog.Builder(this)
                 .setTitle(R.string.edit)
                 .setView(view)
                 .setPositiveButton(android.R.string.ok, (dialog, which) -> {
                     String userInput = input.getText().toString().trim();
-                    if (!userInput.isEmpty()) {
+                    if (!userInput.isEmpty() && !userInput.equals(currentLabel)) {
                         mAppListAdapter.editCallback(data.label, data.packageName, userInput);
-                        data.label = userInput;
                     }
                     dialog.dismiss();
                 })
@@ -356,21 +367,23 @@ public class SubPickerActivity extends AppCompatActivity
 
         // 3. 移动多选模式已选应用到顶部
         if (mKey != null) {
-            Set<String> selectedApps = getPersistedSelectedPackages();
+            Set<String> selectedApps = PrefsBridge.getStringSet(mKey);
 
-            List<AppData> selectedAppList = new ArrayList<>();
-            iterator = data.iterator();
-
-            while (iterator.hasNext()) {
-                AppData appData = iterator.next();
-                if (selectedApps.contains(appData.packageName)) {
-                    appData.isSelected = true;
-                    selectedAppList.add(appData);
-                    iterator.remove();
+            if (!selectedApps.isEmpty()) {
+                // Stable partition without shifting the tail for every selected row.
+                List<AppData> selected = new ArrayList<>();
+                int remaining = 0;
+                for (AppData app : data) {
+                    if (selectedApps.contains(app.packageName)) {
+                        app.isSelected = true;
+                        selected.add(app);
+                    } else {
+                        data.set(remaining++, app);
+                    }
                 }
+                data.subList(remaining, data.size()).clear();
+                data.addAll(0, selected);
             }
-
-            data.addAll(0, selectedAppList);
         }
 
         // 4. 手势应用选择保留 launcher 列表样式，但当前已选项需要置顶
@@ -430,13 +443,16 @@ public class SubPickerActivity extends AppCompatActivity
         for (AppData appData : mOriginalAppDataList) {
             if (appData.label != null && appData.label.toLowerCase().contains(searchTerm)) {
                 filteredList.add(appData);
+            } else if (mModeSelection == INPUT_MODE) {
+                String displayLabel = mAppListAdapter.getDisplayLabel(appData);
+                if (displayLabel != null && displayLabel.toLowerCase().contains(searchTerm)) {
+                    filteredList.add(appData);
+                }
             }
         }
 
         // 更新当前显示数据
         updateCurrentAppData(filteredList);
-
-        AndroidLog.d(TAG, "filterAppList: filtered " + filteredList.size() + " items for: " + searchTerm);
     }
 
     @Override
@@ -591,11 +607,7 @@ public class SubPickerActivity extends AppCompatActivity
     }
 
     private void updateCurrentAppData(List<AppData> appDataList) {
-        mCurrentAppDataList.clear();
-        if (appDataList != null) {
-            mCurrentAppDataList.addAll(appDataList);
-        }
-        mAppListAdapter.setData(mCurrentAppDataList);
+        mAppListAdapter.setData(appDataList);
         refreshDeferredSelections();
         updateSearchHint();
     }
@@ -607,7 +619,7 @@ public class SubPickerActivity extends AppCompatActivity
     }
 
     private void updateSearchHint() {
-        mSearchInputView.setHint(String.format(getString(R.string.search_apps_hint), mAppListAdapter.getData().size()));
+        mSearchInputView.setHint(String.format(getString(R.string.search_apps_hint), mAppListAdapter.getItemCount()));
     }
 
     private boolean isImePickerMode() {

@@ -1,0 +1,96 @@
+package android.os
+object Looper {
+    fun getMainLooper() = this
+    fun myLooper() = this
+}
+class Handler(val looper: Looper) {
+    fun removeCallbacks(task: Runnable) { tasks.remove(task) }
+    fun postDelayed(task: Runnable, delay: Long) { tasks[task] = delay }
+    companion object { val tasks = mutableMapOf<Runnable, Long>() }
+}
+class BatteryManager {
+    var current = 737000
+    fun getIntProperty(property: Int) = current
+    companion object {
+        const val BATTERY_PROPERTY_CURRENT_NOW = 2
+        const val EXTRA_VOLTAGE = "voltage"
+        const val EXTRA_TEMPERATURE = "temperature"
+    }
+}
+
+package android.content
+import android.os.BatteryManager
+class Intent {
+    companion object { const val ACTION_BATTERY_CHANGED = "battery" }
+    fun getIntExtra(key: String, fallback: Int) = when (key) {
+        "voltage" -> 4370
+        "temperature" -> 383
+        else -> fallback
+    }
+}
+class IntentFilter(action: String)
+class Context {
+    val battery = BatteryManager()
+    fun getSystemService(type: Class<BatteryManager>): BatteryManager? = battery
+    fun registerReceiver(receiver: Nothing?, filter: IntentFilter): Intent? = Intent()
+}
+
+package android.widget
+class TextView {
+    val context = android.content.Context()
+    var maxLines = 1
+    var isSingleLine = true
+    var isShown = true
+}
+
+package com.sevtinge.hyperceiler.common.utils
+object PrefsBridge {
+    fun getBoolean(key: String) = true
+    fun getInt(key: String, default: Int) = default
+}
+
+package com.sevtinge.hyperceiler.libhook.base
+open class BaseHook {
+    open fun init() = Unit
+    fun findClass(name: String) = Class.forName(name)
+    lateinit var cleanup: () -> Unit
+    fun registerHotReloadCleanup(block: () -> Unit) { cleanup = block }
+}
+
+package io.github.lingqiqi5211.ezhooktool.xposed.dsl
+import java.lang.reflect.Method
+class Param(val thisObject: Any, vararg val args: Any?) {
+    val isSkipped = false
+}
+val hooks = mutableMapOf<String, (Param) -> Unit>()
+fun Method.createBeforeHook(block: (Param) -> Unit) { hooks[name] = block }
+
+package com.android.systemui.keyguard
+import io.github.lingqiqi5211.ezhooktool.xposed.dsl.*
+class KeyguardIndication(var mMessage: CharSequence, var mOnClickListener: Any? = Any())
+class KeyguardIndicationRotateTextViewController {
+    fun updateIndication(type: Int, item: KeyguardIndication, animate: Boolean) {
+        hooks.getValue("updateIndication")(Param(this, type, item, animate))
+    }
+}
+
+package com.android.systemui.statusbar
+import com.android.systemui.keyguard.*
+import io.github.lingqiqi5211.ezhooktool.xposed.dsl.*
+class KeyguardIndicationController {
+    var mVisible = true
+    var mDozing = false
+    var mPowerPluggedIn = true
+    var mPowerCharged = false
+    var mBatteryDefender = false
+    var mBatteryLevel = 99
+    val mLockScreenIndicationView = android.widget.TextView()
+    val mRotateTextViewController = KeyguardIndicationRotateTextViewController()
+    var next = KeyguardIndication("快速充电99%")
+    var updates = 0
+    fun updateDeviceEntryIndication(animate: Boolean) {
+        updates++
+        hooks.getValue("updateDeviceEntryIndication")(Param(this, animate))
+        mRotateTextViewController.updateIndication(3, next, animate)
+    }
+}

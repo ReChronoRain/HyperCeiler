@@ -35,153 +35,161 @@ import io.github.lingqiqi5211.ezhooktool.xposed.java.IMethodHook;
 import io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam;
 
 public class QSColor extends BaseHook {
-    private static boolean small = false;
-    private static int bgColor = -1;
-    private static int color = -1;
-    private static boolean big = false;
-
-    private static int bigBgColor = -1;
-    private static int bigColor = -1;
     private static int titleId = -1;
     private static int statusId = -1;
     private static volatile boolean useCachedViewById = true;
 
     public static void pluginHook(ClassLoader classLoader) {
-        String TAG = "QSColor";
-        load();
-        if (small) {
-            try {
-                findAndHookConstructor("miui.systemui.controlcenter.qs.tileview.QSTileItemIconView", classLoader, Context.class, Context.class, AttributeSet.class, new IMethodHook() {
-                    @Override
-                    public void after(HookParam param) {
-                        setObjectReplacement("miui.systemui.plugin", "color", "qs_icon_enabled_color", color);
-                    }
-                });
-            } catch (Exception | Error ignore) {
-                findAndHookConstructor("miui.systemui.controlcenter.qs.tileview.QSTileItemIconView", classLoader, Context.class, Context.class, boolean.class, new IMethodHook() {
-                    @Override
-                    public void after(HookParam param) {
-                        setObjectReplacement("miui.systemui.plugin", "color", "qs_icon_enabled_color", color);
-                    }
-                });
+        if (PrefsBridge.getBoolean("system_ui_control_center_qs_open_color")) {
+            int bg = PrefsBridge.getInt("system_ui_control_center_qs_bg_color", -1);
+            int fg = PrefsBridge.getInt("system_ui_control_center_qs_color", -1);
+            if (!QSPluginColors.installSmall(classLoader, bg, fg)) {
+                installLegacySmall(classLoader, bg, fg);
             }
+        }
+        if (PrefsBridge.getBoolean("system_ui_control_center_qs_big_open_color")) {
+            int bg = PrefsBridge.getInt("system_ui_control_center_qs_big_bg_color", -1);
+            int fg = PrefsBridge.getInt("system_ui_control_center_qs_big_color", -1);
+            if (!QSPluginColors.installCard(classLoader, bg, fg)) {
+                installLegacyCard(classLoader, bg, fg);
+            }
+        }
+    }
 
-            // from YunZiA
-            com.sevtinge.hyperceiler.libhook.base.BaseHook.findAndHookMethod("miui.systemui.controlcenter.qs.tileview.QSTileItemIconView", classLoader, "getActiveBackgroundDrawable", "com.android.systemui.plugins.qs.QSTile$State", new IMethodHook() {
+    private static void installLegacySmall(ClassLoader classLoader, int bgColor, int color) {
+        try {
+            findAndHookConstructor("miui.systemui.controlcenter.qs.tileview.QSTileItemIconView", classLoader, Context.class, Context.class, AttributeSet.class, new IMethodHook() {
                 @Override
                 public void after(HookParam param) {
-                    Drawable drawable = (Drawable) param.getResult();
-                    if (drawable instanceof GradientDrawable) {
-                        ((GradientDrawable) drawable).setColor(bgColor);
-                        param.setResult(drawable);
-                    }
+                    setObjectReplacement("miui.systemui.plugin", "color", "qs_icon_enabled_color", color);
                 }
             });
-
-            // @deprecated 16.0.4.83.0
-            try {
-                com.sevtinge.hyperceiler.libhook.base.BaseHook.findAndHookMethod("miui.systemui.controlcenter.qs.tileview.QSTileItemIconView", classLoader, "updateIcon", "com.android.systemui.plugins.qs.QSTile$State", boolean.class, boolean.class, new IMethodHook() {
-                    @Override
-                    public void before(HookParam param) {
-                        com.sevtinge.hyperceiler.libhook.base.BaseHook.setObjectField(param.getThisObject(), "iconColor", color);
-                    }
-                });
-            } catch (Throwable ignore) {}
+        } catch (Exception | Error ignore) {
+            findAndHookConstructor("miui.systemui.controlcenter.qs.tileview.QSTileItemIconView", classLoader, Context.class, Context.class, boolean.class, new IMethodHook() {
+                @Override
+                public void after(HookParam param) {
+                    setObjectReplacement("miui.systemui.plugin", "color", "qs_icon_enabled_color", color);
+                }
+            });
         }
 
-        if (big) {
-            findAndHookConstructor("miui.systemui.controlcenter.qs.tileview.QSCardItemIconView", classLoader, Context.class, Context.class, AttributeSet.class, new IMethodHook() {
-                @Override
-                public void after(HookParam param) {
-                    setObjectReplacement("miui.systemui.plugin", "color", "qs_icon_enabled_color", bigColor);
+        // from YunZiA
+        BaseHook.findAndHookMethod("miui.systemui.controlcenter.qs.tileview.QSTileItemIconView", classLoader, "getActiveBackgroundDrawable", "com.android.systemui.plugins.qs.QSTile$State", new IMethodHook() {
+            @Override
+            public void after(HookParam param) {
+                Drawable drawable = (Drawable) param.getResult();
+                if (drawable instanceof GradientDrawable) {
+                    ((GradientDrawable) drawable).setColor(bgColor);
+                    param.setResult(drawable);
                 }
-            });
+            }
+        });
 
-            findAndHookConstructor("miui.systemui.controlcenter.qs.tileview.QSCardItemView", classLoader, Context.class, AttributeSet.class, new IMethodHook() {
-                @Override
-                public void after(HookParam param) {
-                    LinearLayout linearLayout = (LinearLayout) param.getThisObject();
-                    int cornerRadius = linearLayout.getContext().getResources().getIdentifier("control_center_universal_corner_radius", "dimen", "miui.systemui.plugin");
-                    cornerRadiusF = linearLayout.getContext().getResources().getDimensionPixelSize(cornerRadius);
-                    id = linearLayout.getContext().getResources().getIdentifier("qs_card_wifi_background_enabled", "drawable", "miui.systemui.plugin");
-                }
-            });
-
-            com.sevtinge.hyperceiler.libhook.base.BaseHook.findAndHookMethod("miui.systemui.controlcenter.qs.tileview.QSCardItemView", classLoader, "updateBackground", new IMethodHook() {
-                @Override
-                public void after(HookParam param) {
-                    Object state = com.sevtinge.hyperceiler.libhook.base.BaseHook.getObjectField(param.getThisObject(), "state");
-                    // String spec = (String) com.sevtinge.hyperceiler.libhook.base.BaseHook.getObjectField(state, "spec");
-                    if (state == null) return; // 系统界面组件会先 null 几次才会获取到值，应该是官方写法有问题
-                    int i = com.sevtinge.hyperceiler.libhook.base.BaseHook.getIntField(state, "state");
-                    LinearLayout linearLayout = (LinearLayout) param.getThisObject();
-                    if (i == 2) {
-                        if (id == -1) {
-                            XposedLog.w(TAG, "QSCardItemView id is -1!!");
-                            return;
-                        }
-                        Drawable drawable = linearLayout.getContext().getTheme().getResources().getDrawable(id, linearLayout.getContext().getTheme());
-                        drawable.setTint(bigBgColor);
-                        linearLayout.setBackground(drawable);
-                    }
-                }
-            });
-
-            com.sevtinge.hyperceiler.libhook.base.BaseHook.findAndHookMethod("miui.systemui.controlcenter.qs.tileview.QSCardItemView", classLoader, "setCornerRadius", float.class, new IMethodHook() {
+        // @deprecated 16.0.4.83.0
+        try {
+            BaseHook.findAndHookMethod("miui.systemui.controlcenter.qs.tileview.QSTileItemIconView", classLoader, "updateIcon", "com.android.systemui.plugins.qs.QSTile$State", boolean.class, boolean.class, new IMethodHook() {
                 @Override
                 public void before(HookParam param) {
-                    if (cornerRadiusF != -1) {
-                        param.getArgs()[0] = cornerRadiusF;
-                    }
+                    BaseHook.setObjectField(param.getThisObject(), "iconColor", color);
                 }
             });
+        } catch (Throwable ignore) {}
+    }
 
-            com.sevtinge.hyperceiler.libhook.base.BaseHook.findAndHookMethod("miui.systemui.controlcenter.qs.tileview.QSCardItemView", classLoader, "updateState", "com.android.systemui.plugins.qs.QSTile$State", boolean.class, boolean.class, new IMethodHook() {
-                @Override
-                public void after(HookParam param) {
-                    Object state = param.getArgs()[0];
-                    int i = com.sevtinge.hyperceiler.libhook.base.BaseHook.getIntField(state, "state");
-                    if (i == 2) {
-                        Context context = ((LinearLayout) param.getThisObject()).getContext();
-                        resolveCardTextIds(context);
-                        TextView textView, textView1;
+    private static void installLegacyCard(ClassLoader classLoader, int bigBgColor, int bigColor) {
+        findAndHookConstructor("miui.systemui.controlcenter.qs.tileview.QSCardItemIconView", classLoader, Context.class, Context.class, AttributeSet.class, new IMethodHook() {
+            @Override
+            public void after(HookParam param) {
+                setObjectReplacement("miui.systemui.plugin", "color", "qs_icon_enabled_color", bigColor);
+            }
+        });
 
-                        if (useCachedViewById) {
-                            try {
-                                textView = (TextView) com.sevtinge.hyperceiler.libhook.base.BaseHook.callMethod(param.getThisObject(), "_$_findCachedViewById", titleId);
-                                textView1 = (TextView) com.sevtinge.hyperceiler.libhook.base.BaseHook.callMethod(param.getThisObject(), "_$_findCachedViewById", statusId);
-                            } catch (Throwable ignore) {
-                                useCachedViewById = false;
-                                textView = null;
-                                textView1 = null;
-                            }
-                        } else {
+        findAndHookConstructor("miui.systemui.controlcenter.qs.tileview.QSCardItemView", classLoader, Context.class, AttributeSet.class, new IMethodHook() {
+            @Override
+            public void after(HookParam param) {
+                LinearLayout linearLayout = (LinearLayout) param.getThisObject();
+                int cornerRadius = linearLayout.getContext().getResources().getIdentifier("control_center_universal_corner_radius", "dimen", "miui.systemui.plugin");
+                cornerRadiusF = cornerRadius == 0 ? -1 :
+                    linearLayout.getContext().getResources().getDimensionPixelSize(cornerRadius);
+                id = linearLayout.getContext().getResources().getIdentifier("qs_card_wifi_background_enabled", "drawable", "miui.systemui.plugin");
+            }
+        });
+
+        BaseHook.findAndHookMethod("miui.systemui.controlcenter.qs.tileview.QSCardItemView", classLoader, "updateBackground", new IMethodHook() {
+            @Override
+            public void after(HookParam param) {
+                Object state = BaseHook.getObjectField(param.getThisObject(), "state");
+                if (state == null) return; // The plugin can update before state binding.
+                int i = BaseHook.getIntField(state, "state");
+                LinearLayout linearLayout = (LinearLayout) param.getThisObject();
+                if (i == 2) {
+                    if (id <= 0) {
+                        XposedLog.w("QSColor", "Card background unavailable");
+                        return;
+                    }
+                    Context context = linearLayout.getContext();
+                    Drawable drawable = context.getResources().getDrawable(id, context.getTheme());
+                    if (drawable == null) return;
+                    drawable.mutate().setTint(bigBgColor);
+                    linearLayout.setBackground(drawable);
+                }
+            }
+        });
+
+        BaseHook.findAndHookMethod("miui.systemui.controlcenter.qs.tileview.QSCardItemView", classLoader, "setCornerRadius", float.class, new IMethodHook() {
+            @Override
+            public void before(HookParam param) {
+                if (cornerRadiusF != -1) {
+                    param.getArgs()[0] = cornerRadiusF;
+                }
+            }
+        });
+
+        BaseHook.findAndHookMethod("miui.systemui.controlcenter.qs.tileview.QSCardItemView", classLoader, "updateState", "com.android.systemui.plugins.qs.QSTile$State", boolean.class, boolean.class, new IMethodHook() {
+            @Override
+            public void after(HookParam param) {
+                Object state = param.getArgs()[0];
+                int i = BaseHook.getIntField(state, "state");
+                if (i == 2) {
+                    Context context = ((LinearLayout) param.getThisObject()).getContext();
+                    resolveCardTextIds(context);
+                    TextView textView, textView1;
+
+                    if (useCachedViewById) {
+                        try {
+                            textView = (TextView) BaseHook.callMethod(param.getThisObject(), "_$_findCachedViewById", titleId);
+                            textView1 = (TextView) BaseHook.callMethod(param.getThisObject(), "_$_findCachedViewById", statusId);
+                        } catch (Throwable ignore) {
+                            useCachedViewById = false;
                             textView = null;
                             textView1 = null;
                         }
-
-                        if (textView == null || textView1 == null) {
-                            // 17.0.1.19.4 变更
-                            Object binding = com.sevtinge.hyperceiler.libhook.base.BaseHook.callMethod(param.getThisObject(), "getBinding");
-                            textView = (TextView) com.sevtinge.hyperceiler.libhook.base.BaseHook.getObjectField(binding, "title");
-                            textView1 = (TextView) com.sevtinge.hyperceiler.libhook.base.BaseHook.getObjectField(binding, "status");
-                        }
-                        textView.setTextColor(bigColor);
-                        textView1.setTextColor(bigColor);
+                    } else {
+                        textView = null;
+                        textView1 = null;
                     }
+
+                    if (textView == null || textView1 == null) {
+                        // 17.0.1.19.4 变更
+                        Object binding = BaseHook.callMethod(param.getThisObject(), "getBinding");
+                        textView = (TextView) BaseHook.getObjectField(binding, "title");
+                        textView1 = (TextView) BaseHook.getObjectField(binding, "status");
+                    }
+                    textView.setTextColor(bigColor);
+                    textView1.setTextColor(bigColor);
+                }
+            }
+        });
+
+        // @deprecated unknown version
+        try {
+            BaseHook.findAndHookMethod("miui.systemui.controlcenter.qs.tileview.QSCardItemIconView", classLoader, "setIcon", "com.android.systemui.plugins.qs.QSTile$State", boolean.class, new IMethodHook() {
+                @Override
+                public void before(HookParam param) {
+                    BaseHook.setObjectField(param.getThisObject(), "iconColor", bigColor);
                 }
             });
-
-            // @deprecated unknown version
-            try {
-                com.sevtinge.hyperceiler.libhook.base.BaseHook.findAndHookMethod("miui.systemui.controlcenter.qs.tileview.QSCardItemIconView", classLoader, "setIcon", "com.android.systemui.plugins.qs.QSTile$State", boolean.class, new IMethodHook() {
-                    @Override
-                    public void before(HookParam param) {
-                        com.sevtinge.hyperceiler.libhook.base.BaseHook.setObjectField(param.getThisObject(), "iconColor", bigColor);
-                    }
-                });
-            } catch (Throwable ignore) {}
-        }
+        } catch (Throwable ignore) {}
     }
 
     private static void resolveCardTextIds(Context context) {
@@ -196,23 +204,14 @@ public class QSColor extends BaseHook {
     public static int id = -1;
     public static float cornerRadiusF = -1;
 
-    public static void load() {
-        small = PrefsBridge.getBoolean("system_ui_control_center_qs_open_color");
-        big = PrefsBridge.getBoolean("system_ui_control_center_qs_big_open_color");
-        bgColor = PrefsBridge.getInt("system_ui_control_center_qs_bg_color", -1);
-        color = PrefsBridge.getInt("system_ui_control_center_qs_color", -1);
-        bigBgColor = PrefsBridge.getInt("system_ui_control_center_qs_big_bg_color", -1);
-        bigColor = PrefsBridge.getInt("system_ui_control_center_qs_big_color", -1);
-    }
-
     @Override
     public void init() {
-        load();
-        if (small) {
+        if (PrefsBridge.getBoolean("system_ui_control_center_qs_open_color")) {
+            int color = PrefsBridge.getInt("system_ui_control_center_qs_color", -1);
             findAndHookConstructor("com.android.systemui.qs.tileimpl.MiuiQSIconViewImpl", Context.class, new IMethodHook() {
                 @Override
                 public void after(HookParam param) {
-                    com.sevtinge.hyperceiler.libhook.base.BaseHook.setObjectField(param.getThisObject(), "mIconColorEnabled", color);
+                    BaseHook.setObjectField(param.getThisObject(), "mIconColorEnabled", color);
                     setObjectReplacement("com.android.systemui", "color", "qs_tile_icon_enabled_color", color);
                 }
             });

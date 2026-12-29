@@ -28,7 +28,7 @@
             android:title="@string/system_framework_other_rotation_button"
             android:summary="@string/system_framework_other_rotation_button_desc"
             app:entries="@array/system_framework_other_rotation_button_mode"
-            app:entryValues="@array/status_bar_icon_mode_value" />
+            app:entryValues="@array/system_framework_other_rotation_button_values" />
 
         <SwitchPreference
             android:defaultValue="false"

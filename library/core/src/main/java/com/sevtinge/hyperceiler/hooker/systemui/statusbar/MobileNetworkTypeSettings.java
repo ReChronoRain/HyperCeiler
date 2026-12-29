@@ -62,8 +62,8 @@ public class MobileNetworkTypeSettings extends DashboardFragment
 
     private void setMobileMode(int mode) {
         mMobileType.setEnabled(mode != 3);
+        mMobileTypeGroup.setVisible(mode != 3);
         if (mode == 3) {
-            mMobileTypeGroup.setVisible(false);
             mMobileType.setChecked(false);
             mMobileType.setSummary(R.string.system_ui_status_bar_mobile_type_single_desc);
         } else {

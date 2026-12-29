@@ -112,6 +112,13 @@
             android:summary="@string/home_title_hide_report_text_desc"
             android:title="@string/home_title_hide_report_text" />
 
+        <!-- 与旧页共用存值。三代没有注册反向竖屏，四代核对桌面入口后才显示。 -->
+        <SwitchPreference
+            android:defaultValue="false"
+            android:key="prefs_key_home_other_portrait_reverse"
+            android:title="@string/home_other_portrait_reverse"
+            app:isPreferenceVisible="false" />
+
         <fan.preference.DropDownPreference
             android:defaultValue="0"
             android:key="prefs_key_home_other_home_mode"

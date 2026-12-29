@@ -72,6 +72,9 @@ public final class HomeLayoutWire {
         HomeLayoutNativeEndpointOS4.writeShortcutActions(reply, policies);
         reply.writeInt(0x48435443); // HCTC: distinguish forced white from the legacy default.
         reply.writeInt(value != null && value.titleForceWhite() ? 1 : 0);
+        // Append to the full layout only. HCS1..4 still use their fixed companion payload.
+        reply.writeInt(HomeLayoutNativeEndpointOS4.ICON_PERCENT_MAGIC);
+        reply.writeInt(value == null ? 0 : value.iconScalePercent());
         String medium=java.util.Arrays.toString(scales);
         if(!medium.equals(lastMediumDiagnostic)) {
             lastMediumDiagnostic=medium;android.util.Log.i("HyperCeiler.HomeConfig","wire scales="+medium);

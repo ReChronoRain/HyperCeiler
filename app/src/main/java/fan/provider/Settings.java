@@ -22,6 +22,11 @@ import java.util.HashMap;
 import java.util.List;
 
 public final class Settings {
+    // AppSettingsStore also accepts numeric booleans in existing settings.
+    static boolean parseBoolean(String value, boolean fallback) {
+        return value == null ? fallback : "1".equals(value) || Boolean.parseBoolean(value);
+    }
+
     public static final String AUTHORITY = "hyperceiler.provider.settings";
     public static final String PERMISSION_READ = "hyperceiler.permission.READ_SETTINGS";
     public static final String PERMISSION_WRITE = "hyperceiler.permission.WRITE_SETTINGS";
@@ -169,7 +174,7 @@ public final class Settings {
         // --- Boolean ---
         public boolean getBoolean(ContentResolver cr, String name, boolean def) {
             String v = getString(cr, name);
-            return v != null ? Boolean.parseBoolean(v) : def;
+            return Settings.parseBoolean(v, def);
         }
 
         // 在 Settings.java 的 Global 内部类中添加

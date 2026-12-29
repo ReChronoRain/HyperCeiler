@@ -1,0 +1,9 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.hyperceiler.tests.voice">
+    <uses-sdk android:minSdkVersion="35" android:targetSdkVersion="37" />
+    <queries>
+        <package android:name="com.miui.voiceassist" />
+        <package android:name="com.sevtinge.hyperceiler" />
+    </queries>
+    <instrumentation android:name=".VoiceCheck" android:targetPackage="org.hyperceiler.tests.voice" />
+    <application android:label="HyperCeiler voice contract test" android:allowBackup="false" />
+</manifest>

@@ -1,0 +1,225 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+@file:Suppress("UNUSED_PARAMETER")
+package lifecycle
+
+import java.lang.ref.WeakReference
+import java.util.IdentityHashMap
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicReference
+
+// No real time, Android threads or reflection. run.py inserts the production methods below.
+private object Choreographer {
+    interface FrameCallback { fun doFrame(frameTimeNanos: Long) }
+    fun getInstance() = this
+    var now = 0L
+    var due = -1L
+    private var next: FrameCallback? = null
+    fun postFrameCallbackDelayed(frame: FrameCallback, delay: Long) {
+        check(next == null)
+        next = frame
+        due = now + delay
+    }
+    fun postFrameCallback(frame: FrameCallback) = postFrameCallbackDelayed(frame, 0)
+    fun removeFrameCallback(frame: FrameCallback) {
+        if (next === frame) { next = null; due = -1 }
+    }
+    fun fire() {
+        val frame = checkNotNull(next) { "shared ticker stopped" }
+        now = due
+        removeFrameCallback(frame)
+        frame.doFrame(0)
+    }
+}
+
+private object BaseHook {
+    val cleanups = mutableListOf<() -> Unit>()
+    fun registerHotReloadCleanup(block: () -> Unit) { cleanups += block }
+    fun release() { cleanups.asReversed().forEach { it() }; cleanups.clear() }
+}
+
+private class Context
+private class ViewGroup {
+    open class LayoutParams(var width: Int, val height: Int) {
+        companion object { const val WRAP_CONTENT = -2; const val MATCH_PARENT = -1 }
+    }
+}
+private object LinearLayout {
+    class LayoutParams(w: Int, h: Int) : ViewGroup.LayoutParams(w, h)
+}
+private class View(val parent: ViewGroup) {
+    interface OnAttachStateChangeListener {
+        fun onViewAttachedToWindow(v: View)
+        fun onViewDetachedFromWindow(v: View)
+    }
+    val context = Context()
+    var layoutParams: ViewGroup.LayoutParams? = null
+    var text = ""
+    val listeners = mutableListOf<OnAttachStateChangeListener>()
+    private val tags = mutableMapOf<Int, Any?>()
+    val posts = mutableListOf<() -> Unit>()
+    fun getTag(id: Int) = tags[id]
+    fun setTag(id: Int, value: Any?) { tags[id] = value }
+    fun addOnAttachStateChangeListener(l: OnAttachStateChangeListener) { listeners.add(l) }
+    fun removeOnAttachStateChangeListener(l: OnAttachStateChangeListener) { listeners.remove(l) }
+    fun post(block: () -> Unit) { posts += block }
+    fun runPosts() { posts.forEach { it() }; posts.clear() }
+}
+
+private object StatusBarRefreshClock {
+    private object System { fun currentTimeMillis() = Choreographer.now }
+    interface FrameTickListener {
+        fun getIntervalMs(): Long
+        fun onFrameTick(nowMs: Long, alignedBoundaryMs: Long)
+    }
+    private val tickListeners = CopyOnWriteArrayList<FrameTickListener>()
+    private val nextDueMap = IdentityHashMap<FrameTickListener, Long>()
+    private val activeSet = IdentityHashMap<FrameTickListener, Boolean>()
+    private var choreographer: Choreographer? = null
+    private var frameScheduled = false
+    var awake = true
+    fun isScreenInteractive(ctx: Context? = null) = awake
+    fun isParentAlphaVisible(view: View) = true
+    fun registerScreenListener(ctx: Context, listener: Any) {}
+    fun registerVisibilitySyncCallback(callback: Runnable) {}
+    private fun ensureScreenReceiver(context: Context) {}
+    private fun runOnMainThread(block: () -> Unit) = block()
+    fun due(listener: FrameTickListener) = nextDueMap[listener]
+
+    // PRODUCTION_CLOCK
+}
+
+private class Detail {
+    private val mStatusbarTextIcons = CopyOnWriteArrayList<View>()
+    private val dirtyStatusbarViews = mutableSetOf<View>()
+    private var screenListenerRegistered = false
+    private val screenStateListener = Any()
+    private val visibilitySyncCallback = Runnable {}
+    private val attachListenerTagId = 101
+    private val controllerVisTagId = 102
+    private val STATE_BATTERY_VIEWS = "views"
+    private val isBatteryAtRight = true
+    private val MSG_WORKER_IMMEDIATE = 1
+    private val workerHandler: Worker? = null
+    private class Worker {
+        fun hasMessages(message: Int) = false
+        fun sendEmptyMessage(message: Int) {}
+    }
+    private data class TextIconInfo(val value: String, val iconShow: Boolean = true)
+    private var lastTextIconInfo: TextIconInfo? = TextIconInfo("initial")
+    private val pendingSample = AtomicReference<TextIconInfo?>()
+    var updateSpacing = 2
+    private val style get() = this
+    private val intervalMs get() = updateSpacing * 1000L
+    var saved: Any? = null
+    private fun registerHotReloadCleanup(block: () -> Unit) = BaseHook.registerHotReloadCleanup(block)
+    private fun putHotReloadRuntimeState(key: String, state: Any?) { saved = state }
+    private fun getHotReloadRuntimeState(key: String, type: Class<*>) = saved
+    private fun getNumberTextView(view: View): View? = view
+    private fun applyTextIconInfoToView(view: View, info: TextIconInfo) { view.text = info.value }
+    private fun updateStatusbarViews(info: TextIconInfo) {
+        lastTextIconInfo = info
+        mStatusbarTextIcons.forEach { applyTextIconInfoToView(it, info) }
+    }
+    private fun flushDirtyStatusbarViews() {}
+    private object ViewHelper {
+        fun initStatusbarTextIcon(ctx: Context, lp: ViewGroup.LayoutParams, view: View, right: Boolean) {}
+    }
+    // PRODUCTION_INDICATOR
+
+    init {
+        registerHotReloadCleanup {
+            // PRODUCTION_VIEW_CLEANUP
+        }
+    }
+    fun add(v: View) = trackStatusbarView(v)
+    fun remove(group: ViewGroup) = untrackViewsInGroup(group)
+    fun restore(snapshot: Any?) { saved = snapshot; restoreTrackedViewsAfterHotReload() }
+    fun sample() { pendingSample.set(TextIconInfo("next")) }
+    fun reset() = StatusBarRefreshClock.rescheduleFrameTickListener(frameTickListener)
+    fun due() = StatusBarRefreshClock.due(frameTickListener)
+}
+
+private fun rebuild() {
+    val first = View(ViewGroup())
+    val detail = Detail()
+    detail.add(first)
+    Choreographer.fire()
+    detail.remove(first.parent)
+    Choreographer.fire() // No active views. No other subscribers on this device.
+    check(Choreographer.due == -1L)
+    val replacement = View(ViewGroup())
+    detail.add(replacement)
+    detail.sample()
+    Choreographer.fire()
+    check(replacement.text == "next")
+    detail.sample()
+    Choreographer.fire()
+    check(Choreographer.due > Choreographer.now)
+}
+
+private fun listeners() {
+    val detail = Detail()
+    val live = View(ViewGroup())
+    detail.add(live)
+    val size = BaseHook.cleanups.size
+    repeat(40) {
+        val temp = View(ViewGroup())
+        detail.add(temp)
+        detail.add(temp)
+        check(temp.listeners.size == 1)
+        detail.remove(temp.parent)
+        detail.remove(temp.parent) // removeIconGroup can also invoke destroy()
+        check(temp.listeners.isEmpty()) { "listener remains on removed group" }
+        check(live.listeners.size == 1 && BaseHook.cleanups.size == size)
+    }
+    val saved = detail.saved
+    BaseHook.release()
+    check(live.listeners.isEmpty())
+    val restored = Detail()
+    restored.restore(saved)
+    live.runPosts()
+    check(live.listeners.size == 1) { "no listener after reload" }
+    live.text = ""
+    live.listeners.single().onViewAttachedToWindow(live)
+    check(live.text == "initial")
+    BaseHook.release()
+    val cancelled = Detail()
+    cancelled.restore(saved)
+    cancelled.remove(live.parent)
+    live.runPosts()
+    check(live.listeners.isEmpty())
+}
+
+private fun reschedule() {
+    val d = Detail()
+    d.add(View(ViewGroup()))
+    val sibling = Detail().apply { updateSpacing = 10; add(View(ViewGroup())) }
+    Choreographer.fire()
+    val saved = sibling.due()
+    val count = BaseHook.cleanups.size
+    Choreographer.now += 200
+    d.updateSpacing = 1
+    repeat(10) { d.reset() }
+    check(d.due() == null && sibling.due() == saved)
+    Choreographer.fire()
+    check(d.due()!! - Choreographer.now == 800L)
+    check(BaseHook.cleanups.size == count)
+    BaseHook.release()
+    d.reset()
+    check(Choreographer.due == -1L)
+    StatusBarRefreshClock.awake = false
+    val dormant = Detail()
+    dormant.add(View(ViewGroup()))
+    dormant.reset()
+    check(Choreographer.due == -1L)
+    StatusBarRefreshClock.awake = true
+    dormant.reset()
+    Choreographer.fire()
+}
+
+fun checkDetailLifecycle() {
+    for (test in listOf(::rebuild, ::listeners, ::reschedule)) {
+        try { test() } finally { BaseHook.release(); Choreographer.now = 0 }
+    }
+    println("PASS battery detail idle ticker restart, group cleanup, reload and isolated interval change")
+}

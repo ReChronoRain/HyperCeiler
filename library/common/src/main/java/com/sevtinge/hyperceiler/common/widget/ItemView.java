@@ -26,8 +26,6 @@ public class ItemView extends LinearLayout {
     private int mWidgetLayout;
     private final boolean mEnabled;
 
-    private int mBackgroundRes;
-
     private final int mTitleTextColor;
     private final int mSummaryTextColor;
 

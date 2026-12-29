@@ -17,8 +17,10 @@ import androidx.preference.PreferenceScreen;
 
 import com.sevtinge.hyperceiler.BuildConfig;
 import com.sevtinge.hyperceiler.common.log.AndroidLog;
+import com.sevtinge.hyperceiler.common.utils.Os4FeatureStatus;
 import com.sevtinge.hyperceiler.dashboard.DashboardFragment;
 import com.sevtinge.hyperceiler.home.HomePageFragment;
+import com.sevtinge.hyperceiler.hooker.home.HomeOS4AdaptationGate;
 import com.sevtinge.hyperceiler.hooker.home.HomeOS4EntryVisibility;
 import com.sevtinge.hyperceiler.libhook.utils.api.ThreadPoolManager;
 import com.sevtinge.hyperceiler.prefs.LayoutPreference;
@@ -49,7 +51,8 @@ public class SearchHelper {
     private static final String PREF_INDEX_META = "search_index_meta";
     private static final String KEY_INDEX_FINGERPRINT = "fingerprint";
 
-    private static final Set<Integer> REGISTERED = Collections.synchronizedSet(new HashSet<>());
+    // 建表和清空均已持有索引锁，不需要每个页面再锁一次。
+    private static final Set<Integer> REGISTERED = new HashSet<>();
 
     private static final Object INDEX_LOCK = new Object();
     private record GroupMaps(Map<String, String> packages, Map<String, Integer> icons) {}
@@ -201,6 +204,7 @@ public class SearchHelper {
                                      String topLevelGroup, String parentBreadcrumb,
                                      List<ModEntity> entities) {
         if (!REGISTERED.add(xmlResId)) return;
+        boolean os4 = isHyperOSVersion(4f);
 
         try (XmlResourceParser xml = res.getXml(xmlResId)) {
             int eventType = xml.getEventType();
@@ -225,11 +229,14 @@ public class SearchHelper {
                         String isVisibleAttr = xml.getAttributeValue(APP_NS, "isPreferenceVisible");
                         String childFragment = xml.getAttributeValue(ANDROID_NS, "fragment");
 
-                        String modTitle = resolveStringRef(res, titleAttr);
-                        boolean isHidden = HomeOS4EntryVisibility.isHidden(
-                            xmlResId, keyAttr, "false".equals(isVisibleAttr), isHyperOSVersion(4f));
+                        // 只永久排除确定失败项。原生能力会随组件更新改变，查询时按当前设备重新过滤。
+                        boolean blocked = Os4FeatureStatus.isExcludedFromIndex(keyAttr);
+                        boolean isHidden = blocked || HomeOS4EntryVisibility.isHidden(
+                            xmlResId, keyAttr, "false".equals(isVisibleAttr), os4);
+                        String modTitle = isHidden || TextUtils.isEmpty(keyAttr) ? null : resolveStringRef(res, titleAttr);
 
-                        if (childFragment != null) {
+                        // 只跳过明确停用的父入口，保留其他子页面原有的索引规则。
+                        if (childFragment != null && !blocked) {
                             int childXml = getXmlResIdFromFragment(childFragment);
                             if (childXml > 0) {
                                 String breadcrumb = buildBreadcrumb(parentBreadcrumb, location);
@@ -237,7 +244,7 @@ public class SearchHelper {
                             }
                         }
 
-                        if (!TextUtils.isEmpty(modTitle) && !TextUtils.isEmpty(keyAttr) && !isHidden) {
+                        if (!TextUtils.isEmpty(modTitle)) {
                             ModEntity mod = new ModEntity();
                             mod.title = modTitle;
                             mod.key = keyAttr;
@@ -262,29 +269,31 @@ public class SearchHelper {
     }
 
     public static List<ModEntity> search(Context context, String keyword) {
-        if (TextUtils.isEmpty(keyword)) return new ArrayList<>();
+        if (TextUtils.isEmpty(keyword)) return List.of();
         String trimmed = keyword.trim();
+        if (trimmed.isEmpty()) return List.of();
         ModDao dao = AppDatabase.getInstance(context).modDao();
-
-        // 中文（简体/繁体）按字模糊匹配，其它语言按词汇匹配
-        if (containsChinese(trimmed)) {
-            return dao.testSearch(trimmed);
-        } else {
-            String query = trimmed.replace("'", "''") + "*";
-            return dao.search(query);
-        }
+        String prefix = prefixQuery(trimmed);
+        List<ModEntity> results = prefix == null ? dao.searchTitle(trimmed) : dao.search(prefix);
+        // 在搜索线程解析设备能力。列表仍会检查旧索引及从其他入口传入的结果。
+        // 旧版系统仍按原有索引显示。四代的这五项只有在页面恢复只读说明时才可检索。
+        results.removeIf(item -> Os4FeatureStatus.isHidden(item.key)
+            // 桌面组件可以单独更新。只对四代新页的反向竖屏复查当前活动，避免保留失效链接。
+            || (HomeOS4EntryVisibility.isNewPortraitReverse(item.xmlResId, item.key)
+                && (!isHyperOSVersion(4f) || !HomeOS4AdaptationGate.hasPortraitReverseTarget(context)))
+            || (HomeOS4EntryVisibility.readOnlyPage(item.key) != 0
+                && Os4FeatureStatus.hideReadOnlyEntry(item.key)));
+        return results;
     }
 
-    private static boolean containsChinese(String text) {
+    static String prefixQuery(String text) {
+        // 中文及带标点的输入按原文匹配。只将普通字词传入全文检索，避免引号或运算符变成查询语法。
         for (int i = 0; i < text.length(); i++) {
             char c = text.charAt(i);
-            if (c >= 0x4E00 && c <= 0x9FFF  // CJK Unified Ideographs
-                || c >= 0x3400 && c <= 0x4DBF  // CJK Extension A
-                || c >= 0xF900 && c <= 0xFAFF) { // CJK Compatibility Ideographs
-                return true;
-            }
+            if (c == ' ') continue;
+            if (!Character.isLetterOrDigit(c) || Character.UnicodeScript.of(c) == Character.UnicodeScript.HAN) return null;
         }
-        return false;
+        return "\"" + text.replace(" ", "\" \"") + "*\"";
     }
 
     public static void clearIndex() {

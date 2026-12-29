@@ -18,8 +18,13 @@
 */
 package com.sevtinge.hyperceiler.libhook.rules.securitycenter.battery
 
+import android.view.View
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.TextView
 import com.sevtinge.hyperceiler.common.log.XposedLog
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
+import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createAfterHook
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createHook
 import java.lang.reflect.Method
 
@@ -29,8 +34,24 @@ object ScreenUsedTime : BaseHook() {
     override fun initDexKit(): Boolean {
         method1
         method2
+        bindRank
         return true
     }
+
+    // Match the row binder by its input model and format, not a version-specific holder name.
+    private val bindRank by lazy<Method?> {
+        optionalMember("PowerRankRowBinder") {
+            it.findMethod {
+                searchPackages("com.miui.powercenter.batteryhistory")
+                matcher {
+                    paramTypes = listOf("com.miui.powercenter.bean.PowerMainBaseBean")
+                    returnType = "void"
+                    usingEqStrings("%.2f", " | ")
+                }
+            }.singleOrNull()
+        }
+    }
+
     private val method1 by lazy<Method?> {
         optionalMember("ScreenUsedTime1") {
             it.findMethod {
@@ -88,6 +109,28 @@ object ScreenUsedTime : BaseHook() {
                 )
             }
         }
+
+        bindRank?.createAfterHook { param ->
+            val holder = param.thisObject ?: return@createAfterHook
+            val model = param.args.firstOrNull() ?: return@createAfterHook
+            // Keep the host output intact when a ROM changes its data or layout contract.
+            runCatching { showCpuTime(holder, model) }
+        }
+    }
+
+    private fun showCpuTime(holder: Any, model: Any) {
+        if (model.javaClass.name != "com.miui.powercenter.bean.PowerRankBean") return
+        val root = holder.javaClass.getField("itemView").get(holder) as? View ?: return
+        val label = root.findViewById<TextView>(android.R.id.text1) ?: return
+        val parent = label.parent as? LinearLayout ?: return
+        if (parent.orientation != LinearLayout.VERTICAL ||
+            label.layoutParams.height != ViewGroup.LayoutParams.WRAP_CONTENT) return
+
+        val text = label.text as? String ?: return
+        val battery = model.javaClass.getMethod("getBatteryBean").invoke(model) ?: return
+        val type = battery.javaClass.getField("drainType").getInt(battery)
+        val cpu = battery.javaClass.getField("cpuTime").getLong(battery)
+        PowerRankDuration.append(text, type, cpu)?.let { label.text = it }
     }
 }
 

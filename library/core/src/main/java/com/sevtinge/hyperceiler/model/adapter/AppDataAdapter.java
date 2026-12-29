@@ -29,8 +29,6 @@ import fan.recyclerview.card.CardGroupAdapter;
 
 public class AppDataAdapter extends CardGroupAdapter<AppViewHolder> {
 
-    private final String TAG = "AppDataAdapter";
-
     private final String mKey;
     private final int mMode;
     private final AppEditManager mEditManager;
@@ -43,7 +41,7 @@ public class AppDataAdapter extends CardGroupAdapter<AppViewHolder> {
     public AppDataAdapter(List<AppData> appInfoList, String key, int mode) {
         mKey = key;
         mMode = mode;
-        mEditManager = (key != null) ? new AppEditManager(key) : null;
+        mEditManager = (mode == SubPickerActivity.INPUT_MODE && key != null) ? new AppEditManager(key) : null;
         mAppDataList = new ArrayList<>(appInfoList);
     }
 
@@ -69,7 +67,7 @@ public class AppDataAdapter extends CardGroupAdapter<AppViewHolder> {
         if (position < 0 || position >= mAppDataList.size()) return;
 
         AppData appInfo = mAppDataList.get(position);
-        holder.bind(appInfo, position);
+        holder.bind(appInfo);
     }
 
     @Override
@@ -86,13 +84,6 @@ public class AppDataAdapter extends CardGroupAdapter<AppViewHolder> {
         mAppDataList.clear();
         mAppDataList.addAll(newList);
         result.dispatchUpdatesTo(this);
-    }
-
-    /**
-     * 获取当前数据
-     */
-    public List<AppData> getData() {
-        return new ArrayList<>(mAppDataList);
     }
 
     public void setDeferredSelectionMode(boolean deferredSelectionMode) {
@@ -166,6 +157,14 @@ public class AppDataAdapter extends CardGroupAdapter<AppViewHolder> {
         notifyItemChanged(position);
     }
 
+    public String getDisplayLabel(AppData app) {
+        if (mMode == SubPickerActivity.INPUT_MODE && mEditManager != null) {
+            String edit = mEditManager.getEdit(app.packageName);
+            if (!edit.isEmpty()) return edit;
+        }
+        return app.label;
+    }
+
     public void editCallback(String label, String packageName, String edit) {
         if (mEditManager != null) {
             mEditManager.editCallback(label, packageName, edit);
@@ -219,7 +218,6 @@ public class AppDataAdapter extends CardGroupAdapter<AppViewHolder> {
 
         private final ImageView mAppIcon;
         private final TextView mAppName;
-        private final TextView mAppEdit;
         private final CheckBox mSelectCheckbox;
         private final View mItemView;
 
@@ -228,37 +226,31 @@ public class AppDataAdapter extends CardGroupAdapter<AppViewHolder> {
             mItemView = itemView;
             mAppIcon = itemView.findViewById(android.R.id.icon);
             mAppName = itemView.findViewById(android.R.id.title);
-            mAppEdit = itemView.findViewById(android.R.id.summary);
             mSelectCheckbox = itemView.findViewById(android.R.id.checkbox);
+            setupClickListeners();
         }
 
-        public void bind(AppData appInfo, int position) {
+        public void bind(AppData appInfo) {
             if (appInfo == null) return;
 
             updateAppName(appInfo);
             updateAppIcon(appInfo);
             updateCheckboxVisibility(appInfo);
             setupEditMode(appInfo);
-
-            setupClickListeners();
         }
 
         private void updateAppName(AppData appInfo) {
-            if (mMode == SubPickerActivity.INPUT_MODE && mEditManager != null) {
-                String editText = mEditManager.getEdit(appInfo.packageName);
-                mAppName.setText(!editText.isEmpty() ? editText : appInfo.label);
-            } else {
-                mAppName.setText(appInfo.label);
-            }
+            mAppName.setText(getDisplayLabel(appInfo));
         }
 
         /**
          * 异步加载图标，使用 AppIconCache 缓存
          */
         private void updateAppIcon(AppData appInfo) {
+            // Rebinding from cache must also invalidate the previous async callback.
+            mAppIcon.setTag(appInfo.packageName);
             if (appInfo.icon != null) {
                 mAppIcon.setImageDrawable(appInfo.icon);
-                mAppIcon.setTag(appInfo.packageName);
                 return;
             }
 
@@ -272,9 +264,6 @@ public class AppDataAdapter extends CardGroupAdapter<AppViewHolder> {
 
             // 设置占位图，避免闪烁
             mAppIcon.setImageResource(android.R.drawable.sym_def_app_icon);
-
-            // 记录当前 packageName 防止复用错位
-            mAppIcon.setTag(appInfo.packageName);
 
             AppIconCache.loadIconAsync(mItemView.getContext(), appInfo.packageName, iconSize, icon -> {
                 // 检查 ViewHolder 是否已被复用

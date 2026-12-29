@@ -39,8 +39,7 @@ public final class RestoreLocalThemeImport extends BaseHook {
     private static final String FOOTER_FIELD = "v";
     private static final String ADAPTER_FIELD = "r";
 
-    // Structural profile observed in 80.9.4.0, not a version/signature allowlist.
-    // These IDs and obfuscated members are not claimed to work on every release.
+    // 仅用于旧版页尾结构。新版原生按钮在页面底部直接创建，同编号可能已是时钟布局，须先核对旧成员。
     private static final int FOOTER_LAYOUT = 0x7f0e01b7;
     private static final int IMPORT_ID = 0x7f0b0486;
 
@@ -109,8 +108,6 @@ public final class RestoreLocalThemeImport extends BaseHook {
     private HookHandle hookFooter(Targets targets) {
         return chain(targets.create(), invocation -> {
             Object result = invocation.proceed();
-            // debugProtect("restore local theme footer",
-            //     () -> restoreFooter(invocation.getThisObject(), targets));
             try {
                 restoreFooter(invocation.getThisObject(), targets);
             } catch (Throwable t) {
@@ -123,8 +120,6 @@ public final class RestoreLocalThemeImport extends BaseHook {
     private HookHandle hookVisibility(Method method) {
         return chain(method, invocation -> {
             Object result = invocation.proceed();
-            // debugProtect("local theme footer visibility",
-            //     () -> showFooter(invocation.getThisObject()));
             try {
                 showFooter(invocation.getThisObject());
             } catch (Throwable t) {

@@ -474,14 +474,7 @@ hc_desktop_title_entry:
     ldr x16, [x16]
     br x16
 
-/* Resize the matching text line box too. Otherwise a larger font is clipped to the old
- * twelve-sp box. Replay the no-call load window, preserving every register and NZCV. */
-.globl hc_desktop_title_height_entry
-.p2align 4
-hc_desktop_title_height_entry:
-    dynamic_load w1, x0, hc_desktop_height_text_field
-    add x1, x1, x28, lsl #32
-    dynamic_load d0, x1, hc_desktop_height_field
+.macro desktop_title_scale_height
     dart_save
     dynamic_load x9, x29, hc_desktop_widget_frame
     dynamic_load w17, x9, hc_desktop_config_field
@@ -515,6 +508,34 @@ hc_desktop_title_height_entry:
 7:
     dart_restore
     dynamic_store d0, x29, hc_desktop_height_frame
+.endm
+
+/* Resize the matching text line box too. Otherwise a larger font is clipped to the old
+ * twelve-sp box. Replay the no-call load window, preserving every register and NZCV. */
+.globl hc_desktop_title_height_entry
+.p2align 4
+hc_desktop_title_height_entry:
+    dynamic_load w1, x0, hc_desktop_height_text_field
+    add x1, x1, x28, lsl #32
+    dynamic_load d0, x1, hc_desktop_height_field
+    desktop_title_scale_height
+    adrp x16, hc_desktop_title_height_continue
+    add x16, x16, :lo12:hc_desktop_title_height_continue
+    ldr x16, [x16]
+    br x16
+
+/* The builder already saved GridController.titleHeight's scalar result.
+ * Apply the same adjustment in that frame, then reproduce its four local
+ * style initializers. The last instruction reloads the font into d0. */
+.globl hc_desktop_title_saved_height_entry
+.p2align 4
+hc_desktop_title_saved_height_entry:
+    dynamic_load d0, x29, hc_desktop_height_frame
+    desktop_title_scale_height
+    stur w0, [x1, #7]
+    dynamic_load x2, x29, hc_desktop_style_frame
+    stur w2, [x1, #11]
+    dynamic_load d0, x29, hc_desktop_font_frame
     adrp x16, hc_desktop_title_height_continue
     add x16, x16, :lo12:hc_desktop_title_height_continue
     ldr x16, [x16]
@@ -811,6 +832,19 @@ hc_title_light_entry:
     ldr x10, [x9]
     add x10, x10, #1
     str x10, [x9]
+    /* Calls for icon bounds alone do not establish that the layer's
+     * bottom spacing was calculated. Count the total-margin path separately. */
+    adrp x9, hc_hotseat_total_caller
+    add x9, x9, :lo12:hc_hotseat_total_caller
+    ldar x10, [x9]
+    cmp x30, x10
+    b.ne 4f
+    adrp x9, hc_hotseat_total_hits
+    add x9, x9, :lo12:hc_hotseat_total_hits
+    ldr x10, [x9]
+    add x10, x10, #1
+    str x10, [x9]
+4:
     fmov d0, d1
     .else
     fadd d0, d0, d1
@@ -971,6 +1005,7 @@ workspace_layout_splice hc_layout_hotseat_horizontal_entry, WorkspaceSide, 2
     mov x1, x28
     mov x2, sp
     mov x3, #\kind
+    mov x4, x26 // Original Dart Thread for the extracted-padding table reload.
     bl hc_layout_folder_body
     ldp q0, q1, [sp, #160]
     ldp q2, q3, [sp, #192]

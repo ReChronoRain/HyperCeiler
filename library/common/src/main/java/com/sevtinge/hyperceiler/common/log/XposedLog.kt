@@ -28,14 +28,6 @@ object XposedLog {
         }
     }
 
-    private fun priorityToLevel(priority: Int): String = when (priority) {
-        Log.DEBUG -> "D"
-        Log.INFO -> "I"
-        Log.WARN -> "W"
-        Log.ERROR -> "E"
-        else -> "V"
-    }
-
     private fun shouldLog(requiredLevel: Int): Boolean {
         return LoggerUtils.shouldLog(LogStatusManager.getLogLevel(), requiredLevel)
     }

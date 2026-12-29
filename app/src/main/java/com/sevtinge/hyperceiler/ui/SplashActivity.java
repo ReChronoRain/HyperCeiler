@@ -18,7 +18,7 @@
  */
 package com.sevtinge.hyperceiler.ui;
 
-import android.content.Context;
+import android.app.Activity;
 import android.content.Intent;
 import android.os.Bundle;
 
@@ -27,36 +27,20 @@ import androidx.annotation.Nullable;
 import com.sevtinge.hyperceiler.home.safemode.AppCrashStore;
 import com.sevtinge.hyperceiler.provision.activity.DefaultActivity;
 
-import fan.appcompat.app.AppCompatActivity;
 import fan.provision.OobeUtils;
 
-public class SplashActivity extends AppCompatActivity {
-
-    @Override
-    protected void attachBaseContext(Context newBase) {
-        super.attachBaseContext(com.sevtinge.hyperceiler.utils.LanguageHelper.wrapContext(newBase));
-    }
+// 这个入口只分发意图。目标页自行加载语言和界面，保留原入口名和首次引导检查。
+public class SplashActivity extends Activity {
 
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         if (AppCrashStore.hasPendingCrash(this)) {
             startActivity(AppCrashStore.createIntent(this));
-            finish();
-            return;
-        }
-
-        Intent intent;
-        // 根据逻辑分发
-        if (OobeUtils.isProvisioned(this)) {
-            // 跳转到主页
-            intent = new Intent(this, HyperCeilerTabActivity.class);
         } else {
-            // 跳转到引导页
-            intent = new Intent(this, DefaultActivity.class);
+            startActivity(new Intent(this, OobeUtils.isProvisioned(this)
+                ? HyperCeilerTabActivity.class : DefaultActivity.class));
         }
-        startActivity(intent);
-        // 3. 必须 finish，否则用户按返回键会回到空白的 Splash 页面
         finish();
     }
 }

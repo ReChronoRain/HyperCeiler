@@ -124,7 +124,12 @@ inline std::optional<Targets> resolve(std::span<const std::byte> bytes) {
         return literal?unique_function(*image,*literal):std::optional<home_layout::unwind::FunctionBounds>{};};
     auto h=owner(" Home on_touch_event , action="),b=owner(" on_swipe_stop, is_finish: ");
     auto handled=owner(" Home on_touch_event: event already handled by another handler");
-    auto mid=owner(" on_swipe_stop mid_state: mid_state_swipe_outward=");
+    // 8.01.03.343 logs the swipe result instead of the old mid-state line.
+    // Never fall back when the old marker exists but is ambiguous or unbound.
+    constexpr auto legacy_mid=" on_swipe_stop mid_state: mid_state_swipe_outward=";
+    const std::string_view raw(reinterpret_cast<const char*>(bytes.data()),bytes.size());
+    auto mid=owner(raw.find(legacy_mid)==std::string_view::npos
+        ?"on_swipe_stop result: should_invoke_back=":legacy_mid);
     if(!h||!b||!handled||!mid||h->begin!=handled->begin||b->begin!=mid->begin
         ||h->end-h->begin>0x4000||b->end-b->begin>0x5000||h->begin==b->begin)return {};
     // The original home mode gate is retained. Decode its receiver field, not a version offset.

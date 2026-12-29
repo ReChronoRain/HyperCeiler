@@ -1546,7 +1546,7 @@
     <string name="various_background_color">Cor de fundo</string>
     <string name="various_dialog_window_blur_title">Blur</string>
     <string name="various_dialog_gravity">Localização da janela pop-up</string>
-    <string name="various_dialog_margin_horizontal">Janela pop-up na margem vertical</string>
+    <string name="various_dialog_margin_horizontal">Margens laterais da caixa de diálogo</string>
     <string name="various_dialog_margin_horizontal_desc">A distância entre a janela pop-up e as laterais da tela</string>
     <string name="various_dialog_margin_bottom">Janela pop-up na margem inferior</string>
     <string name="various_dialog_margin_bottom_desc">A distância da janela pop-up até a parte inferior da tela</string>

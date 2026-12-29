@@ -130,17 +130,6 @@ public final class HotReloadManager {
             return false;
         }
 
-        // 调试用：把当前所有 target 的 processName 打印出来，便于在 LSPosed/不同框架下
-        // 排查 system_server 别名问题
-        StringBuilder sb = new StringBuilder("hotReloadByPackage(").append(packageName)
-            .append("): available targets =");
-        for (HookedTarget t : all) {
-            sb.append(" [").append(t.getProcessName())
-              .append(" pid=").append(t.getPid())
-              .append(" state=").append(t.getState()).append("]");
-        }
-        AndroidLog.d(TAG, sb.toString());
-
         int submitted = 0;
         for (HookedTarget target : all) {
             if (matchesPackage(target, packageName)) {
@@ -235,20 +224,30 @@ public final class HotReloadManager {
             return;
         }
 
-        List<HookedTarget> allTargets = runningTargetsResult.mTargets;
+        // Preserve package selection order and the framework's order within each package.
+        // An explicitly selected child or system alias can share a target with another entry.
+        Map<String, List<HookedTarget>> groups = new LinkedHashMap<>();
+        for (String name : selectedPackages) {
+            groups.put(name, new ArrayList<>());
+        }
+        for (HookedTarget target : runningTargetsResult.mTargets) {
+            String process = target.getProcessName();
+            if (process == null) continue;
+            List<HookedTarget> direct = groups.get(process);
+            if (direct != null) direct.add(target);
+            String alias = alternatePackage(process);
+            if (alias != null) {
+                List<HookedTarget> other = groups.get(alias);
+                if (other != null) other.add(target);
+            }
+        }
+
         Map<String, HookedTarget> targets = new LinkedHashMap<>();
         List<String> noRunningTargets = new ArrayList<>();
-        for (String packageName : selectedPackages) {
-            boolean matched = false;
-            for (HookedTarget target : allTargets) {
-                if (!matchesPackage(target, packageName)) {
-                    continue;
-                }
-                matched = true;
+        for (Map.Entry<String, List<HookedTarget>> group : groups.entrySet()) {
+            if (group.getValue().isEmpty()) noRunningTargets.add(group.getKey());
+            for (HookedTarget target : group.getValue()) {
                 targets.putIfAbsent(targetKey(target), target);
-            }
-            if (!matched) {
-                noRunningTargets.add(packageName);
             }
         }
 
@@ -261,7 +260,7 @@ public final class HotReloadManager {
 
         BatchTracker tracker = new BatchTracker(
             selectedPackages.size(),
-            new ArrayList<>(targets.values()),
+            targets,
             noRunningTargets,
             callback
         );
@@ -309,28 +308,19 @@ public final class HotReloadManager {
     }
 
     private static boolean matchesPackage(@NonNull HookedTarget target, @NonNull String packageName) {
-        String processName = target.getProcessName();
-        if (processName == null) return false;
-        if (processName.equals(packageName)) return true;
-
-        // system_server 别名：LSPosed / 不同 framework 实现历史上对 system_server 的进程名
-        // 写法不一致，常见的有 "system_server"（标准 Android 进程名）和 "system"
-        // （HyperCeiler / 部分 framework 内部约定）。两个互为别名。
-        // 注意 "android" 是 framework 自身的 manifest 包名，<b>不是</b> 进程名，不在此别名集合内。
-        if (isSystemServerName(packageName) && isSystemServerName(processName)) {
-            return true;
-        }
-
-        // 多进程 (例如 com.miui.home:wallpaper) 也算
-        int colon = processName.indexOf(':');
-        if (colon > 0) {
-            return processName.substring(0, colon).equals(packageName);
-        }
-        return false;
+        String process = target.getProcessName();
+        return process != null && packageName != null
+            && (packageName.equals(process) || packageName.equals(alternatePackage(process)));
     }
 
-    private static boolean isSystemServerName(@NonNull String name) {
-        return "system_server".equals(name) || "system".equals(name);
+    // Aliases apply only to the exact system process names. A child belongs to the literal
+    // prefix before its first colon. In particular, "android" is not a system_server alias.
+    @Nullable
+    private static String alternatePackage(@NonNull String process) {
+        if ("system".equals(process)) return "system_server";
+        if ("system_server".equals(process)) return "system";
+        int colon = process.indexOf(':');
+        return colon > 0 ? process.substring(0, colon) : null;
     }
 
     private static void postNotAvailable(@NonNull HotReloadCallback callback) {
@@ -557,7 +547,7 @@ public final class HotReloadManager {
     private static final class BatchTracker {
         private final int mSelectedAppCount;
         @NonNull
-        private final List<HookedTarget> mTargets;
+        private final Map<String, HookedTarget> mTargets;
         @NonNull
         private final List<String> mNoRunningTargetPackages;
         @NonNull
@@ -568,7 +558,7 @@ public final class HotReloadManager {
         private final Runnable mTimeoutRunnable = this::onTimeout;
         private boolean mFinished;
 
-        BatchTracker(int selectedAppCount, @NonNull List<HookedTarget> targets,
+        BatchTracker(int selectedAppCount, @NonNull Map<String, HookedTarget> targets,
                      @NonNull List<String> noRunningTargetPackages,
                      @NonNull HotReloadBatchCallback callback) {
             mSelectedAppCount = selectedAppCount;
@@ -591,7 +581,7 @@ public final class HotReloadManager {
                 return;
             }
             String key = targetKey(target);
-            if (!containsTarget(key) || mResults.containsKey(key)) {
+            if (!mTargets.containsKey(key) || mResults.containsKey(key)) {
                 return;
             }
             mResults.put(key, new TargetResult(target, code, message));
@@ -605,22 +595,12 @@ public final class HotReloadManager {
             if (mFinished) {
                 return;
             }
-            for (HookedTarget target : mTargets) {
-                String key = targetKey(target);
-                if (!mResults.containsKey(key)) {
-                    mResults.put(key, new TargetResult(target, ResultCode.TIMED_OUT, null));
+            for (Map.Entry<String, HookedTarget> entry : mTargets.entrySet()) {
+                if (!mResults.containsKey(entry.getKey())) {
+                    mResults.put(entry.getKey(), new TargetResult(entry.getValue(), ResultCode.TIMED_OUT, null));
                 }
             }
             complete(true);
-        }
-
-        private boolean containsTarget(@NonNull String key) {
-            for (HookedTarget target : mTargets) {
-                if (targetKey(target).equals(key)) {
-                    return true;
-                }
-            }
-            return false;
         }
 
         @MainThread
@@ -631,8 +611,8 @@ public final class HotReloadManager {
             mFinished = true;
             sMain.removeCallbacks(mTimeoutRunnable);
             List<TargetResult> orderedResults = new ArrayList<>(mTargets.size());
-            for (HookedTarget target : mTargets) {
-                TargetResult result = mResults.get(targetKey(target));
+            for (String key : mTargets.keySet()) {
+                TargetResult result = mResults.get(key);
                 if (result != null) {
                     orderedResults.add(result);
                 }

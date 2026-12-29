@@ -8,34 +8,22 @@ import androidx.preference.PreferenceManager;
 public class PrefsConfigurator {
 
     public static void setup(PreferenceFragmentCompat fragment) {
-        PreferenceManager pm = fragment.getPreferenceManager();
-        pm.setPreferenceDataStore(new PrefsDataStore());
-        /*PreferenceManager pm = fragment.getPreferenceManager();
-        pm.setSharedPreferencesName(PrefsBridge.PREFS_NAME);
-        pm.setSharedPreferencesMode(Context.MODE_PRIVATE);*/
+        fragment.getPreferenceManager().setPreferenceDataStore(new PrefsDataStore());
     }
 
     public static void reset(PreferenceFragmentCompat fragment, int xmlResId) {
         Context context = fragment.requireContext();
         context.getSharedPreferences(PrefsBridge.PREFS_NAME, Context.MODE_PRIVATE).edit().clear().apply();
-        PreferenceManager.setDefaultValues(context, PrefsBridge.PREFS_NAME, Context.MODE_PRIVATE, xmlResId, true);
-
-        fragment.setPreferenceScreen(null);
-        fragment.addPreferencesFromResource(xmlResId);
-
-        // 通知远程进程（Hook 端）数据已重置
-        //PrefsBridge.put("__reset__", System.currentTimeMillis());
+        performReset(fragment, xmlResId);
     }
 
-    /**
-     * 重置：先清空，再根据当前 XML 恢复本页默认值，最后刷新 UI
-     */
+    /** 载入本页默认值并重建设置列表，保留其他页面的配置。 */
     public static void performReset(PreferenceFragmentCompat fragment, int currentXmlId) {
         Context context = fragment.requireContext();
-        //PrefsBridge.clearAll();
         PreferenceManager.setDefaultValues(context, PrefsBridge.PREFS_NAME, Context.MODE_PRIVATE, currentXmlId, true);
 
         fragment.setPreferenceScreen(null);
         fragment.addPreferencesFromResource(currentXmlId);
+        Os4FeatureStatus.apply(fragment.getPreferenceScreen());
     }
 }

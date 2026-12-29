@@ -69,19 +69,5 @@ object DeviceModify : BaseHook() {
             }
             XposedLog.d(TAG, this.lpparam.packageName, "dexkit method is $method")
         }
-
-        /*try {
-            val systemProperties = mUpdaterResultMethodsMap["SystemProperties"]!!
-            assert(systemProperties.size == 1)
-            val systemPropertiesDescriptor = systemProperties.first()
-            val systemPropertiesMethod: Method =
-                systemPropertiesDescriptor.getMethodInstance(lpparam.classLoader)
-            systemPropertiesMethod.hookBeforeMethod {
-                if (it.args[0] == "ro.product.mod_device") it.result = deviceName
-            }
-            logI("(Updater) dexkit method is $systemPropertiesMethod")
-        } catch (e: Throwable) {
-            XposedBridge.log("[HyperCeiler][E][DeviceModify(Updater)]: DeviceModify (Updater) dexkit hook failed by $e")
-        }*/
     }
 }

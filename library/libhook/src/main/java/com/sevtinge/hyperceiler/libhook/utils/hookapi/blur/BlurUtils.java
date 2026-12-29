@@ -32,6 +32,7 @@ import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
 import com.sevtinge.hyperceiler.libhook.base.BaseHook;
 import com.sevtinge.hyperceiler.libhook.utils.api.DisplayUtils;
 
+import io.github.lingqiqi5211.ezhooktool.core.MemberNotFoundException;
 import io.github.lingqiqi5211.ezhooktool.core.java.Methods;
 
 public class BlurUtils {
@@ -53,9 +54,23 @@ public class BlurUtils {
     }
 
     public BlurUtils(View view, String key) {
+        this(view, key, true);
+    }
+
+    private BlurUtils(View view, String key, boolean listen) {
         mContext = view.getContext();
         setKey(mContext, key);
-        if (isEnable) setBlurView(view);
+        if (listen && isEnable) setBlurView(view);
+    }
+
+    /** Build a single frame for a panel whose host owns the attach listener. */
+    public static Drawable createPanelBackground(View panel, String key) {
+        BlurUtils style = new BlurUtils(panel, key, false);
+        if (!style.isEnable) return null;
+        Object root = style.isBlurEnable ? Methods.callMethod(panel, "getViewRootImpl") : null;
+        if (style.isBlurEnable && root == null) return null;
+        return style.createBackgroundDrawable(root, style.isBlurEnable, style.mColor,
+            style.mCornerRadius, style.mBlurRadius);
     }
 
     public void setBlurView(View view) {
@@ -76,7 +91,7 @@ public class BlurUtils {
             if (mViewRootImpl == null) return null;
             Drawable blurDrawable = (Drawable) Methods.callMethod(mViewRootImpl, "createBackgroundBlurDrawable");
             Methods.callMethod(blurDrawable, "setBlurRadius", blurRadius);
-            Methods.callMethod(blurDrawable, "setCornerRadius", cornerRadius);
+            applyCornerRadius(blurDrawable, cornerRadius);
             if (color != -1) Methods.callMethod(blurDrawable, "setColor", color);
             return blurDrawable;
         } catch (Throwable e) {
@@ -182,7 +197,16 @@ public class BlurUtils {
     }
 
     public void setCornerRadius(Drawable drawable, int cornerRadius) {
-        Methods.callMethod(drawable, "setCornerRadius", cornerRadius);
+        applyCornerRadius(drawable, cornerRadius);
+    }
+
+    private static void applyCornerRadius(Drawable drawable, int pixels) {
+        // Android uses float pixels. The reflection matcher only unboxes exact types.
+        try {
+            Methods.callMethod(drawable, "setCornerRadius", (float) pixels);
+        } catch (MemberNotFoundException noFloatSetter) {
+            Methods.callMethod(drawable, "setCornerRadius", pixels);
+        }
     }
 
     public void setBlurRadius(Drawable drawable, int blurRadius) {

@@ -39,10 +39,10 @@ struct Runtime {
     std::string last_native_failure,last_material_failure;
 
     void fallback(ASurfaceTransaction* transaction) {
-        const uint32_t color=appearance.mode==3?(dark?0x18505050u:0x18ffffffu):(dark?0x66505050u:0x66ffffffu);
+        const uint32_t color=appearance.tint(dark);
         ASurfaceTransaction_setColor(transaction,layer,float(color>>16&255)/255.f,float(color>>8&255)/255.f,
             float(color&255)/255.f,float(color>>24)/255.f,ADATASPACE_SRGB);
-        (void)native->set_effect(transaction,layer,bounds.radius,120);
+        (void)native->set_effect(transaction,layer,bounds.radius,appearance.blur_radius());
     }
     void retire_material(bool restore) {
         watch.reset();signal.reset();material_ready=false;warm_until=0;reveal_epoch=-1;visibility_seen=~0u;

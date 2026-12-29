@@ -55,11 +55,9 @@ abstract class HomeBaseHookNew : BaseHook() {
         }
         val cacheKey = if (debugMode) "$pkg#debug" else pkg
         cachedVersionByPkg[cacheKey]?.let { return it }
-        val resolved = if (debugMode) {
-            DebugModeUtils.getChooseResult(pkg)
-        } else {
-            getPackageVersionCode(lpparam)
-        }
+        // A zero selection means "default", including when debugging another app.
+        val overrideVersion = if (debugMode) DebugModeUtils.getChooseResult(pkg) else 0
+        val resolved = overrideVersion.takeIf { it > 0 } ?: getPackageVersionCode(lpparam)
         cachedVersionByPkg[cacheKey] = resolved
         return resolved
     }

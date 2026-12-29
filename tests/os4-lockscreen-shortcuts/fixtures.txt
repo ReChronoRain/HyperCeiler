@@ -1,0 +1,181 @@
+package android.graphics.drawable
+class Drawable(val id: Int)
+
+package android.os
+object Looper {
+    var main = true
+    fun getMainLooper() = this
+    fun myLooper() = if (main) this else null
+}
+class Handler(looper: Looper) {
+    fun post(task: () -> Unit) { queue.add(task) }
+    companion object {
+        val queue = ArrayDeque<() -> Unit>()
+        fun drain() { while (queue.isNotEmpty()) queue.removeFirst()() }
+    }
+}
+
+package android.view.accessibility
+class AccessibilityManager { var isTouchExplorationEnabled = false }
+
+package android.view
+import android.os.Handler
+import android.view.accessibility.AccessibilityManager
+class Context {
+    val theme = Any()
+    val manager = AccessibilityManager()
+    fun getSystemService(cls: Class<AccessibilityManager>): AccessibilityManager? = manager
+}
+open class View {
+    val context = Context()
+    var parent: View? = null
+    var visibility = VISIBLE
+    var contentDescription: CharSequence? = null
+    var isLongClickable = false
+    val isShown: Boolean get() = visibility == VISIBLE && parent?.isShown != false
+    var longClick: (() -> Boolean)? = null
+    fun setOnLongClickListener(block: (() -> Boolean)?) {
+        if (block != null) isLongClickable = true
+        longClick = block
+    }
+    fun post(task: () -> Unit) { Handler.queue.add(task) }
+    val width = 80
+    val height = 80
+    fun performHapticFeedback(type: Int) = true
+    fun interface OnTouchListener { fun touch(view: View, event: MotionEvent): Boolean }
+    fun setOnTouchListener(listener: OnTouchListener?) = Unit
+    companion object { const val VISIBLE = 0; const val GONE = 8 }
+}
+object HapticFeedbackConstants { const val LONG_PRESS = 0 }
+object ViewConfiguration { fun getLongPressTimeout() = 500 }
+class MotionEvent {
+    val actionMasked = 0
+    val eventTime = 0L
+    val downTime = 0L
+    val x = 0f
+    val y = 0f
+    companion object {
+        const val ACTION_DOWN = 0
+        const val ACTION_UP = 1
+        const val ACTION_MOVE = 2
+        const val ACTION_CANCEL = 3
+        const val ACTION_POINTER_DOWN = 5
+    }
+}
+
+package android.widget
+import android.graphics.drawable.Drawable
+import android.view.View
+class FrameLayout : View()
+class ImageView : View() {
+    var drawable: Drawable? = null
+    fun setImageDrawable(value: Drawable?) { drawable = value }
+}
+
+package com.sevtinge.hyperceiler.common.utils
+object PrefsBridge {
+    var leftMode = 2
+    var hideRight = true
+    fun getStringAsInt(key: String, fallback: Int) = leftMode
+    fun getBoolean(key: String) = hideRight
+}
+
+package com.sevtinge.hyperceiler.libhook
+object R { object drawable {
+    const val ic_flashlight_on_filled = 101
+    const val ic_flashlight_off_filled = 102
+} }
+
+package com.sevtinge.hyperceiler.libhook.utils.hookapi.tool
+import android.graphics.drawable.Drawable
+object AppsTool {
+    fun getModuleRes(context: Any) = this
+    fun getDrawable(id: Int, theme: Any) = Drawable(id)
+    fun getIdentifier(name: String, type: String, pkg: String) = 1
+    fun getResourcePackageName(id: Int) = "module"
+    fun getString(id: Int) = "Torch"
+}
+
+package com.sevtinge.hyperceiler.libhook.utils.hookapi.systemui
+object MiuiStub {
+    val sysUIProvider = this
+    val flashlightController = this
+    var on = false
+    fun isEnabled() = on
+    fun isAvailable() = true
+    fun toggleFlashlight() { on = !on }
+}
+
+package com.sevtinge.hyperceiler.libhook.base
+abstract class BaseHook {
+    abstract fun init()
+    fun findClass(name: String): Class<*> = Class.forName(name)
+    fun debugCallbackError(where: String, failure: Throwable) {
+        if (where != "AOSP lockscreen shortcuts" || failure !is ClassNotFoundException)
+            throw AssertionError(where, failure)
+    }
+    companion object {
+        private val state = mutableMapOf<String, Any?>()
+        val cleanup = mutableListOf<() -> Unit>()
+        fun registerHotReloadCleanup(block: () -> Unit) { cleanup.add(block) }
+        fun putHotReloadRuntimeState(key: String, value: Any?) { state[key] = value }
+        fun <T> getHotReloadRuntimeState(key: String, type: Class<T>): T? = type.cast(state[key])
+    }
+}
+
+package io.github.lingqiqi5211.ezhooktool.xposed.dsl
+import java.lang.reflect.Method
+class Param(val thisObject: Any, val args: Array<Any?>) {
+    var hasThrowable = false
+    var isSkipped = false
+    var result: Any? = Unit
+}
+val hooks = mutableMapOf<String, (Param) -> Unit>()
+fun Method.createAfterHook(block: (Param) -> Unit) { check(hooks.put(name, block) == null) }
+fun Method.createBeforeHook(block: (Param) -> Unit) = createAfterHook(block)
+fun Any.getObjectFieldOrNull(key: String): Any? = javaClass.getField(key).get(this)
+fun Any.emit(method: String, vararg args: Any?): Any? {
+    val p = Param(this, arrayOf(*args))
+    hooks.getValue(method)(p)
+    return p.result
+}
+
+package com.android.systemui.plugins
+interface Plugin
+interface PluginLifecycleManager
+
+package com.android.keyguard.shortcut
+import com.android.systemui.plugins.*
+class MiuiShortcutController(@JvmField var miuiShortcutPlugin: Plugin?) {
+    fun updateShortcutContentViewVisible() {}
+    fun onPluginUnloaded(plugin: Plugin, manager: PluginLifecycleManager) {}
+}
+
+package com.android.systemui.controlcenter.policy
+class MiuiFlashlightControllerImpl { fun dispatchListeners(kind: Int, value: Boolean) {} }
+
+package com.miui.keyguard.shortcuts.data
+class ShortcutEntity
+
+package com.miui.keyguard.shortcuts.controller
+import android.view.View
+import android.widget.*
+import com.miui.keyguard.shortcuts.data.ShortcutEntity
+class ShortcutViewLayoutController {
+    @JvmField val shortcutViewLeftLayout = FrameLayout()
+    @JvmField val shortcutViewRightLayout = FrameLayout()
+    @JvmField val shortcutViewLeft = ImageView().apply { parent = shortcutViewLeftLayout }
+    @JvmField val shortcutViewRight = ImageView().apply { parent = shortcutViewRightLayout }
+    fun updateShortcutView(entity: ShortcutEntity, icon: ImageView, frame: View) {}
+    fun handleOnIconClick(left: Boolean) {}
+}
+class ShortcutMoveController {
+    fun isTouchOnIcon(view: View, x: Float, y: Float) = true
+}
+
+package com.miui.keyguard.shortcuts
+import com.miui.keyguard.shortcuts.controller.ShortcutViewLayoutController
+import com.android.systemui.plugins.Plugin
+class ShortcutPluginImpl(@JvmField var shortcutViewLayoutController: ShortcutViewLayoutController) : Plugin {
+    fun inflateShortcutViews() {}
+}

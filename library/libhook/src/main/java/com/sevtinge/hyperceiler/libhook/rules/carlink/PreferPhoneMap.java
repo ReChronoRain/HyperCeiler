@@ -30,6 +30,7 @@ import org.luckypray.dexkit.query.matchers.MethodMatcher;
 
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.HashMap;
 
 import io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam;
 import io.github.lingqiqi5211.ezhooktool.xposed.java.IMethodHook;
@@ -100,19 +101,30 @@ public class PreferPhoneMap extends BaseHook {
                     return;
                 }
 
-                ArrayList<String> phoneMapsOnly = new ArrayList<>(resultList.size());
+                if (resultList.size() < 2) return;
+                // Installed apps may be excluded from this particular set of routes.
+                // Cache installation checks only within the current host query.
+                HashMap<String, Boolean> candidates = new HashMap<>();
                 for (Object item : resultList) {
-                    if (item instanceof String packageName) {
-                        String phonePackage = toPhoneMapPackage(packageName);
-                        if (phonePackage.equals(packageName)
-                            || !isPackageInstalled(context, phonePackage)) {
-                            phoneMapsOnly.add(packageName);
+                    if (!(item instanceof String name)) return;
+                    candidates.put(name, null);
+                }
+
+                ArrayList<Object> filtered = null;
+                for (int i = 0; i < resultList.size(); i++) {
+                    String name = (String) resultList.get(i);
+                    String phone = toPhoneMapPackage(name);
+                    if (!phone.equals(name) && candidates.containsKey(phone)
+                        && candidates.computeIfAbsent(phone, key -> isPackageInstalled(context, key))) {
+                        if (filtered == null) {
+                            filtered = new ArrayList<>(resultList.size() - 1);
+                            filtered.addAll(resultList.subList(0, i));
                         }
+                    } else if (filtered != null) {
+                        filtered.add(name);
                     }
                 }
-                if (phoneMapsOnly.size() != resultList.size()) {
-                    param.setResult(phoneMapsOnly);
-                }
+                if (filtered != null) param.setResult(filtered);
             }
         });
 

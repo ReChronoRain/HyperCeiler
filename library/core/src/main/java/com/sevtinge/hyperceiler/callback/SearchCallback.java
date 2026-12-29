@@ -26,7 +26,6 @@ public class SearchCallback implements SearchActionMode.Callback {
 
     private View mAnimView;
     private View mAnchorView;
-    private View mStickyView;
 
     private EditText mSearchInput;
 

@@ -28,6 +28,8 @@ import android.widget.Spinner;
 import com.sevtinge.hyperceiler.libhook.R;
 import com.sevtinge.hyperceiler.libhook.base.BaseHook;
 
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.util.List;
 
 import io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam;
@@ -36,6 +38,16 @@ import io.github.lingqiqi5211.ezhooktool.xposed.java.IMethodHook;
 public class MoreVpnTypes extends BaseHook {
     @Override
     public void init() {
+        // Some OS4 Settings builds expose immutable lists. Check both editor paths
+        // before installing any callback, including the profile callback.
+        Class<?> editFragment = findClassIfExists("com.android.settings.vpn2.MiuiVpnEditFragment");
+        Class<?> configDialog = findClassIfExists("com.android.settings.vpn2.ConfigDialog");
+        if (editFragment == null && configDialog == null) return;
+        if (!canSetVpnTypes(editFragment) || !canSetVpnTypes(configDialog)) return;
+        Class<?> miuiSpinner = findClassIfExists("miuix.appcompat.widget.Spinner");
+        if (!canHookTypeSpinner(editFragment, miuiSpinner)
+            || !canHookTypeSpinner(configDialog, Spinner.class)) return;
+
         findAndHookMethod("com.android.internal.net.VpnProfile", "isLegacyType", int.class, new IMethodHook() {
             @Override
             public void before(HookParam param) {
@@ -46,14 +58,6 @@ public class MoreVpnTypes extends BaseHook {
             }
         });
 
-        Class<?> editFragment = findClassIfExists("com.android.settings.vpn2.MiuiVpnEditFragment");
-        Class<?> configDialog = findClassIfExists("com.android.settings.vpn2.ConfigDialog");
-        Class<?> miuiSpinner = findClassIfExists("miuix.appcompat.widget.Spinner");
-        if (!canSetVpnTypes(editFragment) || !canSetVpnTypes(configDialog)) return;
-        if (!canHookTypeSpinner(editFragment, miuiSpinner)
-            || !canHookTypeSpinner(configDialog, Spinner.class)) return;
-        if (editFragment == null && configDialog == null) return;
-
         setVpnTypes(editFragment);
         setVpnTypes(configDialog);
         hookTypeSpinner(editFragment, miuiSpinner, true);
@@ -61,7 +65,10 @@ public class MoreVpnTypes extends BaseHook {
     }
 
     private boolean canSetVpnTypes(Class<?> clazz) {
-        return clazz == null || findFieldIfExists(clazz, "VPN_TYPES") != null;
+        if (clazz == null) return true;
+        Field field = findFieldIfExists(clazz, "VPN_TYPES");
+        return field != null && field.getType() == List.class
+            && Modifier.isStatic(field.getModifiers()) && !Modifier.isFinal(field.getModifiers());
     }
 
     private void setVpnTypes(Class<?> clazz) {

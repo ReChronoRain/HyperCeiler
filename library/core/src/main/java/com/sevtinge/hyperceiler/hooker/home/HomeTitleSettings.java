@@ -77,10 +77,13 @@ public class HomeTitleSettings extends DashboardFragment {
             titleColorOverride.setVisible(isHyperOSVersion(4f));
             if (isHyperOSVersion(4f)) {
                 var prefs = getSharedPreferences();
-                if (!prefs.contains(titleColorOverride.getKey())) {
-                    titleColorOverride.setChecked(prefs.getInt("prefs_key_home_title_title_color", -1) != -1);
-                }
-                findPreference("prefs_key_home_title_title_color").setDependency(titleColorOverride.getKey());
+                // XML defers persistence so inflation cannot replace a missing legacy override with false.
+                String key = titleColorOverride.getKey();
+                boolean enabled = prefs.contains(key) ? prefs.getBoolean(key, false)
+                    : prefs.getInt("prefs_key_home_title_title_color", -1) != -1;
+                titleColorOverride.setChecked(enabled);
+                titleColorOverride.setPersistent(true);
+                findPreference("prefs_key_home_title_title_color").setDependency(key);
             }
         }
 

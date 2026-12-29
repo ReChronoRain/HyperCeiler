@@ -34,7 +34,6 @@ import android.graphics.LinearGradient;
 import android.graphics.Matrix;
 import android.graphics.Shader;
 import android.net.Uri;
-import android.os.FileObserver;
 import android.os.UserHandle;
 import android.util.LruCache;
 import android.util.TypedValue;
@@ -47,7 +46,6 @@ import android.widget.TextView;
 import com.sevtinge.hyperceiler.common.log.AndroidLog;
 import com.sevtinge.hyperceiler.common.log.XposedLog;
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
-import com.sevtinge.hyperceiler.common.utils.api.ProjectApi;
 import com.sevtinge.hyperceiler.common.utils.shell.ShellInit;
 import com.sevtinge.hyperceiler.libhook.R;
 import com.sevtinge.hyperceiler.libhook.base.PackageTarget;
@@ -56,8 +54,6 @@ import com.sevtinge.hyperceiler.libhook.utils.hookapi.blur.MiBlurUtils;
 
 import java.util.ArrayList;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.Executor;
-import java.util.concurrent.Executors;
 
 import com.sevtinge.hyperceiler.libhook.base.ModuleResourceRetirement;
 
@@ -84,8 +80,6 @@ public class AppsTool {
     @SuppressLint("StaticFieldLeak")
     public static TextView mPct = null;
 
-    private static final FileObserver sFileObserver = null;
-    private static final Executor sPermissionExecutor = Executors.newSingleThreadExecutor();
     private static final ConcurrentHashMap<String, PackageInfo> sPackageInfoCache = new ConcurrentHashMap<>();
 
     public static synchronized Context getProtectedContext(Context context) {
@@ -263,15 +257,6 @@ public class AppsTool {
 
     public static void requestBackup(Context context) {
         new BackupManager(context).dataChanged();
-    }
-
-    private static String getCallerMethod() {
-        StackTraceElement[] stackTrace = Thread.currentThread().getStackTrace();
-        for (StackTraceElement el : stackTrace) {
-            if (el != null && el.getClassName().startsWith(ProjectApi.mAppModulePkg + ".module"))
-                return el.getMethodName();
-        }
-        return stackTrace[4].getMethodName();
     }
 
     private static PackageInfo getPackageInfoCached(PackageTarget target) throws PackageManager.NameNotFoundException {

@@ -41,11 +41,14 @@ import org.luckypray.dexkit.result.base.BaseData;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 
 import io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam;
 import io.github.lingqiqi5211.ezhooktool.xposed.java.IMethodHook;
 
 public class BlackLeica extends BaseHook {
+    private Method mIsWhiteBackground;
+    private Method mWatermarkType;
     private Class<?> mTextColorMakerClazz;
     private Method mWaterMakerLeicaMethod;
     private Class<?> mDescStringColorMakerClazz;
@@ -61,6 +64,26 @@ public class BlackLeica extends BaseHook {
 
     @Override
     protected boolean initDexKit() {
+        // Camera 6.6/6.7 uses one flag for both the MIVI frame and the contrasting
+        // version text. Its old WaterMakerLeica code only edits instant photos.
+        mIsWhiteBackground = optionalMember("WhiteWatermarkBackgroundV1", bridge ->
+            bridge.findMethod(FindMethod.create().matcher(MethodMatcher.create()
+                .modifiers(Modifier.STATIC).paramCount(0).returnType(boolean.class)
+                .usingEqStrings("pref_watermark_cv_background_color_key")
+                .addCaller(MethodMatcher.create().name("initType").paramCount(0))
+                .addCaller(MethodMatcher.create().name("initParams").paramCount(0)
+                    .usingEqStrings("versionNumColor", "#FF000000", "#FFFFFFFF"))
+            )).singleOrNull());
+        if (mIsWhiteBackground != null) {
+            mWatermarkType = optionalMember("WatermarkTypeV1", bridge ->
+                bridge.findMethod(FindMethod.create().matcher(MethodMatcher.create()
+                    .declaredClass(mIsWhiteBackground.getDeclaringClass())
+                    .modifiers(Modifier.STATIC).paramCount(0).returnType(String.class)
+                    .usingEqStrings("pref_camera_watermark_type_key", "watermark_off")
+                )).singleOrNull());
+            if (mWatermarkType != null) return true;
+        }
+
         mTextColorMakerClazz = requiredMember("TextColorMakerClazz", new IDexKit() {
             @Override
             public BaseData dexkit(DexKitBridge bridge) throws ReflectiveOperationException {
@@ -178,6 +201,24 @@ public class BlackLeica extends BaseHook {
 
     @Override
     public void init() {
+        if (mIsWhiteBackground != null && mWatermarkType != null) {
+            hookMethod(mIsWhiteBackground, new IMethodHook() {
+                @Override
+                public void after(HookParam param) {
+                    if (param.isSkipped() || param.getHasThrowable() || !Boolean.TRUE.equals(param.getResult())) return;
+                    // Film uses the same getter. Read the current mode on each call
+                    // and leave the camera's saved preference untouched.
+                    try {
+                        if ("watermark_leica".equals(mWatermarkType.invoke(null))) {
+                            param.setResult(false);
+                        }
+                    } catch (ReflectiveOperationException | RuntimeException e) {
+                        debugCallbackError("Read camera watermark type", e);
+                    }
+                }
+            });
+            return;
+        }
         com.sevtinge.hyperceiler.libhook.base.BaseHook.setStaticIntField(mDescStringColorField.getDeclaringClass(), mDescStringColorField.getName(), Color.parseColor("#8CFFFFFF"));
         com.sevtinge.hyperceiler.libhook.base.BaseHook.setStaticIntField(mLeicaPendantColorField.getDeclaringClass(), mLeicaPendantColorField.getName(), Color.parseColor("#33FFFFFF"));
         hookMethod(mWaterMakerLeicaMethod, new IMethodHook() {

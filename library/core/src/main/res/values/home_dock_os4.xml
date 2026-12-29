@@ -3,9 +3,11 @@
     <string-array name="home_dock_os4_styles">
         <item>@string/miui_blur</item>
         <item>@string/home_dock_os4_style_glass</item>
+        <item>@string/preference_dialog_color_picker_custom</item>
     </string-array>
     <string-array name="home_dock_os4_style_values" translatable="false">
         <item>1</item>
         <item>3</item>
+        <item>4</item>
     </string-array>
 </resources>

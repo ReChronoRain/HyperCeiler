@@ -74,17 +74,8 @@ object SwapWiFiAndMobileNetwork : BaseHook() {
     }
 
     private fun reorderOS4Slots(result: Any?) {
-        val slots = result?.getObjectFieldOrNull("mSlots") as? MutableList<*>
+        val slots = result?.getObjectFieldOrNull("mSlots") as? ArrayList<*>
             ?: return
-        val names = slots.map { it?.getObjectFieldOrNull("mName") as? String }
-        val order = listOf("wifi", "demo_wifi", "mobile", "demo_mobile", "no_sim")
-        // Preserve unfamiliar slots and avoid duplicating/inventing any slot.
-        if (order.any { name -> names.count { it == name } != 1 }) return
-        val indices = names.indices.filter { names[it] in order }
-        val reordered = order.map { name -> slots[names.indexOf(name)] }
-        @Suppress("UNCHECKED_CAST")
-        val mutableSlots = slots as MutableList<Any?>
-        indices.forEachIndexed { index, position -> mutableSlots[position] = reordered[index] }
-        // mViewOnlySlots wraps this same list; keep its identity and Slot holders.
+        SignalSlotOrderOS4.reorder(slots) { it?.getObjectFieldOrNull("mName") as? String }
     }
 }

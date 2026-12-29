@@ -19,76 +19,34 @@
 package com.sevtinge.hyperceiler.libhook.rules.systemframework.others
 
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
-import io.github.lingqiqi5211.ezhooktool.core.findAllMethods
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createBeforeHooks
 
 object DisableCleaner : BaseHook() {
     override fun init() {
-        findClass("com.android.server.am.ActivityManagerService")
-            .findAllMethods { name("checkExcessivePowerUsage") }
-            .createBeforeHooks {
-                it.result = null
-            }
+        // The Android 17 implementation now lives under am.psc. Its third
+        // updateAndTrimProcessLSP argument is a long uptime, not a process limit.
+        // Leave timestamps, shell commands, and CPU pressure notifications intact.
+        val adjuster = findClassIfExists("com.android.server.am.psc.OomAdjuster")
+            ?: findClassIfExists("com.android.server.am.OomAdjuster")
+        adjuster?.declaredMethods?.filter {
+            it.name == "shouldKillExcessiveProcesses" && it.returnType == Boolean::class.javaPrimitiveType &&
+                it.parameterTypes.contentEquals(arrayOf(Long::class.javaPrimitiveType))
+        }?.createBeforeHooks { it.result = false }
 
-        findClass("com.android.server.am.ActivityManagerShellCommand")
-            .findAllMethods { name("runKillAll") }
-            .createBeforeHooks {
-                it.result = null
-            }
-
-        findClass("com.android.server.am.CameraBooster")
-            .findAllMethods { name("boostCameraIfNeeded") }
-            .createBeforeHooks {
-                it.result = null
-            }
-
-        findClass("com.android.server.am.OomAdjuster")
-            .findAllMethods { name("shouldKillExcessiveProcesses") }
-            .createBeforeHooks {
-                it.result = false
-            }
-
-        findClass("com.android.server.am.OomAdjuster")
-            .findAllMethods { name("updateAndTrimProcessLSP") }
-            .createBeforeHooks {
-                it.args[2] = 0
-            }
-
-        findClass("com.android.server.am.PhantomProcessList")
-            .findAllMethods { name("trimPhantomProcessesIfNecessary") }
-            .createBeforeHooks {
-                it.result = null
-            }
-
-        findClass("com.android.server.am.ProcessMemoryCleaner")
-            .findAllMethods { name("checkBackgroundProcCompact") }
-            .createBeforeHooks {
-                it.result = null
-            }
-
-        findClass("com.android.server.am.ProcessPowerCleaner")
-            .findAllMethods { name("handleAutoLockOff") }
-            .createBeforeHooks {
-                it.result = null
-            }
-
-        findClass("com.android.server.am.SystemPressureController")
-            .findAllMethods { name("nStartPressureMonitor") }
-            .createBeforeHooks {
-                it.result = null
-            }
-
-        findClass("com.android.server.wm.RecentTasks")
-            .findAllMethods { name("trimInactiveRecentTasks") }
-            .createBeforeHooks {
-                it.result = null
-            }
-
-        findClass("com.miui.cameraopt.adapter.ProcessManagerAdapter")
-            .findAllMethods { name("killApplication") }
-            .createBeforeHooks {
-                it.result = null
-            }
-
+        // Each optional OEM class can disappear independently between ROM revisions.
+        fun skipVoid(owner: String, vararg names: String) {
+            val methods = findClassIfExists(owner)?.declaredMethods?.filter {
+                it.name in names && it.returnType == Void.TYPE
+            } ?: return
+            if (methods.isNotEmpty()) methods.createBeforeHooks { it.result = null }
+        }
+        skipVoid("com.android.server.am.ActivityManagerService", "checkExcessivePowerUsage")
+        skipVoid("com.miui.cameraopt.booster.CameraBooster", "boostCameraByThreshold", "boostCameraIfNeeded")
+        skipVoid("com.android.server.am.CameraBooster", "boostCameraIfNeeded")
+        skipVoid("com.android.server.am.PhantomProcessList", "trimPhantomProcessesIfNecessary")
+        skipVoid("com.android.server.am.ProcessMemoryCleaner", "checkBackgroundProcCompact")
+        skipVoid("com.android.server.am.ProcessPowerCleaner", "handleAutoLockOff")
+        skipVoid("com.android.server.wm.RecentTasks", "trimInactiveRecentTasks")
+        skipVoid("com.miui.cameraopt.adapter.ProcessManagerAdapter", "killApplication")
     }
 }

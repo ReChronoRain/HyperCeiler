@@ -19,42 +19,75 @@
 
 package com.sevtinge.hyperceiler.libhook.rules.mediaeditor;
 
-import static com.sevtinge.hyperceiler.libhook.base.BaseHook.findAndHookConstructor;
+import android.os.Build;
 
 import com.sevtinge.hyperceiler.libhook.base.BaseHook;
-import io.github.lingqiqi5211.ezhooktool.xposed.java.IMethodHook;
+
+import org.luckypray.dexkit.query.FindClass;
+import org.luckypray.dexkit.query.matchers.ClassMatcher;
+import org.luckypray.dexkit.query.matchers.MethodMatcher;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
 import io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam;
+import io.github.lingqiqi5211.ezhooktool.xposed.java.IMethodHook;
 
 public class UnlockAigc extends BaseHook {
+    private static final String LEGACY_ITEM = "com.miui.mediaeditor.aigc.AISupportItem";
+    private Class<?> supportItem;
+    private int legacyParameters;
+
+    @Override
+    protected boolean useDexKit() {
+        return true;
+    }
+
+    @Override
+    protected boolean initDexKit() {
+        // Keep older named classes independent of the obfuscated class search.
+        Class<?> legacy = findClassIfExists(LEGACY_ITEM);
+        legacyParameters = legacy == null ? 0 : AiDeviceSupport.legacyParameters(legacy);
+        if (legacyParameters != 0) {
+            supportItem = legacy;
+        } else {
+            supportItem = optionalMember("AiSupportWithUrlV1", bridge ->
+                bridge.findClass(FindClass.create().matcher(ClassMatcher.create()
+                    .addMethod(MethodMatcher.create().name("toString").paramCount(0)
+                        .returnType(String.class)
+                        .usingEqStrings("AISupportItem(module=", ", list=", ", unSupport=", ", url="))
+                    .addMethod(MethodMatcher.create().name("<init>")
+                        .paramTypes(String.class, String.class, List.class, List.class)
+                        .usingEqStrings("module", "url", "list", "unSupport"))
+                )).singleOrNull());
+        }
+        return supportItem != null;
+    }
 
     @Override
     public void init() {
-
-        try {
-            findAndHookConstructor("com.miui.mediaeditor.aigc.AISupportItem", String.class, List.class, new IMethodHook() {
-                @Override
-                public void before(HookParam param) {
-                    List<String> mDevices = new ArrayList<>();
-                    mDevices.add("*");
-                    param.getArgs()[1] = mDevices;
-                }
-            });
-        } catch (Throwable e) {
-            // 2.1.3.2+
-            findAndHookConstructor("com.miui.mediaeditor.aigc.AISupportItem", String.class, List.class, List.class, new IMethodHook() {
-                @Override
-                public void before(HookParam param) {
-                    List<String> mDevices = new ArrayList<>();
-                    mDevices.add("*");
-                    param.getArgs()[1] = mDevices;
-                    param.getArgs()[2] = Collections.emptyList();
-                }
-            });
+        if (supportItem == null) return;
+        if (legacyParameters == 0) {
+            findAndHookConstructor(supportItem, String.class, String.class, List.class, List.class,
+                new IMethodHook() {
+                    @Override public void before(HookParam param) {
+                        AiDeviceSupport.includeCurrentDevice(param.getArgs(), Build.DEVICE);
+                    }
+                });
+            return;
+        }
+        // A missing constructor can return a null hook handle without throwing.
+        IMethodHook legacy = new IMethodHook() {
+            @Override public void before(HookParam param) {
+                param.getArgs()[1] = new ArrayList<>(Collections.singletonList("*"));
+                if (param.getArgs().length == 3) param.getArgs()[2] = Collections.emptyList();
+            }
+        };
+        if (legacyParameters == 2) {
+            findAndHookConstructor(supportItem, String.class, List.class, legacy);
+        } else {
+            findAndHookConstructor(supportItem, String.class, List.class, List.class, legacy);
         }
     }
 }

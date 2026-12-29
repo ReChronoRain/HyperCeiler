@@ -41,29 +41,20 @@ object UnlockLeica : BaseHook() {
         return true
     }
 
-    // 这破玩意写了十几个小时，得出的结论是，跨一个大版本就需要改一下特征点
-    // 手上只有 5.3 和 6.1 两个版本，其他版本我不保证能解锁
-    // 目前兼容到 6.7 版本
-    // 2025.5.1 ~ 2026.12.5
-    val is60Camera by lazy {
-        getPackageVersionCode(lpparam) >= 600000000
-    }
-    val is63Camera by lazy {
-        getPackageVersionCode(lpparam) >= 630040000
-    }
-    val is64Camera by lazy {
-        // 主包表示无法理解米米的行为，6.4 相机的内容和 6.2 一致，除了 CloudWatermark 这个云控内容
-        getPackageVersionCode(lpparam) >= 640000000
-    }
-    val is67Camera by lazy {
-        getPackageVersionCode(lpparam) >= 670000000
-    }
+    // All version gates refer to the same camera package in this process.
+    private val cameraVersion by lazy { getPackageVersionCode(lpparam) }
+    private val is66Camera get() = cameraVersion in 660000000 until 670000000
+
+    val is60Camera get() = cameraVersion >= 600000000
+    val is63Camera get() = cameraVersion >= 630040000
+    val is64Camera get() = cameraVersion >= 640000000
+    val is67Camera get() = cameraVersion >= 670000000
 
     private val unlockMethod1 by lazy<Method> {
-        requiredMember("uM1") {
+        requiredMember("uM1") { bridge ->
             // 6.x
             // 6.2 已合并方法，所以改回最初改颜色的方法
-            it.findMethod {
+            val primary = bridge.findMethod {
                 matcher {
                     declaredClass {
                         if (is67Camera) {
@@ -73,7 +64,7 @@ object UnlockLeica : BaseHook() {
                         }
                     }
 
-                    if (is63Camera && !is64Camera && !is67Camera) {
+                    if (is63Camera && !is64Camera) {
                         // 相机 6.3.005670.0
                         addInvoke("Landroid/content/Context;->getColor(I)I")
                     } else {
@@ -85,9 +76,29 @@ object UnlockLeica : BaseHook() {
                     }
                     returnType = "int"
                 }
-                // 因为不知道为什么 DexKit 用 addCaller 筛不出 boolean E6.d.k1() 这种没有 modifiers 的方法，就只能这么写了
-            }.single().invokes.last { get ->
-                get.returnType?.name == "boolean" && get.paramCount == 0
+            }
+            if (primary.isEmpty() && is66Camera) {
+                // Some 6.6 builds use Context for all four tint reads. Match the
+                // theme flag by its marker, not the position of the boolean call.
+                bridge.findMethod {
+                    matcher {
+                        declaredClass {
+                            usingEqStrings("pref_qc_camera_sharpness_key", "pref_tint_color")
+                        }
+                        modifiers = Modifier.STATIC or Modifier.PUBLIC
+                        paramCount = 0
+                        returnType = "int"
+                        addInvoke("Landroid/content/Context;->getColor(I)I")
+                        addInvoke("Lcom/xiaomi/camera/basic/Global;->getApplication()Landroid/app/Application;")
+                    }
+                }.single().invokes.single { flag ->
+                    flag.paramCount == 0 && flag.returnType?.name == "boolean" &&
+                        "NoMadrid" in flag.usingStrings
+                }
+            } else {
+                primary.single().invokes.last { get ->
+                    get.returnType?.name == "boolean" && get.paramCount == 0
+                }
             }
         }
     }
@@ -195,15 +206,20 @@ object UnlockLeica : BaseHook() {
             returnConstant(true)
         }
 
-        unlockMethod3.declaringClass.findMethod {
-            name(unlockMethod3.name.decrementLetters())
-        }.createHook {
-            XposedLog.d(
-                TAG,
-                packageName,
-                "uM3: ${unlockMethod3.name}, uM3-1: ${unlockMethod3.name.decrementLetters()}"
-            )
-            returnConstant(true)
+        // Camera 6.6 and 6.7 also call the adjacent boolean from AI scene
+        // detection. Keep the legacy lookup only for older camera versions.
+        if (cameraVersion < 660000000) {
+            val legacyName = unlockMethod3.name.decrementLetters()
+            unlockMethod3.declaringClass.findMethod {
+                name(legacyName)
+            }.createHook {
+                XposedLog.d(
+                    TAG,
+                    packageName,
+                    "uM3: ${unlockMethod3.name}, uM3-1: $legacyName"
+                )
+                returnConstant(true)
+            }
         }
 
         unlockMethod4.createHooks {

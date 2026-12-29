@@ -18,344 +18,392 @@
  */
 package com.sevtinge.hyperceiler.libhook.rules.systemframework.freeform;
 
-import static com.sevtinge.hyperceiler.libhook.base.BaseHook.getAdditionalInstanceField;
-import static com.sevtinge.hyperceiler.libhook.base.BaseHook.getSurroundingThis;
-import static com.sevtinge.hyperceiler.libhook.base.BaseHook.setAdditionalInstanceField;
-
 import android.app.ActivityOptions;
-import android.content.BroadcastReceiver;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
-import android.content.IntentFilter;
 import android.graphics.Rect;
+import android.os.Handler;
 import android.provider.Settings;
 import android.util.Pair;
 
 import com.sevtinge.hyperceiler.common.log.XposedLog;
 import com.sevtinge.hyperceiler.common.utils.api.ProjectApi;
 import com.sevtinge.hyperceiler.libhook.base.BaseHook;
-import io.github.lingqiqi5211.ezhooktool.xposed.java.IMethodHook;
 
-import java.util.ArrayList;
+import java.lang.reflect.Method;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Pattern;
 
 import io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam;
+import io.github.lingqiqi5211.ezhooktool.xposed.java.IMethodHook;
 
+/** Remember only confirmed freeform transitions. The ROM retains the final launch decision. */
 public class StickyFloatingWindows extends BaseHook {
-
-    private static final String HOT_RELOAD_CONTEXT_KEY =
-        "StickyFloatingWindows.systemContext";
-    private static final String HOT_RELOAD_ATMS_KEY =
-        "StickyFloatingWindows.activityTaskManagerService";
-    public static ConcurrentHashMap<String, Pair<Float, Rect>> fwApps = new ConcurrentHashMap<>();
-    private boolean mSystemReadyInitialized;
+    private static final String WM = "com.android.server.wm.";
+    private static final String ATMS = "ActivityTaskManagerService";
+    private static final String MANAGER = "MiuiFreeFormManagerService";
+    private static final String MODIFY = "modifyLaunchActivityOptionIfNeed";
+    private static final String HOT_RELOAD_CONTEXT_KEY = "StickyFloatingWindows.systemContext";
+    private static final String HOT_RELOAD_ATMS_KEY = "StickyFloatingWindows.activityTaskManagerService";
+    private static final String STORE = ProjectApi.mAppModulePkg + ".fw.apps";
+    private static final Pattern PACKAGE = Pattern.compile("[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)+");
+    private static final int MAX_RECORDS = 256;
+    private static final int MAX_LENGTH = 32768;
+    private static final int FREEFORM = 5;
+    private final ConcurrentHashMap<String, Pair<Float, Rect>> windows = new ConcurrentHashMap<>();
+    private final AtomicBoolean warned = new AtomicBoolean();
+    private Class<?> utils;
+    private Class<?> adapter;
+    private volatile Handler handler;
+    private volatile Context systemContext;
 
     @Override
     public void init() {
-        final List<String> fwBlackList = new ArrayList<>();
-        fwBlackList.add("com.miui.securitycenter");
-        fwBlackList.add("com.miui.home");
-        Context restoredContext = getHotReloadRuntimeState(HOT_RELOAD_CONTEXT_KEY, Context.class);
-        Object restoredAtms = getHotReloadRuntimeState(HOT_RELOAD_ATMS_KEY, Object.class);
-        if (restoredContext != null && restoredAtms != null) {
-            initializeSystemReady(restoredAtms, restoredContext);
-        }
-        Class<?> MiuiMultiWindowUtils = findClass("android.util.MiuiMultiWindowUtils");
-        hookAllMethods("com.android.server.wm.ActivityStarterInjector", "modifyLaunchActivityOptionIfNeed", new IMethodHook() {
-            @Override
-            public void after(HookParam param) {
-                if (param.getArgs().length != 8) return;
-                Intent intent = (Intent) param.getArgs()[5];
-                Object activityRecord = param.getArgs()[7];
-                Intent recordIntent = (Intent) getObjectField(activityRecord, "intent");
-                String recordPackageName = recordIntent.getComponent().getPackageName();
-                String packageName = intent.getComponent().getPackageName();
-                if (recordPackageName.equals(packageName)) {
-                    // 如果是相同应用跳转就忽略,防止出现全屏应用跳转页面之后变成小窗的情况
-                    return;
+        utils = findClassIfExists("android.util.MiuiMultiWindowUtils");
+        adapter = findClassIfExists("android.util.MiuiMultiWindowAdapter");
+        if (utils == null || adapter == null) return;
+        installLaunch("MiuiFreeformServiceImpl", false);
+        installLaunch("ActivityStarterInjector", true);
+        install(ATMS, "onSystemReady", void.class, false, p ->
+            initialize(p.getThisObject(), contextOf(p.getThisObject())));
+        install("ActivityTaskSupervisor", "startActivityFromRecents", int.class, true,
+            this::recents, int.class, int.class, int.class, "SafeActivityOptions");
+
+        // OS4 dispatches 0/1 after adding normal/mini windows, including delayed
+        // registration once getStackPackageName() becomes available.
+        install(MANAGER, "dispatchFreeFormStackModeChanged", void.class, false, p -> {
+            int action = (int) p.getArgs()[0];
+            if (action == 0 || action == 1) remember(p.getArgs()[1], null);
+        }, int.class, "MiuiFreeFormActivityStack");
+        install(MANAGER, "onActivityStackConfigurationChanged", void.class, false, p -> {
+            Object task = p.getArgs()[0];
+            if (task == null) return;
+            int mode = (int) callMethod(task, "getWindowingMode");
+            if (mode == FREEFORM) {
+                Object stack = callMethod(p.getThisObject(), "getMiuiFreeFormActivityStack",
+                    getIntField(task, "mTaskId"));
+                if (stack != null && callMethod(task, "getBounds") instanceof Rect bounds) {
+                    remember(stack, bounds);
                 }
-                if (intent == null || intent.getComponent() == null) return;
-                ActivityOptions options = (ActivityOptions) param.getResult();
-                String pkgName = intent.getComponent().getPackageName();
-                if (fwBlackList.contains(pkgName)) return;
-                Context mContext;
+            } else if (mode == 1 && Integer.valueOf(FREEFORM).equals(p.getArgs()[1])) {
+                forget(packageOf(getObjectField(task, "intent")));
+            }
+        }, "Task", int.class, int.class);
+        install("MiuiFreeFormGestureController", "moveFreeformToFullScreen", void.class, false, p -> {
+            Object stack = p.getArgs()[0];
+            if (stack == null) return;
+            Object task = getObjectField(stack, "mTask");
+            if (task != null && Integer.valueOf(1).equals(callMethod(task, "getWindowingMode"))) {
+                forget(stackPackage(stack));
+            }
+        }, "MiuiFreeFormActivityStack");
+
+        Callback mini = p -> remember(taskStack(p.getThisObject(), (int) p.getArgs()[0]), null);
+        install(ATMS, "launchMiniFreeFormWindowVersion2", void.class, false, mini,
+            int.class, int.class, String.class, Rect.class);
+        install(ATMS, "launchMiniFreeFormWindowTest", void.class, false, mini, int.class);
+        install(ATMS, "launchSmallFreeFormWindow", void.class, false, p -> {
+            Object info = p.getArgs()[0];
+            if (info != null) remember(taskStack(p.getThisObject(), getIntField(info, "taskId")), null);
+        }, android.app.ActivityManager.RunningTaskInfo.class);
+        install(ATMS, "resizeTask", void.class, false, p -> {
+            if (p.getArgs()[1] instanceof Rect bounds) {
+                remember(taskStack(p.getThisObject(), (int) p.getArgs()[0]), bounds);
+            }
+        }, int.class, Rect.class, int.class);
+
+        initialize(getHotReloadRuntimeState(HOT_RELOAD_ATMS_KEY, Object.class),
+            getHotReloadRuntimeState(HOT_RELOAD_CONTEXT_KEY, Context.class));
+    }
+
+    @FunctionalInterface
+    private interface Callback { void apply(HookParam param) throws ReflectiveOperationException; }
+
+    private void warnOnce(Throwable error) {
+        if (warned.compareAndSet(false, true)) {
+            XposedLog.w(TAG, "Skipping incompatible freeform operation", error);
+        }
+    }
+
+    // Bind exact declared signatures. Missing optional methods never abort the other routes.
+    private void install(String owner, String name, Class<?> result, boolean before,
+                         Callback callback, Object... types) {
+        try {
+            Class<?> target = findClassIfExists(WM + owner);
+            if (target == null) return;
+            Class<?>[] parameters = new Class<?>[types.length];
+            for (int i = 0; i < types.length; i++) {
+                parameters[i] = types[i] instanceof Class<?> c ? c : findClassIfExists(WM + types[i]);
+                if (parameters[i] == null) return;
+            }
+            Method method = target.getDeclaredMethod(name, parameters);
+            if (method.getReturnType() == result) bind(method, before, callback);
+        } catch (NoSuchMethodException ignored) {
+            // Optional ROM variant.
+        } catch (Throwable error) {
+            warnOnce(error);
+        }
+    }
+
+    private void bind(Method method, boolean before, Callback callback) {
+        hookMethod(method, new IMethodHook() {
+            private void run(HookParam p) {
                 try {
-                    mContext = (Context) getObjectField(param.getArgs()[0], "mContext");
-                } catch (Throwable ignore) {
-                    mContext = (Context) getObjectField(getObjectField(param.getArgs()[0], "mService"), "mContext");
-                }
-                if (fwApps.containsKey(pkgName)) {
-                    try {
-                        if (MiuiMultiWindowUtils == null) {
-                            XposedLog.e(TAG, getPackageName(), "Cannot find MiuiMultiWindowUtils class");
-                            return;
-                        }
-                        options = patchActivityOptions(mContext, options, pkgName, MiuiMultiWindowUtils);
-                        param.setResult(options);
-                    } catch (Throwable t) {
-                        XposedLog.w(TAG, "", t);
-                    }
+                    if (!p.isSkipped() && !p.getHasThrowable()) callback.apply(p);
+                } catch (Throwable error) {
+                    warnOnce(error);
                 }
             }
-        });
 
-        hookAllMethods("com.android.server.wm.ActivityTaskSupervisor", "startActivityFromRecents", new IMethodHook() {
-
-            @Override
-            public void before(HookParam param) {
-                Object safeOptions = param.getArgs()[3];
-                ActivityOptions options = (ActivityOptions) callMethod(safeOptions, "getOptions", param.getThisObject());
-                String pkgName = getTaskPackageName(param.getThisObject(), (int) param.getArgs()[2], options);
-                if (fwBlackList.contains(pkgName)) return;
-                if (fwApps.containsKey(pkgName)) {
-                    Context mContext = (Context) getObjectField(getObjectField(param.getThisObject(), "mService"), "mContext");
-                    options = patchActivityOptions(mContext, options, pkgName, MiuiMultiWindowUtils);
-                    setObjectField(safeOptions, "mOriginalOptions", options);
-                    param.getArgs()[3] = safeOptions;
-                    Intent intent = new Intent(ACTION_PREFIX + "dismissRecentsWhenFreeWindowOpen");
-                    intent.putExtra("package", pkgName);
-                    mContext.sendBroadcast(intent);
-                }
-            }
-        });
-
-        findAndHookMethod("com.android.server.wm.MiuiFreeFormGestureController$FreeFormReceiver", "onReceive", Context.class, Intent.class, new IMethodHook() {
-            @Override
-            public void before(HookParam param) {
-                Intent intent = (Intent) param.getArgs()[1];
-                String action = intent.getAction();
-                if (action.equals("miui.intent.action_launch_fullscreen_from_freeform")) {
-                    Object parentThis = getSurroundingThis(param.getThisObject());
-                    setAdditionalInstanceField(parentThis, "skipFreeFormStateClear", true);
-                }
-            }
-        });
-
-        hookAllMethods("com.android.server.wm.MiuiFreeFormGestureController", "notifyFullScreenWidnowModeStart", new IMethodHook() {
-            @Override
-            public void before(HookParam param) {
-                if (param.getArgs().length != 3) return;
-                String pkgName = (String) callMethod(param.getArgs()[1], "getStackPackageName");
-                Object skipClear = getAdditionalInstanceField(param.getThisObject(), "skipFreeFormStateClear");
-                boolean skipFreeFormStateClear = false;
-                if (skipClear != null) {
-                    skipFreeFormStateClear = (boolean) skipClear;
-                }
-                if (!skipFreeFormStateClear) {
-                    if (fwBlackList.contains(pkgName)) return;
-                    if (fwApps.remove(pkgName) != null) {
-                        storeFwAppsInSetting((Context) getObjectField(getObjectField(param.getThisObject(), "mService"), "mContext"));
-                    }
-                } else {
-                    setAdditionalInstanceField(param.getThisObject(), "skipFreeFormStateClear", false);
-                }
-            }
-        });
-
-        hookAllMethods("com.android.server.wm.ActivityTaskManagerService", "launchSmallFreeFormWindow", new IMethodHook() {
-            @Override
-            public void after(HookParam param) {
-                Object taskId = getObjectField(param.getArgs()[0], "taskId");
-                Object mMiuiFreeFormManagerService = getObjectField(param.getThisObject(), "mMiuiFreeFormManagerService");
-                Object miuiFreeFormActivityStack = callMethod(mMiuiFreeFormManagerService, "getMiuiFreeFormActivityStack", taskId);
-                String pkgName = (String) callMethod(miuiFreeFormActivityStack, "getStackPackageName");
-                if (fwBlackList.contains(pkgName)) return;
-                if (!fwApps.containsKey(pkgName)) {
-                    fwApps.put(pkgName, new Pair<>(0f, null));
-                    Context mContext = (Context) getObjectField(param.getThisObject(), "mContext");
-                    storeFwAppsInSetting(mContext);
-                }
-            }
-        });
-
-        findAndHookMethod("com.android.server.wm.ActivityTaskManagerService", "onSystemReady", new IMethodHook() {
-            @Override
-            public void after(HookParam param) {
-                Context mContext = (Context) getObjectField(param.getThisObject(), "mContext");
-                initializeSystemReady(param.getThisObject(), mContext);
-            }
-        });
-
-        hookAllMethods("com.android.server.wm.ActivityTaskManagerService", "resizeTask", new IMethodHook() {
-            @Override
-            public void before(HookParam param) {
-                String pkgName = getTaskPackageName(param.getThisObject(), (int) param.getArgs()[0]);
-                if (pkgName != null) {
-                    Object skipClear = getAdditionalInstanceField(param.getThisObject(), "skipFreeFormStateClear");
-                    boolean skipFreeFormStateClear = false;
-                    if (skipClear != null) {
-                        skipFreeFormStateClear = (boolean) skipClear;
-                    }
-                    if (skipFreeFormStateClear) {
-                        setAdditionalInstanceField(param.getThisObject(), "skipFreeFormStateClear", false);
-                    } else {
-                        if (fwBlackList.contains(pkgName)) return;
-                        Object mMiuiFreeFormManagerService = getObjectField(param.getThisObject(), "mMiuiFreeFormManagerService");
-                        Object miuiFreeFormActivityStack = callMethod(mMiuiFreeFormManagerService, "getMiuiFreeFormActivityStack", param.getArgs()[0]);
-                        if (fwApps.containsKey(pkgName)) {
-                            Context mContext = (Context) getObjectField(param.getThisObject(), "mContext");
-                            float sScale = (float) callMethod(miuiFreeFormActivityStack, "getFreeFormScale");
-                            fwApps.put(pkgName, new Pair<>(sScale, new Rect((Rect) param.getArgs()[1])));
-                            storeFwAppsInSetting(mContext);
-                        }
-                    }
-                }
-            }
+            @Override public void before(HookParam p) { if (before) run(p); }
+            @Override public void after(HookParam p) { if (!before) run(p); }
         });
     }
 
-
-    public static String getTaskPackageName(Object thisObject, int taskId) {
-        return getTaskPackageName(thisObject, taskId, false, null);
-    }
-
-    public static String getTaskPackageName(Object thisObject, int taskId, ActivityOptions options) {
-        return getTaskPackageName(thisObject, taskId, true, options);
-    }
-
-    public static String getTaskPackageName(Object thisObject, int taskId, boolean withOptions, ActivityOptions options) {
-        Object mRootWindowContainer = getObjectField(thisObject, "mRootWindowContainer");
-        if (mRootWindowContainer == null) return null;
-        Object task = withOptions ?
-                callMethod(mRootWindowContainer, "anyTaskForId", taskId, 2, options, true) :
-                callMethod(mRootWindowContainer, "anyTaskForId", taskId, 0);
-        if (task == null) return null;
-        Intent intent = (Intent) getObjectField(task, "intent");
-        return intent == null ? null : intent.getComponent().getPackageName();
-    }
-
-    public static String serializeFwApps() {
-        StringBuilder data = new StringBuilder();
-        for (Map.Entry<String, Pair<Float, Rect>> entry : fwApps.entrySet()) {
-            Pair<Float, Rect> val = entry.getValue();
-            data.append(entry.getKey());
-            data.append(":");
-            data.append(val.first);
-            data.append(":");
-            data.append(val.second == null ? "-" : val.second.flattenToString());
-            data.append("|");
-        }
-        return data.toString().replaceFirst("\\|$", "");
-    }
-
-    public static void unserializeFwApps(String data) {
-        fwApps.clear();
-        if (data == null || data.isEmpty()) return;
-        String[] dataArr = data.split("\\|");
-        for (String appData : dataArr) {
-            if ("".equals(appData)) continue;
-            String[] appDataArr = appData.split(":");
-            fwApps.put(appDataArr[0], new Pair<>(Float.parseFloat(appDataArr[1]), "-".equals(appDataArr[2]) ? null : Rect.unflattenFromString(appDataArr[2])));
+    private void installLaunch(String owner, boolean legacy) {
+        try {
+            Class<?> target = findClassIfExists(WM + owner);
+            if (target == null) return;
+            for (Method method : target.getDeclaredMethods()) {
+                if (!MODIFY.equals(method.getName()) || method.getReturnType() != ActivityOptions.class) continue;
+                Class<?>[] types = method.getParameterTypes();
+                int index = launchOptionsIndex(types, legacy);
+                if (index >= 0) bind(method, true, p -> launch(p.getArgs(), index, legacy));
+            }
+        } catch (Throwable error) {
+            warnOnce(error);
         }
     }
 
-    public static void syncFwApps(Context context) {
+    static int launchOptionsIndex(Class<?>[] types, boolean legacy) {
+        if (!legacy) {
+            return types.length == 3 && types[0].getName().equals(WM + "RootWindowContainer")
+                && types[1] == ActivityOptions.class && types[2] == Intent.class ? 1 : -1;
+        }
+        if (types.length != 8 || types[5] != Intent.class || !types[7].getName().equals(WM + "ActivityRecord")) return -1;
+        int found = -1;
+        for (int i = 1; i < types.length; i++) {
+            if (types[i] != ActivityOptions.class) continue;
+            if (found != -1) return -1;
+            found = i;
+        }
+        return found;
+    }
+
+    private void launch(Object[] args, int index, boolean legacy) {
+        if (args[0] == null || windows.isEmpty()) return;
+        Object destination = args[legacy ? 5 : 2];
+        String pkg = packageOf(destination);
+        if (pkg == null || !windows.containsKey(pkg)) return;
+        Object source = legacy ? args[7] : callMethod(args[0], "getTopResumedActivity");
+        if (source == null) return;
+        String from = packageOf(getObjectField(source, "intent"));
+        if (from == null || from.equals(pkg)) return;
+        Context context = contextOf(args[0]);
         if (context == null) return;
-        Intent intent = new Intent(ACTION_PREFIX + "syncFwApps");
-        intent.putExtra("fwApps", serializeFwApps());
-        context.sendBroadcast(intent);
+        // A before hook lets MIUI reset mode 5 to 0 on lock-mode screens.
+        ActivityOptions candidate = candidate(context, (ActivityOptions) args[index], (Intent) destination);
+        if (candidate != null) args[index] = candidate;
     }
 
-    public static void storeFwAppsInSetting(Context context) {
-        syncFwApps(context);
-        Settings.Global.putString(context.getContentResolver(), ProjectApi.mAppModulePkg + ".fw.apps", serializeFwApps());
+    private void recents(HookParam p) throws ReflectiveOperationException {
+        Object safe = p.getArgs()[3];
+        if (safe == null || windows.isEmpty()) return;
+        Object supervisor = p.getThisObject();
+        Object service = getObjectField(supervisor, "mService");
+        if (service == null) return;
+        Context context = contextOf(service);
+        Object root = getObjectField(supervisor, "mRootWindowContainer");
+        Object lock = getObjectField(service, "mGlobalLock");
+        if (root == null || context == null || lock == null) return;
+        Intent intent;
+        synchronized (lock) {
+            // MATCH_ATTACHED_TASK_ONLY. Do not restore or move tasks during a lookup.
+            Object task = callMethod(root, "anyTaskForId", p.getArgs()[2], 0);
+            if (task == null || !(getObjectField(task, "intent") instanceof Intent base)) return;
+            intent = base;
+        }
+        String pkg = packageOf(intent);
+        if (pkg == null || !windows.containsKey(pkg)) return;
+        // Avoid modifying final mOriginalOptions or merging two callers' options.
+        if (getObjectField(safe, "mCallerOptions") != null) return;
+        ActivityOptions original = (ActivityOptions) getObjectField(safe, "mOriginalOptions");
+        ActivityOptions candidate = candidate(context, original, intent);
+        if (candidate == null) return;
+        // OS4's constructor takes the original PID, UID in that order. The ROM
+        // still runs SafeActivityOptions.getOptions and checkPermissions itself.
+        p.getArgs()[3] = safe.getClass().getConstructor(ActivityOptions.class, int.class, int.class)
+            .newInstance(candidate, getIntField(safe, "mOriginalCallingPid"), getIntField(safe, "mOriginalCallingUid"));
+        if (android.os.Build.VERSION.SDK_INT < 36) {
+            context.sendBroadcast(new Intent(ACTION_PREFIX + "dismissRecentsWhenFreeWindowOpen")
+                .setPackage("com.miui.home").putExtra("package", pkg));
+        }
     }
 
-    public static void restoreFwAppsInSetting(Context context) {
-        unserializeFwApps(Settings.Global.getString(context.getContentResolver(), ProjectApi.mAppModulePkg + ".fw.apps"));
+    private static Context contextOf(Object owner) {
+        if (owner == null) return null;
+        if (owner.getClass().getName().equals(WM + "RootWindowContainer")
+            || owner.getClass().getName().equals(WM + "ActivityTaskSupervisor")) {
+            owner = getObjectField(owner, "mService");
+        }
+        return owner != null && getObjectField(owner, "mContext") instanceof Context context ? context : null;
     }
 
-    @SuppressWarnings("unchecked")
-    private void initializeSystemReady(Object activityTaskManagerService, Context context) {
-        if (context == null || activityTaskManagerService == null || mSystemReadyInitialized) {
+    private static String packageOf(Object object) {
+        if (!(object instanceof Intent intent)) return null;
+        ComponentName component = intent.getComponent();
+        return component == null ? null : component.getPackageName();
+    }
+
+    private static String stackPackage(Object stack) {
+        return stack != null && callMethod(stack, "getStackPackageName") instanceof String pkg ? pkg : null;
+    }
+
+    private static Object taskStack(Object service, int id) {
+        Object manager = getObjectField(service, "mMiuiFreeFormManagerService");
+        return manager == null ? null : callMethod(manager, "getMiuiFreeFormActivityStack", id);
+    }
+
+    private static boolean allowedPackage(String pkg) {
+        return pkg != null && pkg.length() <= 255 && !pkg.equals("com.miui.home")
+            && !pkg.equals("com.miui.securitycenter") && PACKAGE.matcher(pkg).matches();
+    }
+
+    private boolean allowedByRom(String pkg) {
+        if (!allowedPackage(pkg)) return false;
+        Object restricted = callStaticMethod(adapter, "getFreeformBlackList");
+        return restricted instanceof List<?> list && !list.contains(pkg);
+    }
+
+    private ActivityOptions candidate(Context context, ActivityOptions original, Intent intent) {
+        String pkg = packageOf(intent);
+        if (pkg == null) return null;
+        Pair<Float, Rect> saved = windows.get(pkg);
+        if (saved == null || !allowedByRom(pkg)) return null;
+        Object blocked = getStaticObjectField(adapter, "START_FROM_FREEFORM_BLACK_LIST_ACTIVITY");
+        if (!(blocked instanceof List<?> activities)
+            || activities.contains(intent.getComponent().flattenToShortString())) return null;
+        if (original != null && (!Integer.valueOf(0).equals(callMethod(original, "getLaunchWindowingMode"))
+            || original.getLaunchDisplayId() > 0 || original.getLaunchBounds() != null)) return null;
+        Rect bounds = saved.second;
+        if (bounds == null) bounds = (Rect) callStaticMethod(utils, "getFreeformRect", context);
+        if (!validRect(bounds)) return null;
+        // Build off to the side. A missing injector or failed setter must not partially mutate the caller.
+        ActivityOptions next = original == null ? ActivityOptions.makeBasic()
+            : (ActivityOptions) callStaticMethod(ActivityOptions.class, "fromBundle", original.toBundle());
+        if (next == null || next == original) return null;
+        int flags = (int) callMethod(next, "getMiuiConfigFlag");
+        callMethod(next, "setLaunchWindowingMode", FREEFORM);
+        callMethod(next, "setMiuiConfigFlag", flags | 2);
+        next.setLaunchBounds(new Rect(bounds));
+        Object injector = callMethod(next, "getActivityOptionsInjector");
+        if (injector == null) return null;
+        callMethod(injector, "setFreeformScale", saved.first == 0f ? 0.7f : saved.first);
+        return next;
+    }
+
+    private void remember(Object stack, Rect bounds) {
+        if (handler == null) return;
+        String pkg = stackPackage(stack);
+        if (!allowedByRom(pkg)) return;
+        Pair<Float, Rect> previous = windows.get(pkg);
+        if (previous == null && windows.size() >= MAX_RECORDS) return;
+        if (bounds == null) {
+            if (windows.putIfAbsent(pkg, new Pair<>(0f, null)) == null) scheduleSave();
             return;
         }
-        restoreFwAppsInSetting(context);
-        Class<?> miuiMultiWindowAdapter = findClass("android.util.MiuiMultiWindowAdapter");
-        List<String> blackList = (List<String>) getStaticObjectField(
-            miuiMultiWindowAdapter, "FREEFORM_BLACK_LIST");
-        blackList.clear();
-
-        BroadcastReceiver fullscreenReceiver = new BroadcastReceiver() {
-            @Override
-            public void onReceive(Context receiverContext, Intent intent) {
-                String action = intent.getAction();
-                if ("miui.intent.action_launch_fullscreen_from_freeform".equals(action)) {
-                    setAdditionalInstanceField(activityTaskManagerService, "skipFreeFormStateClear", true);
-                }
-            }
-        };
-        context.registerReceiver(fullscreenReceiver,
-            new IntentFilter("miui.intent.action_launch_fullscreen_from_freeform"),
-            Context.RECEIVER_EXPORTED);
-        registerReceiverHotReloadCleanup(context, fullscreenReceiver);
-
-        IntentFilter filter = new IntentFilter();
-        filter.addAction(ACTION_PREFIX + "updateFwApps");
-        filter.addAction(ACTION_PREFIX + "getFwApps");
-        filter.addAction(ACTION_PREFIX + "removeFwApps");
-        BroadcastReceiver updateReceiver = new BroadcastReceiver() {
-            @Override
-            public void onReceive(Context receiverContext, Intent intent) {
-                String pkgName = intent.getStringExtra("package");
-                String action = intent.getAction();
-                if ((ACTION_PREFIX + "updateFwApps").equals(action)) {
-                    float scale = intent.getFloatExtra("scale", 0f);
-                    Rect rect = intent.getParcelableExtra("rect");
-                    if (!fwApps.containsKey(pkgName)) {
-                        fwApps.put(pkgName, new Pair<>(scale, rect));
-                        storeFwAppsInSetting(receiverContext);
-                        return;
-                    }
-                    Pair<Float, Rect> oldPair = fwApps.get(pkgName);
-                    if (scale == 0f) {
-                        scale = oldPair.first;
-                    }
-                    if (rect == null) {
-                        rect = oldPair.second;
-                    }
-                    fwApps.put(pkgName, new Pair<>(scale, rect));
-                    storeFwAppsInSetting(receiverContext);
-                } else if ((ACTION_PREFIX + "getFwApps").equals(action)) {
-                    syncFwApps(receiverContext);
-                } else if ((ACTION_PREFIX + "removeFwApps").equals(action)
-                    && pkgName != null && fwApps.remove(pkgName) != null) {
-                    storeFwAppsInSetting(receiverContext);
-                }
-            }
-        };
-        context.registerReceiver(updateReceiver, filter, Context.RECEIVER_EXPORTED);
-        registerReceiverHotReloadCleanup(context, updateReceiver);
-
-        mSystemReadyInitialized = true;
-        putHotReloadRuntimeState(HOT_RELOAD_CONTEXT_KEY, context);
-        putHotReloadRuntimeState(HOT_RELOAD_ATMS_KEY, activityTaskManagerService);
-        registerHotReloadCleanup(() -> mSystemReadyInitialized = false);
+        float scale = (float) callMethod(stack, "getFreeFormScale");
+        if (!validScale(scale) || !validRect(bounds)) return;
+        if (previous != null && previous.first == scale && bounds.equals(previous.second)) return;
+        windows.put(pkg, new Pair<>(scale, new Rect(bounds)));
+        scheduleSave();
     }
 
-    static ActivityOptions patchActivityOptions(Context mContext, ActivityOptions options, String pkgName, Class<?> MiuiMultiWindowUtils) {
-        if (options == null) options = ActivityOptions.makeBasic();
-        callMethod(options, "setLaunchWindowingMode", 5);
-        callMethod(options, "setMiuiConfigFlag", 2);
+    private void forget(String pkg) {
+        if (pkg != null && windows.remove(pkg) != null) scheduleSave();
+    }
 
-        Float scale;
-        Rect rect;
-        Pair<Float, Rect> values = fwApps.get(pkgName);
-        if (values == null || values.first == 0f || values.second == null) {
-            scale = 0.7f;
-            rect = (Rect) callStaticMethod(MiuiMultiWindowUtils, "getFreeformRect", mContext);
-        } else {
-            scale = values.first;
-            rect = values.second;
+    private static boolean validScale(float scale) {
+        return Float.isFinite(scale) && scale > 0 && scale <= 2;
+    }
+
+    private static boolean validRect(Rect rect) {
+        // Check endpoints before subtracting them, including partially off-screen windows.
+        return rect != null && rect.left >= -32768 && rect.top >= -32768
+            && rect.right <= 32768 && rect.bottom <= 32768 && rect.right > 0 && rect.bottom > 0
+            && !rect.isEmpty();
+    }
+
+    String serializeFwApps() {
+        StringBuilder data = new StringBuilder();
+        for (Map.Entry<String, Pair<Float, Rect>> entry : windows.entrySet()) {
+            Pair<Float, Rect> value = entry.getValue();
+            String record = entry.getKey() + ":" + value.first + ":"
+                + (value.second == null ? "-" : value.second.flattenToString());
+            if (data.length() + record.length() + 1 > MAX_LENGTH) break;
+            if (data.length() != 0) data.append('|');
+            data.append(record);
         }
-        options.setLaunchBounds(rect);
+        return data.toString();
+    }
+
+    void unserializeFwApps(String data) {
+        windows.clear();
+        if (data == null || data.isEmpty() || data.length() > MAX_LENGTH) return;
+        for (String record : data.split("\\|")) {
+            if (windows.size() >= MAX_RECORDS) break;
+            if (record.length() > 350) continue;
+            String[] fields = record.split(":", 3);
+            if (fields.length != 3 || !allowedPackage(fields[0])) continue;
+            try {
+                float scale = Float.parseFloat(fields[1]);
+                Rect bounds = "-".equals(fields[2]) ? null : Rect.unflattenFromString(fields[2]);
+                if (bounds == null ? scale != 0f || !"-".equals(fields[2]) : !validScale(scale) || !validRect(bounds)) continue;
+                windows.put(fields[0], new Pair<>(scale, bounds));
+            } catch (RuntimeException malformed) {
+                // Bad coordinates or scale in one record must not poison the next one.
+            }
+        }
+    }
+
+    private final Runnable save = () -> {
         try {
-            Object injector = callMethod(options, "getActivityOptionsInjector");
-            callMethod(injector, "setFreeformScale", scale);
-        } catch (Throwable ignore) {
+            Context context = systemContext;
+            if (context != null) Settings.Global.putString(context.getContentResolver(), STORE, serializeFwApps());
+        } catch (Throwable error) {
+            warnOnce(error);
         }
-        return options;
+    };
+
+    private void scheduleSave() {
+        Handler current = handler;
+        if (current == null) return;
+        // Coalesce resize bursts. Never write settings while holding a WM lock.
+        current.removeCallbacks(save);
+        current.postDelayed(save, 250L);
+    }
+
+    private synchronized void initialize(Object atms, Context context) {
+        if (atms == null || context == null || handler != null) return;
+        try {
+            unserializeFwApps(Settings.Global.getString(context.getContentResolver(), STORE));
+            Handler saver = new Handler(context.getMainLooper());
+            registerHotReloadCleanup(() -> {
+                handler = null;
+                systemContext = null;
+                saver.removeCallbacks(save);
+                windows.clear();
+            });
+            systemContext = context;
+            handler = saver;
+            putHotReloadRuntimeState(HOT_RELOAD_CONTEXT_KEY, context);
+            putHotReloadRuntimeState(HOT_RELOAD_ATMS_KEY, atms);
+        } catch (Throwable error) {
+            warnOnce(error);
+        }
     }
 }

@@ -66,8 +66,6 @@ internal object StatusBarClockTransition {
     private val blurEffectCache: Array<RenderEffect?>? =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) arrayOfNulls(MAX_BLUR_CACHE_PX + 1) else null
 
-    private var expandControllerRef: WeakReference<Any>? = null
-    private var headerControllerRef: WeakReference<Any>? = null
     private var statusBarClockRef: WeakReference<TextView>? = null
     private var bigTimeRef: WeakReference<TextView>? = null
     private var ghostClockRef: WeakReference<TextView>? = null
@@ -110,8 +108,6 @@ internal object StatusBarClockTransition {
                 val progress = param.args[0] as? Float ?: return@createAfterHooks
                 val expandController = param.thisObject.getObjectFieldOrNull("this\$0") ?: return@createAfterHooks
                 val headerController = resolveHeaderController(expandController) ?: return@createAfterHooks
-                expandControllerRef = WeakReference(expandController)
-                headerControllerRef = WeakReference(headerController)
                 lastProgress = progress
                 updateTransition(expandController, headerController, progress, classLoader)
             }
@@ -126,8 +122,6 @@ internal object StatusBarClockTransition {
             }.createAfterHooks { param ->
                 val expandController = param.thisObject.getObjectFieldOrNull("this\$0") ?: return@createAfterHooks
                 val headerController = resolveHeaderController(expandController) ?: return@createAfterHooks
-                expandControllerRef = WeakReference(expandController)
-                headerControllerRef = WeakReference(headerController)
                 val switching = runCatching { headerController.getBooleanField("switching") }.getOrDefault(false)
                 if (switching) {
                     resetTransition(headerController)
@@ -150,7 +144,7 @@ internal object StatusBarClockTransition {
                     ?: return@createBeforeHooks
                 if (view !== bigTime) return@createBeforeHooks
 
-                bigTimeRef = WeakReference(bigTime)
+                if (bigTimeRef?.get() !== bigTime) bigTimeRef = WeakReference(bigTime)
                 val targetAlpha = param.args[3] as? Float ?: return@createBeforeHooks
                 bigTimeExpectedAlpha = targetAlpha
 
@@ -177,19 +171,7 @@ internal object StatusBarClockTransition {
             XposedLog.e(TAG, packageName, "Failed to hook access\$startFolmeAnimationAlpha: ${it.message}")
         }
 
-        // 4. 捕获首次下拉前的 expandController / headerController 引用
-        runCatching {
-            expandCls.declaredMethods.filter {
-                it.name == "updateNotificationLocation" && it.parameterCount == 0
-            }.createAfterHooks { param ->
-                val expandController = param.thisObject ?: return@createAfterHooks
-                val headerController = resolveHeaderController(expandController) ?: return@createAfterHooks
-                expandControllerRef = WeakReference(expandController)
-                headerControllerRef = WeakReference(headerController)
-            }
-        }
-
-        // 5. 在 NotificationHeaderExpandController 切换 notificationHeaderView 可见性（并与状态栏 ViewRootSync 同步首/末帧）时：
+        // 4. 在 NotificationHeaderExpandController 切换 notificationHeaderView 可见性（并与状态栏 ViewRootSync 同步首/末帧）时：
         //    - 变为 VISIBLE 时抢先准备首帧（ghost alpha=1, bigTime alpha=0），消除展开首帧闪现；
         //    - 变为 GONE/INVISIBLE 时与状态栏时钟恢复同帧复位，消除收起末帧闪现。
         if (visibilityCollectorCls != null) {
@@ -200,8 +182,6 @@ internal object StatusBarClockTransition {
                     val visibility = (param.args[0] as? Number)?.toInt() ?: return@createAfterHooks
                     val expandController = param.thisObject.getObjectFieldOrNull("this\$0") ?: return@createAfterHooks
                     val headerController = resolveHeaderController(expandController) ?: return@createAfterHooks
-                    expandControllerRef = WeakReference(expandController)
-                    headerControllerRef = WeakReference(headerController)
 
                     if (visibility == View.VISIBLE) {
                         val progress = runCatching { expandController.getFloatField("progress") }
@@ -259,12 +239,12 @@ internal object StatusBarClockTransition {
         classLoader: ClassLoader
     ) {
         val bigTime = headerController.getObjectFieldOrNull("notificationBigTime") as? TextView ?: return
-        bigTimeRef = WeakReference(bigTime)
+        if (bigTimeRef?.get() !== bigTime) bigTimeRef = WeakReference(bigTime)
 
         val statusBarClock = expandController
             .getObjectFieldOrNull("miuiPhoneStatusBarClockController")
             ?.getObjectFieldOrNull("statusBarClock") as? TextView
-        if (statusBarClock != null) {
+        if (statusBarClock != null && statusBarClockRef?.get() !== statusBarClock) {
             statusBarClockRef = WeakReference(statusBarClock)
         }
 
@@ -619,8 +599,6 @@ internal object StatusBarClockTransition {
         ghostStyleCaptured = false
         lastGhostBlurBucket = 0
         lastBigBlurBucket = 0
-        expandControllerRef = null
-        headerControllerRef = null
         statusBarClockRef = null
         bigTimeRef = null
         ghostClockRef = null

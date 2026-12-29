@@ -32,6 +32,7 @@ import androidx.preference.SwitchPreference;
 import com.sevtinge.hyperceiler.core.R;
 import com.sevtinge.hyperceiler.dashboard.DashboardFragment;
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
+import com.sevtinge.hyperceiler.common.utils.PrefsDataStore;
 import com.sevtinge.hyperceiler.libhook.rules.home.recent.HomeRecentsHapticOS4;
 import com.sevtinge.hyperceiler.sub.SubPickerActivity;
 
@@ -58,6 +59,32 @@ public class HomeRecentSettings extends DashboardFragment {
     @Override
     public int getPreferenceScreenResId() {
         return R.xml.home_recent;
+    }
+
+    @Override
+    public void setPreferencesFromResource(int resId, String rootKey) {
+        var manager = getPreferenceManager();
+        var store = manager.getPreferenceDataStore();
+        if (resId != R.xml.home_recent || !isHyperOSVersion(4f)
+                || store == null || store.getClass() != PrefsDataStore.class) {
+            super.setPreferencesFromResource(resId, rootKey);
+            return;
+        }
+
+        // All switches in this XML default to false. TwoStatePreference also reads
+        // with the opposite fallback before persisting its initial checked state.
+        // Keep missing keys absent during inflation, including hidden switches.
+        manager.setPreferenceDataStore(new PrefsDataStore() {
+            @Override
+            public boolean getBoolean(String key, boolean defValue) {
+                return super.getBoolean(key, false);
+            }
+        });
+        try {
+            super.setPreferencesFromResource(resId, rootKey);
+        } finally {
+            manager.setPreferenceDataStore(store);
+        }
     }
 
     @Override
@@ -188,23 +215,12 @@ public class HomeRecentSettings extends DashboardFragment {
         action.setValue(disabled ? "2" : hidden ? "1" : "0");
         action.setOnPreferenceChangeListener((preference, value) -> {
             if (!(value instanceof String mode)) return false;
-            // Clear the incompatible flag first so a refresh cannot observe two enabled modes.
-            switch (mode) {
-                case "0" -> {
-                    PrefsBridge.putBoolean(HIDE_CLEAR, false);
-                    PrefsBridge.putBoolean(DISABLE_CLEAR, false);
-                }
-                case "1" -> {
-                    PrefsBridge.putBoolean(DISABLE_CLEAR, false);
-                    PrefsBridge.putBoolean(HIDE_CLEAR, true);
-                }
-                case "2" -> {
-                    PrefsBridge.putBoolean(HIDE_CLEAR, false);
-                    PrefsBridge.putBoolean(DISABLE_CLEAR, true);
-                }
-                default -> { return false; }
-            }
-            return true;
+            return switch (mode) {
+                case "0" -> PrefsBridge.putExclusiveBooleansByApp(HIDE_CLEAR, DISABLE_CLEAR, false);
+                case "1" -> PrefsBridge.putExclusiveBooleansByApp(DISABLE_CLEAR, HIDE_CLEAR, true);
+                case "2" -> PrefsBridge.putExclusiveBooleansByApp(HIDE_CLEAR, DISABLE_CLEAR, true);
+                default -> false;
+            };
         });
     }
 }

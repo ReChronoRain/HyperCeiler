@@ -109,6 +109,14 @@ bool is_launcher_process() {
     });
 }
 
+// The APK callback, Java bridge and inherited launcher child are independent.
+// Keep this out of companion/release builds and never log addresses or inputs.
+void trace_launcher_path([[maybe_unused]] const char *stage) {
+#if !defined(NDEBUG) && !defined(HYPERCEILER_HYOS_BACKEND)
+    if (is_launcher_process()) __android_log_write(ANDROID_LOG_INFO, "HCLauncherPath", stage);
+#endif
+}
+
 bool native_installation_blocked();
 
 #ifndef HYPERCEILER_HYOS_BACKEND
@@ -255,6 +263,7 @@ void hooked_setprogname(const char *name) {
     if (g_original_setprogname != nullptr) g_original_setprogname(name);
     g_launcher_identity.invalidate();
     if (name != nullptr && std::string_view(name) == "com.miui.home") {
+        trace_launcher_path("CHILD_RENAMED");
         home_layout_prepare_for_launcher_child();
         start_home_layout_hooks("setprogname", g_hook_function, g_unhook_function);
         if (!is_hyos_spawner_process()) {
@@ -427,6 +436,7 @@ extern "C" JNIEXPORT jint JNICALL
 Java_com_sevtinge_hyperceiler_libhook_rules_home_other_NativeHomeHooksOS4_nativeConfigure(
     JNIEnv *, jobject, jboolean high_device_level, jboolean disable_prestart,
     jboolean soft_glass) {
+    trace_launcher_path("JNI_CONFIG_ENTER");
     if (native_installation_blocked()) return native_status();
     g_high_device_level.store(high_device_level == JNI_TRUE, std::memory_order_relaxed);
     g_disable_prestart.store(disable_prestart == JNI_TRUE, std::memory_order_relaxed);
@@ -529,9 +539,14 @@ Java_com_sevtinge_hyperceiler_libhook_rules_home_other_NativeHomeHooksOS4_native
 
 extern "C" [[gnu::visibility("default")]] [[gnu::used]]
 NativeOnModuleLoaded native_init(const NativeApiEntries *entries) {
-    if (entries == nullptr || entries->hook_func == nullptr) return nullptr;
+    trace_launcher_path("NATIVE_ENTER");
+    if (entries == nullptr || entries->hook_func == nullptr) {
+        trace_launcher_path("NATIVE_NO_API");
+        return nullptr;
+    }
     const auto safety = nhk::home_safe_mode::decision();
     if (safety.blocked) {
+        trace_launcher_path("NATIVE_BLOCKED");
         nhk::native_log::writef(nhk::native_log::Level::warn, kLogTag,
             "native hooks suppressed by safe mode state=%s",
             nhk::home_safe_mode::state_name(safety.state));
@@ -551,6 +566,7 @@ NativeOnModuleLoaded native_init(const NativeApiEntries *entries) {
         entries->version, entries->unhook_func != nullptr, spawner, is_launcher_process());
     g_hook_function = entries->hook_func;
     g_unhook_function = entries->unhook_func;
+    trace_launcher_path("NATIVE_API_READY");
     // Install before libapp_launcher/libapp run their static initialization and cache the
     // properties. The load callback remains as a retry path for unusual linker ordering.
     if (spawner || is_launcher_process()) install_property_hook();
@@ -583,6 +599,7 @@ NativeOnModuleLoaded native_init(const NativeApiEntries *entries) {
 
 extern "C" [[gnu::visibility("default")]] [[gnu::used]]
 jint JNI_OnLoad(JavaVM *vm, void *) {
+    trace_launcher_path("JNI_ONLOAD");
     JNIEnv *env = nullptr;
     if (vm != nullptr && vm->GetEnv(reinterpret_cast<void **>(&env), JNI_VERSION_1_6) == JNI_OK)
         nhk::native_log::attach_java_bridge(vm, env);

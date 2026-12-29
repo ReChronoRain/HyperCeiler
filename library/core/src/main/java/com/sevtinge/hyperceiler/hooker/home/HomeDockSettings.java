@@ -113,6 +113,7 @@ public class HomeDockSettings extends DashboardFragment implements Preference.On
 
     private void setCanBeVisible(int mode) {
         mDockBackgroundBlur.setVisible(mode == 2 && !isMoreHyperOSVersion(4f));
-        mDockBackgroundColor.setVisible(mode == 0 && !isMoreHyperOSVersion(4f));
+        mDockBackgroundColor.setVisible(isMoreHyperOSVersion(4f)
+            ? mode == DockWindowPolicy.COLOR_MODE : mode == 0);
     }
 }

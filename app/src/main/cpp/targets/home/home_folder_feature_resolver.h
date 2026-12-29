@@ -42,6 +42,9 @@ inline bool backgrounds(const home_dynamic::Body& b,const SmallFolderScaleSite& 
 // its list before the back edge. Equal field offsets in unrelated renderers
 // are not a consumer proof. All fields, allocator destinations and frame roles
 // are decoded from this image; only arithmetic/register ABI shapes are fixed.
+inline bool preview_division(const home_dynamic::Body& b) {
+    return std::any_of(b.begin(),b.end(),[](uint32_t w){return (w&0xffe0fc00u)==0x9ac00c00u;});
+}
 inline bool preview_owner(const Code& code,const Function& function,const std::set<int32_t>& lengths) {
     using namespace home_dynamic;
     const auto& b=function.words;
@@ -49,6 +52,8 @@ inline bool preview_owner(const Code& code,const Function& function,const std::s
     // The current builder moves the receiver before the first call, then roots
     // it in the frame. receiver_slot checks the original frame bound as well.
     if(!receiver_slot(b,1,receiver))return false;
+    // No rectangle or allocator proof can compensate for a missing division.
+    if(!preview_division(b))return false;
     std::set<int32_t> used;
     unsigned divs=0,remainders=0,multiplies=0,rectangles=0;
     size_t rectangle=0;bool loop=false;
@@ -116,8 +121,8 @@ inline bool resolve_small_folder(const Code& code,uint32_t current,FolderFeature
         if(!frame(b))continue;
         unsigned config_calls=0;
         for(size_t i=0;i+5<b.size();++i){uint32_t to=0;
-            if(target(b[i],function.va+uint32_t(i*4),to)&&to==current
-                &&ldw(b[i+1],0,1)&&b[i+2]==0x8b1c8021u&&ldd(b[i+3],1,0)
+            if(b[i+2]==0x8b1c8021u&&target(b[i],function.va+uint32_t(i*4),to)&&to==current
+                &&ldw(b[i+1],0,1)&&ldd(b[i+3],1,0)
                 &&ldx(b[i+4],29,1)&&std_(b[i+5],1,0))++config_calls;
         }
         if(config_calls!=3&&config_calls!=2)continue;
@@ -205,7 +210,8 @@ inline bool resolve_folders(const Code& code,uint32_t current,FolderFeatures& ou
             // Each of the nine non-background lengths must feed the same
             // owning preview builder. This rejects unrelated geometry helpers.
             for(const auto& preview:code.functions()){
-                if(!frame(preview.words))continue;
+                // preview_owner requires division. Avoid building a set for other functions.
+                if(!frame(preview.words)||!preview_division(preview.words))continue;
                 std::set<int32_t> consumed;
                 for(uint32_t w:preview.words)if((w&0xffe00c00u)==0xfc400000u&&rn(w)!=29)
                     consumed.insert(imm9(w));

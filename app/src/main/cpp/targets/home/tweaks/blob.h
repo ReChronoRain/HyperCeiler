@@ -54,15 +54,8 @@ constexpr uint32_t kDefaultFoldMajor = 8;
 constexpr uint32_t kDefaultFoldMinor = 5;
 
 constexpr uint32_t kIconScaleSlot = 7;
-/*
- * Default scale for every "the config did not carry a value" path (the file channel's blob, an
- * older snapshot, a Config nobody filled in). The settings page's own default level is 70, and the
- * nearest acceptable code to 0.70 is 0x66 (= 0.6875): the launcher's scale field is a packed 8-bit
- * float whose acceptable set does not contain 0.70 itself, so a default of 0x70 (1.0) here would
- * silently mean "40% larger than the level the page calls default" - the exact mismatch that made
- * the old wording misleading.
- */
-constexpr uint32_t kIconScaleCodeDefault = 0x66u;
+// Missing values leave the launcher's final render dimensions unchanged.
+constexpr uint32_t kIconScaleCodeDefault = 0x70u; // 1.0
 
 inline bool IconScaleCodeValid(uint32_t code) {
     if (code > 0xFFu) return false;

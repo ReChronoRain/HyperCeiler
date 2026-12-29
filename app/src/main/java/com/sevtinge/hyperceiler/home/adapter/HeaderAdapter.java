@@ -17,7 +17,6 @@ import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.collection.LruCache;
-import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.sevtinge.hyperceiler.R;
@@ -44,12 +43,10 @@ public class HeaderAdapter extends RecyclerView.Adapter<HeaderAdapter.HeaderView
         public void onScrollStateChanged(@NonNull RecyclerView rv, int newState) {
             boolean wasScrolling = mIsScrolling;
             mIsScrolling = (newState == RecyclerView.SCROLL_STATE_SETTLING);
-            if (wasScrolling && !mIsScrolling && rv.getLayoutManager() instanceof LinearLayoutManager lm) {
-                int first = lm.findFirstVisibleItemPosition();
-                int last = lm.findLastVisibleItemPosition();
-                if (first >= 0 && last >= first) {
-                    notifyItemRangeChanged(first, last - first + 1);
-                }
+            if (!wasScrolling || mIsScrolling) return;
+            // 仅补齐惯性滚动期间未命中缓存的可见行。尚未上屏的预取行在挂载时补齐。
+            for (int i = 0; i < rv.getChildCount(); i++) {
+                if (rv.getChildViewHolder(rv.getChildAt(i)) instanceof HeaderViewHolder row) resumeIcon(row);
             }
         }
     };
@@ -92,11 +89,9 @@ public class HeaderAdapter extends RecyclerView.Adapter<HeaderAdapter.HeaderView
     @Override
     public void onViewRecycled(@NonNull HeaderViewHolder holder) {
         holder.boundHeader = null;
+        holder.boundPackageName = null;
+        holder.iconPending = false;
         super.onViewRecycled(holder);
-    }
-
-    public List<Header> getHeaders() {
-        return mHeaders;
     }
 
     @NonNull
@@ -121,6 +116,7 @@ public class HeaderAdapter extends RecyclerView.Adapter<HeaderAdapter.HeaderView
 
         Header header = getItem(position);
         holder.boundHeader = header;
+        holder.iconPending = false;
         View itemView = holder.itemView;
         Resources res = mContext.getResources();
         int headerType = getHeaderType(header);
@@ -252,18 +248,9 @@ public class HeaderAdapter extends RecyclerView.Adapter<HeaderAdapter.HeaderView
         return 1;
     }
 
-    public void updateHeaderViewInfo() {}
-
-    public void start() {}
-
-    public void resume() {}
-
-    public void pause() {}
-
-    public void stop() {}
-
     public class HeaderViewHolder extends RecyclerView.ViewHolder {
         private Header boundHeader;
+        private boolean iconPending;
 
         public ImageView icon;
         public TextView title;
@@ -298,23 +285,33 @@ public class HeaderAdapter extends RecyclerView.Adapter<HeaderAdapter.HeaderView
         }
     }
 
+    void resumeIcon(HeaderViewHolder holder) {
+        if (!mIsScrolling && holder.iconPending && holder.boundHeader != null) {
+            holder.iconPending = false;
+            setIconAndTitle(holder, holder.boundHeader);
+        }
+    }
+
     private void setIconAndTitle(HeaderViewHolder holder, Header header) {
-        long id = header.id;
-        if (holder == null || id == R.id.various || TextUtils.isEmpty(header.summary)) return;
-        String packageName = header.summary.toString();
-        int headerIconSize = mHeaderIconSize;
-        // 滚动时仍显示预加载的图标和标签，只暂停需要后台查询的加载。
-        if (mIsScrolling && IconTitleLoader.getCached(mContext, packageName, headerIconSize) == null) return;
-        IconTitleLoader.load(mContext, packageName, headerIconSize, (info) -> {
-            if (holder.boundHeader == header
-                && holder.getBindingAdapterPosition() != RecyclerView.NO_POSITION
-                && packageName.equals(holder.boundPackageName)) {
-                holder.runtimeLabel.setVisibility(info.hyperOsRuntime() ? View.VISIBLE : View.GONE);
-                holder.icon.setImageDrawable(info.icon());
-                if (id != R.id.system_framework) {
-                    holder.title.setText(info.label());
-                }
+        String pkg = holder.boundPackageName;
+        if (header.id == R.id.various || TextUtils.isEmpty(pkg)) return;
+        if (mIsScrolling) {
+            IconTitleLoader.AppInfo cached = IconTitleLoader.getCached(mContext, pkg, mHeaderIconSize);
+            if (cached == null) holder.iconPending = true;
+            else showIcon(holder, header, cached);
+            return;
+        }
+        IconTitleLoader.load(mContext, pkg, mHeaderIconSize, info -> {
+            if (holder.boundHeader == header && pkg.equals(holder.boundPackageName)
+                && holder.getBindingAdapterPosition() != RecyclerView.NO_POSITION) {
+                showIcon(holder, header, info);
             }
         });
+    }
+
+    private static void showIcon(HeaderViewHolder holder, Header header, IconTitleLoader.AppInfo info) {
+        holder.runtimeLabel.setVisibility(info.hyperOsRuntime() ? View.VISIBLE : View.GONE);
+        holder.icon.setImageDrawable(info.icon());
+        if (header.id != R.id.system_framework) holder.title.setText(info.label());
     }
 }

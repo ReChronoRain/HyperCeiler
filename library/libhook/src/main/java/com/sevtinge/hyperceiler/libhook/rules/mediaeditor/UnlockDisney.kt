@@ -22,6 +22,7 @@ import com.sevtinge.hyperceiler.common.utils.PrefsBridge
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
 import io.github.lingqiqi5211.ezhooktool.core.findMethod
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createHook
+import org.luckypray.dexkit.result.MethodDataList
 import java.lang.reflect.Field
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
@@ -29,19 +30,53 @@ import java.lang.reflect.Modifier
 object UnlockDisney : BaseHook() {
     override fun useDexKit() = true
 
+    private var menu: Method? = null
+    private var bearCheck: Method? = null
+    private var princessCheck: Method? = null
+
     override fun initDexKit(): Boolean {
-        mickey
-        bear
-        princess
+        val owner = mickey.declaringClass
+        // Recent editors build three groups in one menu. Identify the checks
+        // by their shared flag owner, independent of obfuscation and DEX order.
+        val targets = optionalMemberList<Method>("WatermarkMenuChecksV1") { bridge ->
+            val builder = bridge.findMethod {
+                matcher {
+                    usingEqStrings("disney", "disney_2", "disney_3")
+                    paramCount = 2
+                    returnType = "java.util.LinkedHashMap"
+                }
+            }.singleOrNull() ?: return@optionalMemberList MethodDataList()
+            val checks = builder.invokes.distinctBy { it.descriptor }.filter { method ->
+                method.paramCount == 0 && Modifier.isStatic(method.modifiers) &&
+                    method.returnType?.name == "boolean" &&
+                    method.usingFields.singleOrNull()?.field?.declaredClass?.name == owner.name
+            }
+            if (checks.size != 3 || checks.count { it.declaredClass?.name == owner.name } != 2) {
+                return@optionalMemberList MethodDataList()
+            }
+            MethodDataList(listOf(builder) + checks)
+        }
+        menu = targets.singleOrNull { it.parameterCount == 2 }
+        val flags = targets.filter { it.parameterCount == 0 && it.returnType == Boolean::class.javaPrimitiveType }
+        if (menu != null && flags.size == 3 && mickey in flags) {
+            bearCheck = flags.singleOrNull { it.declaringClass == owner && it != mickey }
+            princessCheck = flags.singleOrNull { it.declaringClass != owner }
+        }
+        if (bearCheck == null || princessCheck == null) {
+            menu = null
+            bearCheck = bear
+            princessCheck = null
+            princess
+        }
         return true
     }
+
     private val mickey by lazy<Method> {
         requiredMember("UnlockDisneyMickey") {
             it.findMethod {
                 matcher {
                     addCaller {
                         usingStrings("magic_recycler_matting_0", "magic_recycler_clear_icon")
-                        // returnType = "java.util.List" // 你米 1.6.5.10.2 改成了 java.util.ArrayList，所以找不到
                         paramCount = 0
                     }
                     modifiers = Modifier.STATIC
@@ -91,11 +126,27 @@ object UnlockDisney : BaseHook() {
 
     override fun init() {
         isHook(mickey, isMickey)
-        isHook(bear, isBear)
-        isHook(
-            princess.type.findMethod { returnType(Object::class.java) },
-            isPrincess
-        )
+        isHook(checkNotNull(bearCheck), isBear)
+        val builder = menu
+        val check = princessCheck
+        if (builder == null || check == null) {
+            isHook(princess.type.findMethod { returnType(Object::class.java) }, isPrincess)
+            return
+        }
+
+        // The same flag is also queried by a provider. Only affect the
+        // synchronous watermark menu build on this thread.
+        val depth = ThreadLocal<Int>()
+        builder.createHook {
+            before { depth.set((depth.get() ?: 0) + 1) }
+            after {
+                val remaining = (depth.get() ?: 1) - 1
+                if (remaining == 0) depth.remove() else depth.set(remaining)
+            }
+        }
+        check.createHook {
+            before { if (depth.get() != null) it.result = isPrincess }
+        }
     }
 
     private fun isHook(method: Method, bool: Boolean) {

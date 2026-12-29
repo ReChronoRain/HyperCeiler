@@ -8,6 +8,8 @@ import android.os.Binder;
 import android.os.IBinder;
 import android.os.Parcel;
 import android.os.SystemClock;
+import android.util.Log;
+import com.sevtinge.hyperceiler.libhook.BuildConfig;
 import com.sevtinge.hyperceiler.libhook.base.BaseLoad;
 import com.sevtinge.hyperceiler.libhook.base.FrameworkHookGate;
 import com.sevtinge.hyperceiler.libhook.provider.WeatherPrefsSnapshot;
@@ -16,6 +18,7 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicIntegerArray;
 
 /** HWS1 configuration transport; transporting a setting does not implement its native consumer. */
 public final class WeatherNativeEndpointOS4 {
@@ -44,24 +47,61 @@ public final class WeatherNativeEndpointOS4 {
     private volatile Published published;
     private volatile boolean observerActive;
     private volatile boolean dirty;
-    private volatile long lastPkgCheckAtNs;
-    private volatile boolean lastPkgEnabled = true;
+    private record PackageCheck(long at, Boolean enabled, boolean early) { }
+    private volatile PackageCheck lastPackageCheck;
     private long epoch;
     private long revision;
     private long ticket;
     // Guarded by WORKER_LOCK. The queued PID remains set until the query finishes.
     private int refreshPid;
+    private int lastRefreshPid;
+    private boolean usedEarlyRetry;
+    private boolean lastSuperseded;
     private long lastRefreshNs;
     private long retryDelayNs = ACTIVE_REFRESH_NS;
+    // Keep 80 total debug messages. Each transport stage has four independent slots
+    // so a busy display route or repeated denials cannot hide first verified demand.
+    private static final int[] TRACE_LIMITS = {8, 8, 12, 16, 8, 8, 4, 4, 4, 4, 4};
+    private final AtomicIntegerArray traceCounts = BuildConfig.DEBUG ? new AtomicIntegerArray(TRACE_LIMITS.length) : null;
+
+    // Correlate native startup and worker timings in debug builds without logging
+    // identities, provider data or preferences. Reserve independent slots so
+    // display hints and retries cannot consume the publication/response logs.
+    void trace(String event) {
+        if (traceCounts == null || event == null) return;
+        int group = switch (event) {
+            case "published" -> 0;
+            case "pending" -> 1;
+            case "available" -> 2;
+            case "display hint applied" -> 3;
+            case "refresh failed" -> 4;
+            case "route registered", "route unavailable", "transaction failed", "invalid frame",
+                "unverified caller", "no system context", "package mismatch", "process mismatch",
+                "identity unavailable", "display observer ready", "display route registered",
+                "display route unavailable" -> 5;
+            case "HWS1 transaction matched" -> 6;
+            case "HWS1 parcels present" -> 7;
+            case "HWS1 frame accepted" -> 8;
+            case "HWS1 caller verified" -> 9;
+            case "HWS1 reply written" -> 10;
+            default -> -1;
+        };
+        if (group < 0) return;
+        int limit = TRACE_LIMITS[group];
+        if (traceCounts.get(group) < limit && traceCounts.getAndIncrement(group) < limit) {
+            Log.d("HCWeather", event);
+        }
+    }
 
     @FunctionalInterface interface CallerVerifier { boolean isWeather(int uid, int pid); }
     private record Values(int level, int card, int blur, boolean allow, boolean frameworkAllow,
         String reason, FrameworkHookGate.Fingerprint framework) { }
     private record Published(int pid, Values values, long epoch, long revision, long deadline) { }
+    private enum Refresh { PUBLISHED, SUPERSEDED, FAILED }
     public record Snapshot(int available, int flags, long epoch, long revision, long deadline,
         int deviceLevel, int cardType, int blur) { }
 
-    public WeatherNativeEndpointOS4() { this(WeatherNativeEndpointOS4::verifyWeatherProcess); }
+    public WeatherNativeEndpointOS4() { verifier = this::verifyWeatherProcess; }
     WeatherNativeEndpointOS4(CallerVerifier verifier) { this.verifier = verifier; }
 
     @SuppressWarnings("PMD.CompareObjectsWithEquals")
@@ -93,10 +133,15 @@ public final class WeatherNativeEndpointOS4 {
             if (!cold && observerActive && !dirty) return;
             boolean changed = dirty;
             long delay = interactive || cold || changed ? retryDelayNs : MAX_REFRESH_DELAY_NS;
-            // A new PID or observed preference change can bypass periodic throttling, not failure backoff.
+            // A newly verified process has a one-second startup window. Give it one
+            // attempt during a previous process's long backoff. Even PID churn must
+            // respect the global minimum interval and cannot reset repeated failures.
             if ((cold || changed) && delay == ACTIVE_REFRESH_NS) delay = QUICK_RETRY_NS;
-            if (lastRefreshNs > 0 && now - lastRefreshNs < delay) return;
+            boolean early = lastRefreshNs > 0 && now - lastRefreshNs < delay;
+            if (early && (pid == lastRefreshPid || usedEarlyRetry
+                    || now - lastRefreshNs < QUICK_RETRY_NS)) return;
             startWorkerLocked();
+            usedEarlyRetry = early;
             refreshPid = pid;
             WORKER_LOCK.notifyAll();
         }
@@ -124,12 +169,15 @@ public final class WeatherNativeEndpointOS4 {
         Object registeredResolver = null;
         Object registeredObserver = null;
         WeatherNativeEndpointOS4 observedEndpoint = null;
+        boolean retryObserver = false;
         try {
             for (;;) {
                 final WeatherNativeEndpointOS4 current;
                 final int pid;
                 synchronized (WORKER_LOCK) {
                     while (owner != null && owner.refreshPid == 0) {
+                        // Release a retired generation even when its replacement has no demand yet.
+                        if (observedEndpoint != null && observedEndpoint != owner) return;
                         try { WORKER_LOCK.wait(); } catch (InterruptedException changedOwner) { }
                     }
                     current = owner;
@@ -137,33 +185,46 @@ public final class WeatherNativeEndpointOS4 {
                     pid = current.refreshPid;
                     Thread.interrupted();
                 }
-                if (observedEndpoint != current) {
+                boolean newOwner = observedEndpoint != current;
+                if (newOwner || retryObserver) {
                     unregisterPrefObserver(registeredResolver, registeredObserver, observedEndpoint);
                     registeredResolver = null;
                     registeredObserver = null;
                     observedEndpoint = current;
                     Object[] reg = registerPrefObserver(current);
+                    // Retry once on the next already scheduled query, then keep the polling fallback.
+                    retryObserver = newOwner && reg == null;
                     if (reg != null) {
                         registeredResolver = reg[0];
                         registeredObserver = reg[1];
                     }
                 }
                 final long started = SystemClock.elapsedRealtimeNanos();
-                boolean refreshed = false;
+                Refresh outcome = Refresh.FAILED;
                 try {
-                    refreshed = current.refreshFromProvider(pid);
+                    outcome = current.refreshOnce(pid);
+                    current.trace(outcome == Refresh.PUBLISHED ? "published" : "refresh failed");
                 } finally {
                     synchronized (WORKER_LOCK) {
+                        boolean refreshed = outcome == Refresh.PUBLISHED;
+                        boolean superseded = outcome == Refresh.SUPERSEDED;
                         current.lastRefreshNs = refreshed ? started : SystemClock.elapsedRealtimeNanos();
                         if (refreshed) {
-                            current.dirty = false;
+                            current.usedEarlyRetry = false;
                             current.retryDelayNs = ACTIVE_REFRESH_NS;
                         } else if (current.retryDelayNs == ACTIVE_REFRESH_NS) {
                             current.retryDelayNs = QUICK_RETRY_NS;
+                        } else if (current.retryDelayNs == QUICK_RETRY_NS && superseded
+                                && current.lastSuperseded && current.lastRefreshPid == pid) {
+                            // Two valid rows invalidated by edits during the reads. Allow a
+                            // single third poll at ~750 ms, then resume normal backoff.
+                            current.retryDelayNs = 2 * QUICK_RETRY_NS;
                         } else {
                             current.retryDelayNs = Math.min(Math.max(current.retryDelayNs, ACTIVE_REFRESH_NS) * 2,
                                 MAX_REFRESH_DELAY_NS);
                         }
+                        current.lastRefreshPid = pid;
+                        current.lastSuperseded = superseded;
                         current.refreshPid = 0;
                     }
                 }
@@ -197,16 +258,19 @@ public final class WeatherNativeEndpointOS4 {
         try {
             Context context = ContextUtils.getContextNoError(ContextUtils.FlAG_ONLY_ANDROID);
             if (context == null) return null;
-            Class<?> helper = Class.forName(
-                "com.sevtinge.hyperceiler.libhook.rules.weather.WeatherPrefObserverOS4");
-            java.util.function.Predicate<Uri> filter = WeatherNativeEndpointOS4::isWeatherRelevantChange;
-            Runnable onDirty = () -> endpoint.dirty = true;
-            Object result = helper.getDeclaredMethod(
-                "register", Context.class, String.class, java.util.function.Predicate.class, Runnable.class)
-                .invoke(null, context, PREFS_URI, filter, onDirty);
-            if (result instanceof Object[] pair) {
-                endpoint.observerActive = true;
-                return pair;
+            Object[] pair = WeatherPrefObserverOS4.register(context, PREFS_URI,
+                WeatherNativeEndpointOS4::isWeatherRelevantChange, endpoint::onPreferenceChanged);
+            if (pair != null) {
+                synchronized (endpoint.lock) {
+                    if (!endpoint.retired) {
+                        // A row fetched before registration may have missed changes. Never extend it.
+                        if (endpoint.published != null && endpoint.published.values() != null)
+                            endpoint.onPreferenceChanged();
+                        endpoint.observerActive = true;
+                        return pair;
+                    }
+                }
+                unregisterPrefObserver(pair[0], pair[1], endpoint);
             }
         } catch (Throwable unavailable) {
             endpoint.observerActive = false;
@@ -218,10 +282,7 @@ public final class WeatherNativeEndpointOS4 {
         if (endpoint != null) endpoint.observerActive = false;
         if (resolver == null || observer == null) return;
         try {
-            Class<?> helper = Class.forName(
-                "com.sevtinge.hyperceiler.libhook.rules.weather.WeatherPrefObserverOS4");
-            helper.getDeclaredMethod("unregister", Object.class, Object.class)
-                .invoke(null, resolver, observer);
+            WeatherPrefObserverOS4.unregister(resolver, observer);
         } catch (Throwable ignored) {
         }
     }
@@ -247,40 +308,60 @@ public final class WeatherNativeEndpointOS4 {
         published = new Published(previous == null ? 0 : previous.pid(), null, epoch, ++revision, 0);
     }
 
+    // A notification may arrive while ContentResolver.query is returning an older
+    // cursor. Revoke both that query and the cached lease before the next poll.
+    private void onPreferenceChanged() {
+        synchronized (lock) {
+            if (retired) return;
+            dirty = true;
+            if (ticket != Long.MAX_VALUE) ++ticket;
+            invalidateLocked();
+        }
+    }
+
     boolean refreshFromProvider(int pid) {
+        return refreshOnce(pid) == Refresh.PUBLISHED;
+    }
+
+    private Refresh refreshOnce(int pid) {
         final long attempt;
         synchronized (lock) {
-            if (retired) return false;
+            if (retired) return Refresh.FAILED;
             if (ticket == Long.MAX_VALUE || revision == Long.MAX_VALUE) {
                 invalidateLocked();
-                return false;
+                return Refresh.FAILED;
             }
+            // Consume only changes seen before this query. A later notification
+            // increments ticket, so this query cannot publish its stale row.
+            dirty = false;
             attempt = ++ticket;
         }
         final long started = SystemClock.elapsedRealtimeNanos();
-        boolean success;
-        try { success = refresh(pid, attempt, started); }
-        catch (RuntimeException | Error unavailable) { success = false; }
+        Refresh outcome;
+        try { outcome = refresh(pid, attempt, started); }
+        catch (RuntimeException | Error unavailable) { outcome = Refresh.FAILED; }
         synchronized (lock) {
-            if (!success && ticket == attempt && !retired) invalidateLocked();
+            if (outcome != Refresh.PUBLISHED && ticket == attempt && !retired) invalidateLocked();
         }
-        return success;
+        return outcome;
     }
 
-    private boolean refresh(int pid, long attempt, long started) {
-        if (started <= 0 || started > Long.MAX_VALUE - LEASE_NS) return false;
+    private Refresh refresh(int pid, long attempt, long started) {
+        if (started <= 0 || started > Long.MAX_VALUE - LEASE_NS) return Refresh.FAILED;
         Values values = queryProviderValues();
-        if (values == null) return false;
+        if (values == null) return Refresh.FAILED;
         long nonce = UUID.randomUUID().getMostSignificantBits() & Long.MAX_VALUE;
         if (nonce == 0) nonce = 1;
         synchronized (lock) {
             long now = SystemClock.elapsedRealtimeNanos();
-            if (retired || ticket != attempt || revision == Long.MAX_VALUE
-                || now < started || now >= started + LEASE_NS) return false;
+            if (retired || revision == Long.MAX_VALUE
+                || now < started || now >= started + LEASE_NS) return Refresh.FAILED;
+            if (dirty && ticket != attempt) return Refresh.SUPERSEDED;
+            if (dirty || ticket != attempt) return Refresh.FAILED;
             if (epoch == 0) epoch = nonce;
             published = new Published(pid, values, epoch, ++revision, started + LEASE_NS);
         }
-        return true;
+        return Refresh.PUBLISHED;
     }
 
     private static Values queryProviderValues() {
@@ -372,27 +453,35 @@ public final class WeatherNativeEndpointOS4 {
     }
 
     private long effectiveDeadline(Published value, int pid, long now) {
-        if (value == null || value.pid() != pid) return 0;
-        if (isLeaseLive(value, now)) return value.deadline();
+        if (value == null || value.pid() != pid || now < value.deadline() - LEASE_NS) return 0;
+        boolean live = isLeaseLive(value, now);
+        if (live && value.deadline() - now > ACTIVE_REFRESH_NS) return value.deadline();
         if (observerActive && !dirty && !retired && value.values() != null
             && now > 0 && now <= Long.MAX_VALUE - LEASE_NS) {
-            if (!isModulePackageEnabled()) {
+            Boolean enabled = modulePackageStatus(live);
+            if (Boolean.FALSE.equals(enabled)) {
                 synchronized (lock) {
                     if (published == value) invalidateLocked();
                 }
                 return 0;
             }
+            // Cover just the next regular client poll plus its retry. Never renew early
+            // on an inconclusive package check or without active preference observation.
+            if (live) return Boolean.TRUE.equals(enabled)
+                ? now + ACTIVE_REFRESH_NS + QUICK_RETRY_NS : value.deadline();
             return now + LEASE_NS;
         }
-        return 0;
+        return live ? value.deadline() : 0;
     }
 
-    private boolean isModulePackageEnabled() {
+    private Boolean modulePackageStatus(boolean early) {
         long now = System.nanoTime();
-        if (lastPkgCheckAtNs != 0 && now - lastPkgCheckAtNs < PKG_CHECK_INTERVAL_NS) {
-            return lastPkgEnabled;
+        PackageCheck previous = lastPackageCheck;
+        // A check near the first expiry must never replace the check after expiry.
+        if (previous != null && previous.early() == early && now - previous.at() < PKG_CHECK_INTERVAL_NS) {
+            return previous.enabled();
         }
-        boolean enabled = true;
+        Boolean enabled = null;
         try {
             Context context = ContextUtils.getContextNoError(ContextUtils.FlAG_ONLY_ANDROID);
             if (context != null) {
@@ -406,17 +495,12 @@ public final class WeatherNativeEndpointOS4 {
                     }
                 }
             }
-        } catch (NoSuchMethodException | NoSuchFieldException | IllegalAccessException stubUnavailable) {
-            enabled = true;
         } catch (java.lang.reflect.InvocationTargetException target) {
-            Throwable cause = target.getCause();
-            enabled = cause == null
-                || !"android.content.pm.PackageManager$NameNotFoundException".equals(cause.getClass().getName());
-        } catch (RuntimeException | Error ignored) {
-            enabled = true;
+            if (target.getCause() instanceof android.content.pm.PackageManager.NameNotFoundException) enabled = false;
+        } catch (ReflectiveOperationException | RuntimeException | Error unavailable) {
+            // Keep the existing post-expiry fallback, but never grant an early renewal on unknown status.
         }
-        lastPkgEnabled = enabled;
-        lastPkgCheckAtNs = now;
+        lastPackageCheck = new PackageCheck(now, enabled, early);
         return enabled;
     }
 
@@ -434,14 +518,28 @@ public final class WeatherNativeEndpointOS4 {
             }, values::framework);
     }
 
+    boolean verifiedWeatherCaller(int uid, int pid) {
+        return !retired && uid >= 10000 && pid > 0 && verifier.isWeather(uid, pid);
+    }
+
     public Snapshot receive(Parcel data, int flags) {
         data.enforceInterface("android.view.IWindowManager");
-        if ((flags & IBinder.FLAG_ONEWAY) != 0 || data.dataAvail() != 0) return unavailable(null);
+        if ((flags & IBinder.FLAG_ONEWAY) != 0 || data.dataAvail() != 0) {
+            trace("invalid frame");
+            return unavailable(null);
+        }
+        trace("HWS1 frame accepted");
         int uid = Binder.getCallingUid();
         int pid = Binder.getCallingPid();
-        if (uid < 10000 || pid <= 0 || !verifier.isWeather(uid, pid)) return unavailable(null);
+        if (!verifiedWeatherCaller(uid, pid)) {
+            trace("unverified caller");
+            return unavailable(null);
+        }
+        trace("HWS1 caller verified");
         requestRefresh(pid);
-        return readSnapshot(pid);
+        Snapshot reply = readSnapshot(pid);
+        trace(reply.available() == 0 ? "pending" : "available");
+        return reply;
     }
 
     /** Fixed wire, neutral default level=3 (level=0 would incorrectly force low). */
@@ -467,19 +565,30 @@ public final class WeatherNativeEndpointOS4 {
         reply.writeInt(value.blur());
     }
 
-    private static boolean verifyWeatherProcess(int uid, int pid) {
+    private boolean verifyWeatherProcess(int uid, int pid) {
         try {
             Context context = ContextUtils.getContextNoError(ContextUtils.FlAG_ONLY_ANDROID);
-            if (context == null || context.getPackageManager() == null) return false;
+            if (context == null || context.getPackageManager() == null) {
+                trace("no system context");
+                return false;
+            }
             String[] packages = context.getPackageManager().getPackagesForUid(uid);
             boolean owned = false;
             if (packages != null) for (String name : packages) if (PACKAGE.equals(name)) owned = true;
-            if (!owned) return false;
+            if (!owned) {
+                trace("package mismatch");
+                return false;
+            }
             byte[] bytes = new byte[64];
             try (FileInputStream input = new FileInputStream("/proc/" + pid + "/cmdline")) {
-                return exactProcess(bytes, input.read(bytes));
+                boolean matches = exactProcess(bytes, input.read(bytes));
+                if (!matches) trace("process mismatch");
+                return matches;
             }
-        } catch (IOException | RuntimeException unavailable) { return false; }
+        } catch (IOException | RuntimeException unavailable) {
+            trace("identity unavailable");
+            return false;
+        }
     }
 
     static boolean exactProcess(byte[] bytes, int count) {

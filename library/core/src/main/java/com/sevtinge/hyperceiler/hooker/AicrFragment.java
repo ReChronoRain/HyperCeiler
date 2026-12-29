@@ -30,7 +30,7 @@ import com.sevtinge.hyperceiler.dashboard.DashboardFragment;
 
 import java.text.Collator;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 
@@ -65,51 +65,52 @@ public class AicrFragment extends DashboardFragment {
         Context context = getContext();
         if (context == null) return;
 
-        List<ResolveInfo> browserInfos = queryBrowsers(context);
+        List<BrowserChoice> browsers = queryBrowsers(context);
 
-        List<CharSequence> entries = new ArrayList<>(browserInfos.size() + 1);
-        List<CharSequence> values = new ArrayList<>(browserInfos.size() + 1);
-        entries.add(context.getString(R.string.aicr_default_browser));
-        values.add(VALUE_FOLLOW_SYSTEM);
-        PackageManager pm = context.getPackageManager();
-        for (ResolveInfo info : browserInfos) {
-            entries.add(info.loadLabel(pm));
-            values.add(info.activityInfo.packageName);
+        CharSequence[] entries = new CharSequence[browsers.size() + 1];
+        CharSequence[] values = new CharSequence[entries.length];
+        entries[0] = context.getString(R.string.aicr_default_browser);
+        values[0] = VALUE_FOLLOW_SYSTEM;
+        for (int i = 0; i < browsers.size(); i++) {
+            BrowserChoice choice = browsers.get(i);
+            entries[i + 1] = choice.label();
+            values[i + 1] = choice.packageName();
         }
-
-        browser.setEntries(entries.toArray(new CharSequence[0]));
-        browser.setEntryValues(values.toArray(new CharSequence[0]));
+        browser.setEntries(entries);
+        browser.setEntryValues(values);
     }
+
+    private record BrowserChoice(String packageName, CharSequence label) { }
 
     /**
      * 取 http ∩ https 的包名集合，按 label 排序；同包名只保留首次出现的 ResolveInfo。
      */
-    private List<ResolveInfo> queryBrowsers(Context context) {
+    private List<BrowserChoice> queryBrowsers(Context context) {
         PackageManager pm = context.getPackageManager();
         List<ResolveInfo> httpInfos = queryViewActivities(pm, "http:");
         List<ResolveInfo> httpsInfos = queryViewActivities(pm, "https:");
 
-        LinkedHashMap<String, Boolean> httpsPkgs = new LinkedHashMap<>();
+        HashSet<String> httpsPkgs = new HashSet<>();
         for (ResolveInfo info : httpsInfos) {
-            if (info.activityInfo != null && info.activityInfo.packageName != null) {
-                httpsPkgs.put(info.activityInfo.packageName, Boolean.TRUE);
+            if (info != null && info.activityInfo != null && info.activityInfo.packageName != null) {
+                httpsPkgs.add(info.activityInfo.packageName);
             }
         }
 
         String selfPkg = context.getPackageName();
-        LinkedHashMap<String, ResolveInfo> uniq = new LinkedHashMap<>();
+        List<BrowserChoice> result = new ArrayList<>();
         for (ResolveInfo info : httpInfos) {
-            if (info.activityInfo == null) continue;
+            if (info == null || info.activityInfo == null) continue;
             String pkg = info.activityInfo.packageName;
             if (TextUtils.isEmpty(pkg) || "android".equals(pkg) || pkg.equals(selfPkg)) continue;
-            if (!httpsPkgs.containsKey(pkg)) continue;
-            uniq.putIfAbsent(pkg, info);
+            // Removing the match keeps the first HTTP activity and loads its label only once.
+            if (!httpsPkgs.remove(pkg)) continue;
+            CharSequence label = info.loadLabel(pm);
+            result.add(new BrowserChoice(pkg, label != null ? label : pkg));
         }
 
-        List<ResolveInfo> result = new ArrayList<>(uniq.values());
         Collator collator = Collator.getInstance(Locale.getDefault());
-        result.sort((a, b) -> collator.compare(
-            a.loadLabel(pm).toString(), b.loadLabel(pm).toString()));
+        result.sort((a, b) -> collator.compare(a.label().toString(), b.label().toString()));
         return result;
     }
 

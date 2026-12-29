@@ -40,6 +40,7 @@ import com.sevtinge.hyperceiler.R;
 import com.sevtinge.hyperceiler.common.base.BasePreferenceFragment;
 import com.sevtinge.hyperceiler.common.log.LogLevelManager;
 import com.sevtinge.hyperceiler.common.utils.AppSettingsStore;
+import com.sevtinge.hyperceiler.common.utils.Os4FeatureStatus;
 import com.sevtinge.hyperceiler.common.utils.PermissionUtils;
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
 import com.sevtinge.hyperceiler.common.utils.api.ProjectApi;
@@ -57,7 +58,6 @@ import com.sevtinge.hyperceiler.utils.ScopeManager;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
-import java.util.List;
 import java.util.Set;
 
 import fan.appcompat.app.AlertDialog;
@@ -81,10 +81,6 @@ public class SettingsFragment extends BasePreferenceFragment
     private final ScopeManager.ServiceStateListener mServiceStateListener =
         service -> updateHotReloadPreferenceVisibility();
 
-    // 记录当前操作类型：0-备份，1-恢复
-    private final int currentAction = -1;
-    private static final int ACTION_BACKUP = 0;
-    private static final int ACTION_RESTORE = 1;
     private static final int REQUEST_GET_INSTALLED_APPS = 1204;
     private Uri mPendingRestoreUri;
 
@@ -525,9 +521,10 @@ public class SettingsFragment extends BasePreferenceFragment
         if (mScopePreference == null) {
             return;
         }
-        mScopePreference.setTitle(scopeSyncEnabled
+        int titleResId = scopeSyncEnabled
             ? com.sevtinge.hyperceiler.core.R.string.settings_scope_extra
-            : com.sevtinge.hyperceiler.core.R.string.settings_scope);
+            : com.sevtinge.hyperceiler.core.R.string.settings_scope;
+        mScopePreference.setTitle(Os4FeatureStatus.label(mScopePreference.getKey(), getText(titleResId)));
     }
 
     private void restartApp() {

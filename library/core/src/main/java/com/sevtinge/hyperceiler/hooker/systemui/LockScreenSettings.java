@@ -20,6 +20,7 @@ package com.sevtinge.hyperceiler.hooker.systemui;
 
 
 import static com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.Miui.isPad;
+import static com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isHyperOSVersion;
 import static com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreHyperOSVersion;
 import static com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreSmallVersion;
 
@@ -54,6 +55,9 @@ public class LockScreenSettings extends DashboardFragment {
             setFuncHint(mHideLeftButtonNew, 1);
             setFuncHint(mHideRightButton, 1);
             setFuncHint(mBlurButton, 1);
+        } else if (isHyperOSVersion(4f) && android.os.Build.VERSION.SDK_INT >= 36) {
+            // SystemUIB uses the Android 17 shortcut and indication binders on phones.
+            return;
         } else if (isMoreHyperOSVersion(3f)) {
             setPreVisible(mHideLeftButtonNew, false);
             setPreVisible(mHideRightButton, false);

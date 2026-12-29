@@ -21,6 +21,7 @@ package com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.battery
 
 import android.annotation.SuppressLint
 import android.content.Context
+import com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreHyperOSVersion
 import android.content.SharedPreferences
 import android.graphics.Typeface
 import android.os.Build
@@ -108,7 +109,6 @@ object BatteryDetailIndicator : BaseHook() {
     private const val PROP_POWER_SUPPLY_STATUS = "POWER_SUPPLY_STATUS"
     private const val BATTERY_UEVENT_PATH = "/sys/class/power_supply/battery/uevent"
     private const val BATTERY_TEMP_PATH = "/sys/class/power_supply/battery/temp"
-    private const val BOARD_SENSOR_TEMP_PATH = "/sys/class/thermal/thermal_message/board_sensor_temp"
     private const val ID_CLOCK = "clock"
     private const val STYLE_NETWORK_SPEED_NUMBER = "TextAppearance.StatusBar.NetWorkSpeedNumber"
     private const val STYLE_CLOCK = "TextAppearance.StatusBar.Clock"
@@ -129,69 +129,22 @@ object BatteryDetailIndicator : BaseHook() {
 
     private const val STATE_BATTERY_VIEWS = "BatteryDetailIndicator.views"
 
+    private val initialStyle by lazy {
+        BatteryDetailStyle.read(
+            { PrefsBridge.getBoolean(it) },
+            { key, default -> PrefsBridge.getInt(key, default) },
+            { key, default -> PrefsBridge.getStringAsInt(key, default) },
+            { key, default -> PrefsBridge.getString(key, if (liveFormatting) default else "") }
+        )
+    }
+    @Volatile private var liveStyle: BatteryDetailStyle? = null
+    private val style get() = liveStyle ?: initialStyle
+    private val liveFormatting by lazy { isMoreHyperOSVersion(4f) }
+    @Volatile private var observedPrefs: SharedPreferences? = null
+
     private val isBatteryAtRight by lazy {
         PrefsBridge.getBoolean("system_ui_statusbar_battery_detail_at_right", true)
     }
-    private val content by lazy {
-        PrefsBridge.getStringAsInt("system_ui_statusbar_battery_detail_content", 1)
-    }
-    private val hideUnit by lazy {
-        PrefsBridge.getStringAsInt("system_ui_statusbar_battery_detail_hide_unit", 0)
-    }
-    @Volatile
-    private var tempSource: Int = 0
-    @Volatile
-    private var customTempPath: String = ""
-    private val tempDecimal by lazy {
-        PrefsBridge.getBoolean("system_ui_statusbar_battery_detail_temp_decimal")
-    }
-    @Volatile
-    private var positive: Boolean = false
-    @Volatile
-    private var wattPositive: Boolean = false
-    private val fixCurrentRatio by lazy {
-        PrefsBridge.getBoolean("system_ui_statusbar_battery_detail_fix_current_ratio")
-    }
-    private val singleRow by lazy {
-        PrefsBridge.getBoolean("system_ui_statusbar_battery_detail_single_row")
-    }
-    private val reverseOrder by lazy {
-        PrefsBridge.getBoolean("system_ui_statusbar_battery_detail_reverse_order")
-    }
-    private val inCharge by lazy {
-        PrefsBridge.getBoolean("system_ui_statusbar_battery_detail_in_charge")
-    }
-    private val updateSpacing by lazy {
-        PrefsBridge.getInt("system_ui_statusbar_battery_detail_update_spacing", 2).coerceIn(1, 10)
-    }
-    private val fontSizeEnable by lazy {
-        PrefsBridge.getBoolean("system_ui_statusbar_battery_detail_font_size_enable")
-    }
-    private val fontSize by lazy {
-        PrefsBridge.getInt("system_ui_statusbar_battery_detail_font_size", 13)
-    }
-    private val lineSpacing by lazy {
-        PrefsBridge.getInt("system_ui_statusbar_battery_detail_spacing_margin", 16)
-    }
-    private val bold by lazy {
-        PrefsBridge.getBoolean("system_ui_statusbar_battery_detail_bold")
-    }
-    private val align by lazy {
-        PrefsBridge.getStringAsInt("system_ui_statusbar_battery_detail_align", 1)
-    }
-    private val fixedWidth by lazy {
-        PrefsBridge.getInt("system_ui_statusbar_battery_detail_fixed_width", 10)
-    }
-    private val leftMargin by lazy {
-        PrefsBridge.getInt("system_ui_statusbar_battery_detail_left_margin", 0)
-    }
-    private val rightMargin by lazy {
-        PrefsBridge.getInt("system_ui_statusbar_battery_detail_right_margin", 0)
-    }
-    private val verticalOffset by lazy {
-        PrefsBridge.getInt("system_ui_statusbar_battery_detail_vertical_offset_v2", 40)
-    }
-
     private val textIconTagId = getFakeResId("battery_text_icon_tag")
     private val pendingClearBlurTagId = getFakeResId("battery_pending_clear_blur_tag")
     private val nonZeroBlurTagId = getFakeResId("battery_nonzero_blur_tag")
@@ -218,13 +171,13 @@ object BatteryDetailIndicator : BaseHook() {
 
     private var workerThread: HandlerThread? = null
     private var workerHandler: Handler? = null
-    private var mainHandler: Handler? = null
+    @Volatile private var mainHandler: Handler? = null
     private val pendingSample = AtomicReference<TextIconInfo?>()
     @Volatile private var lastTextIconInfo: TextIconInfo? = null
 
     private val frameTickListener = object : StatusBarRefreshClock.FrameTickListener {
         override fun getIntervalMs(): Long {
-            return if (mStatusbarTextIcons.isNotEmpty()) updateSpacing * 1000L else 0L
+            return if (mStatusbarTextIcons.isNotEmpty()) style.intervalMs else 0L
         }
 
         override fun onFrameTick(nowMs: Long, alignedBoundaryMs: Long) {
@@ -254,8 +207,9 @@ object BatteryDetailIndicator : BaseHook() {
     }
 
     private data class TextIconInfo(
-        var iconShow: Boolean = true,
-        var iconText: String = ""
+        val style: BatteryDetailStyle,
+        val iconShow: Boolean,
+        val iconText: String
     )
 
     override fun init() {
@@ -300,11 +254,14 @@ object BatteryDetailIndicator : BaseHook() {
     }
 
     private fun trackStatusbarView(view: View) {
+        val resumeTicks = screenListenerRegistered && mStatusbarTextIcons.isEmpty()
         if (!mStatusbarTextIcons.contains(view)) {
             mStatusbarTextIcons.add(view)
         }
         ensureAttachSyncListener(view)
         ensureScreenTracking(view.context)
+        // An empty group can leave the shared ticker idle while this listener stays registered.
+        if (resumeTicks) StatusBarRefreshClock.rescheduleFrameTickListener(frameTickListener)
         val latest = lastTextIconInfo
         if (latest != null) {
             applyTextIconInfoToView(view, latest)
@@ -347,12 +304,12 @@ object BatteryDetailIndicator : BaseHook() {
         }
         view.setTag(attachListenerTagId, listener)
         view.addOnAttachStateChangeListener(listener)
-        registerHotReloadCleanup {
-            view.removeOnAttachStateChangeListener(listener)
-            if (view.getTag(attachListenerTagId) === listener) {
-                view.setTag(attachListenerTagId, null)
-            }
-        }
+    }
+
+    private fun removeAttachSyncListener(view: View) {
+        val listener = view.getTag(attachListenerTagId) as? View.OnAttachStateChangeListener ?: return
+        view.removeOnAttachStateChangeListener(listener)
+        view.setTag(attachListenerTagId, null)
     }
 
     private fun untrackViewsInGroup(group: ViewGroup?) {
@@ -360,6 +317,7 @@ object BatteryDetailIndicator : BaseHook() {
         var removed = false
         for (tv in mStatusbarTextIcons) {
             if (tv.parent === group) {
+                removeAttachSyncListener(tv)
                 mStatusbarTextIcons.remove(tv)
                 dirtyStatusbarViews.remove(tv)
                 removed = true
@@ -388,6 +346,8 @@ object BatteryDetailIndicator : BaseHook() {
             }
             ensureScreenTracking(view.context)
             view.post {
+                if (!mStatusbarTextIcons.contains(view)) return@post
+                ensureAttachSyncListener(view)
                 val lp = view.layoutParams ?: LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.MATCH_PARENT
@@ -415,24 +375,64 @@ object BatteryDetailIndicator : BaseHook() {
         StatusBarRefreshClock.registerVisibilitySyncCallback(visibilitySyncCallback)
     }
 
+    // Remote callbacks may hold a listener lock. Re-read the committed style
+    // and modify attached views on the main looper, never in that callback.
+    private val refreshStyle = Runnable {
+        val source = observedPrefs ?: return@Runnable
+        val previous = style
+        val next = runCatching {
+            if (liveFormatting) {
+                if (source !== PrefsBridge.getSharedPreferences()) return@Runnable
+                BatteryDetailStyle.fromSnapshot(source.all)
+            } else {
+                // Earlier systems only support live changes to these four readings.
+                previous.withLegacyReadings()
+            }
+        }.getOrNull() ?: return@Runnable
+        if (next == previous || source !== observedPrefs) return@Runnable
+        liveStyle = next
+        pendingSample.set(null)
+        lastTextIconInfo = null
+        mainHandler?.removeMessages(MSG_DATA_UPDATE)
+        if (next.intervalMs != previous.intervalMs) {
+            StatusBarRefreshClock.rescheduleFrameTickListener(frameTickListener)
+        }
+        if (next.needsLayout(previous)) {
+            for (view in mStatusbarTextIcons) {
+                val params = view.layoutParams ?: continue
+                runCatching {
+                    ViewHelper.initStatusbarTextIcon(view.context, params, view, isBatteryAtRight)
+                    view.requestLayout()
+                }
+            }
+        }
+        workerHandler?.let {
+            it.removeMessages(MSG_WORKER_IMMEDIATE)
+            it.sendEmptyMessage(MSG_WORKER_IMMEDIATE)
+        }
+    }
+
+    private fun BatteryDetailStyle.withLegacyReadings() = copy(
+        tempSource = PrefsBridge.getStringAsInt(KEY_TEMP_SOURCE, 0),
+        customTempPath = PrefsBridge.getString(KEY_CUSTOM_TEMP_PATH, ""),
+        positive = PrefsBridge.getBoolean(KEY_POSITIVE),
+        wattPositive = PrefsBridge.getBoolean(KEY_WATT_POSITIVE)
+    )
+
+    // Pin the sensor, path and both signs to the same revision as the layout.
+    // A worker finishing an older sample is rejected by updateStatusbarViews.
     private val prefChangeListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        when (key?.removePrefix("prefs_key_")) {
-            KEY_TEMP_SOURCE -> {
-                tempSource = PrefsBridge.getStringAsInt(KEY_TEMP_SOURCE, 0)
-                workerHandler?.sendEmptyMessage(MSG_WORKER_IMMEDIATE)
+        if (liveFormatting) {
+            if (!BatteryDetailStyle.observes(key)) return@OnSharedPreferenceChangeListener
+        } else {
+            when (key?.removePrefix("prefs_key_")) {
+                KEY_TEMP_SOURCE, KEY_CUSTOM_TEMP_PATH, KEY_POSITIVE, KEY_WATT_POSITIVE -> Unit
+                else -> return@OnSharedPreferenceChangeListener
             }
-            KEY_CUSTOM_TEMP_PATH -> {
-                customTempPath = PrefsBridge.getString(KEY_CUSTOM_TEMP_PATH, "")
-                workerHandler?.sendEmptyMessage(MSG_WORKER_IMMEDIATE)
-            }
-            KEY_POSITIVE -> {
-                positive = PrefsBridge.getBoolean(KEY_POSITIVE)
-                workerHandler?.sendEmptyMessage(MSG_WORKER_IMMEDIATE)
-            }
-            KEY_WATT_POSITIVE -> {
-                wattPositive = PrefsBridge.getBoolean(KEY_WATT_POSITIVE)
-                workerHandler?.sendEmptyMessage(MSG_WORKER_IMMEDIATE)
-            }
+        }
+        mainHandler?.let {
+            it.removeCallbacks(refreshStyle)
+            it.post(refreshStyle)
         }
     }
 
@@ -445,7 +445,9 @@ object BatteryDetailIndicator : BaseHook() {
             pendingSample.set(null)
             screenListenerRegistered = false
             runCatching {
-                PrefsBridge.getSharedPreferences()?.unregisterOnSharedPreferenceChangeListener(prefChangeListener)
+                val owner = observedPrefs
+                observedPrefs = null
+                owner?.unregisterOnSharedPreferenceChangeListener(prefChangeListener)
             }
             workerHandler?.removeCallbacksAndMessages(null)
             workerThread?.quitSafely()
@@ -453,6 +455,7 @@ object BatteryDetailIndicator : BaseHook() {
             workerHandler = null
             mainHandler?.removeCallbacksAndMessages(null)
             mainHandler = null
+            liveStyle = null
             lastTextIconInfo = null
             nsvSetVisByControllerMethod = null
             nsvNumberField = null
@@ -463,6 +466,7 @@ object BatteryDetailIndicator : BaseHook() {
             nsvSetBlurRadiusMethod = null
             viewGetRenderEffectMethod = null
             helperBlurRadiusField = null
+            mStatusbarTextIcons.forEach(::removeAttachSyncListener)
             mStatusbarTextIcons.clear()
             clockCache.clear()
             cachedClockId = -1
@@ -677,14 +681,7 @@ object BatteryDetailIndicator : BaseHook() {
     }
 
     private fun startDataCollection() {
-        tempSource = PrefsBridge.getStringAsInt(KEY_TEMP_SOURCE, 0)
-        customTempPath = PrefsBridge.getString(KEY_CUSTOM_TEMP_PATH, "")
-        positive = PrefsBridge.getBoolean(KEY_POSITIVE)
-        wattPositive = PrefsBridge.getBoolean(KEY_WATT_POSITIVE)
-        runCatching {
-            PrefsBridge.getSharedPreferences()?.registerOnSharedPreferenceChangeListener(prefChangeListener)
-        }
-
+        if (!liveFormatting) liveStyle = initialStyle.withLegacyReadings()
         mainHandler = object : Handler(Looper.getMainLooper()) {
             override fun handleMessage(msg: Message) {
                 if (msg.what == MSG_DATA_UPDATE) {
@@ -700,6 +697,12 @@ object BatteryDetailIndicator : BaseHook() {
         workerThread = thread
         val handler = BatteryWorkerHandler(thread.looper)
         workerHandler = handler
+        runCatching {
+            val prefs = PrefsBridge.getSharedPreferences() ?: return@runCatching
+            observedPrefs = prefs
+            prefs.registerOnSharedPreferenceChangeListener(prefChangeListener)
+            if (liveFormatting) mainHandler?.post(refreshStyle)
+        }
         val existingCtx = mStatusbarTextIcons.firstOrNull()?.context
         if (existingCtx != null) {
             ensureScreenTracking(existingCtx)
@@ -772,6 +775,8 @@ object BatteryDetailIndicator : BaseHook() {
     }
 
     private fun updateStatusbarViews(tii: TextIconInfo) {
+        // A sample in flight during a switch belongs to the previous style.
+        if (tii.style !== style) return
         lastTextIconInfo = tii
         for (tv in mStatusbarTextIcons) {
             val visibleNow = StatusBarRefreshClock.isParentAlphaVisible(tv)
@@ -816,7 +821,7 @@ object BatteryDetailIndicator : BaseHook() {
         if (tii.iconShow) {
             val number = getNumberTextView(tv)
             if (number != null) {
-                if (fixedWidth <= 10) {
+                if (tii.style.fixedWidth <= 10) {
                     val tvLp = tv.layoutParams
                     if (tvLp != null && tvLp.width != ViewGroup.LayoutParams.WRAP_CONTENT) {
                         tvLp.width = ViewGroup.LayoutParams.WRAP_CONTENT
@@ -1148,6 +1153,23 @@ object BatteryDetailIndicator : BaseHook() {
                 ?: loadClassOrNull("com.android.systemui.statusbar.phone.StatusBarIconController\$IconManager", lpparam.classLoader)
                 ?: return
 
+            // OS4 inlines removeIconGroup in the home binder and QS header.
+            // Release our views before either manager clears its child list.
+            if (liveFormatting) {
+                val dark = loadClassOrNull("com.android.systemui.statusbar.phone.ui.DarkIconManager", lpparam.classLoader)
+                for (manager in listOfNotNull(iconManagerCls, dark)) {
+                    runCatching {
+                        manager.declaredMethods.filter {
+                            it.name == "destroy" && it.parameterCount == 0 && it.returnType == Void.TYPE
+                        }.createBeforeHooks { param ->
+                            untrackViewsInGroup(param.thisObject.getObjectFieldOrNullAs<ViewGroup>(FIELD_M_GROUP))
+                        }
+                    }.onFailure {
+                        XposedLog.e(HOOK_TAG, lpparam.packageName, "Failed to hook " + manager.name + ".destroy: " + it.message)
+                    }
+                }
+            }
+
             runCatching {
                 iconManagerCls.declaredMethods.filter { it.name == "addHolder" && it.parameterCount == 4 }.createBeforeHooks { param ->
                     val iconHolder = param.args[3]
@@ -1378,7 +1400,7 @@ object BatteryDetailIndicator : BaseHook() {
             }
 
             val tii = sampleBatteryUpdate()
-            val intervalMs = updateSpacing * 1000L
+            val intervalMs = tii.style.intervalMs
             val msUntilBoundary = StatusBarRefreshClock.msUntilNextBoundary(intervalMs)
 
             if (!isImmediate && mStatusbarTextIcons.isNotEmpty() && msUntilBoundary in 5L..180L) {
@@ -1396,17 +1418,26 @@ object BatteryDetailIndicator : BaseHook() {
         }
 
         private fun sampleBatteryUpdate(): TextIconInfo {
-            val props = MetricsHelper.readBatteryUeventProps()
-            val showBatteryInfo = shouldShowBatteryInfo(props)
-            val batteryInfo = if (showBatteryInfo && props != null) MetricsHelper.buildBatteryInfoText(props) else ""
+            val format = style
+            val event = MetricsHelper.readBatteryUeventProps()
+            val props = if (liveFormatting) {
+                MetricsHelper.completeReadings(event, format) { field ->
+                    runCatching {
+                        File("/sys/class/power_supply/battery", field).bufferedReader().use { it.readLine()?.trim() }
+                    }.getOrNull()
+                }
+            } else event
+            val showBatteryInfo = shouldShowBatteryInfo(props, format.onlyInCharge)
+            val batteryInfo = if (showBatteryInfo && props != null) MetricsHelper.buildBatteryInfoText(props, format) else ""
 
             return TextIconInfo(
+                style = format,
                 iconShow = showBatteryInfo && batteryInfo.isNotEmpty(),
                 iconText = batteryInfo
             )
         }
 
-        private fun shouldShowBatteryInfo(props: Properties?): Boolean {
+        private fun shouldShowBatteryInfo(props: Properties?, inCharge: Boolean): Boolean {
             if (!inCharge) {
                 return true
             }
@@ -1478,18 +1509,24 @@ object BatteryDetailIndicator : BaseHook() {
             }
         }
 
+        // The power_supply temp attribute is in tenths of a degree even below
+        // 10 degrees. Keep the existing magnitude convention for vendor paths.
+        private fun normalizeTemperature(raw: Float, battery: Boolean): Float? {
+            val magnitude = Math.abs(raw)
+            val celsius = when {
+                magnitude >= 1000f -> raw / 1000f
+                battery || magnitude >= 100f -> raw / 10f
+                else -> raw
+            }
+            return celsius.takeIf { it in -30f..150f }
+        }
+
         private fun readSingleTempFile(path: String): Float? {
             val line = runCatching {
                 File(path).bufferedReader().use { it.readLine()?.trim() }
             }.getOrNull() ?: return null
-            val rawVal = line.toFloatOrNull() ?: return null
-            val absVal = Math.abs(rawVal)
-            val tempC = when {
-                absVal >= 1000f -> rawVal / 1000f
-                absVal >= 100f -> rawVal / 10f
-                else -> rawVal
-            }
-            return if (tempC in -30f..150f) tempC else null
+            val raw = line.toFloatOrNull() ?: return null
+            return normalizeTemperature(raw, liveFormatting && path == BATTERY_TEMP_PATH)
         }
 
         private fun readMaxTempFromPaths(paths: List<String>): Float? {
@@ -1504,26 +1541,51 @@ object BatteryDetailIndicator : BaseHook() {
         }
 
         private fun readBatteryTemperature(props: Properties?): Float {
-            val tempProp = props?.getProperty(PROP_POWER_SUPPLY_TEMP)
-            val tempVal = if (!TextUtils.isEmpty(tempProp)) tempProp?.toIntOrNull() ?: 0 else 0
-            if (tempVal != 0) {
+            val tempVal = props?.getProperty(PROP_POWER_SUPPLY_TEMP)?.toIntOrNull()
+            if (tempVal != null && (liveFormatting || tempVal != 0)) {
                 return tempVal / 10f
             }
             return readSingleTempFile(BATTERY_TEMP_PATH) ?: 0f
         }
 
         private fun readShellTemperature(): Float? {
-            return readSingleTempFile(BOARD_SENSOR_TEMP_PATH)
+            return readSingleTempFile(BatteryDetailStyle.BOARD_SENSOR_TEMP_PATH)
                 ?: readMaxTempFromPaths(skinThermalZonePaths)
         }
 
-        private fun readCustomTemperature(): Float? {
+        // A few power_supply drivers omit attributes from uevent but expose
+        // the corresponding files. Only fill gaps in this worker's private
+        // sample; a real zero current (e.g. full charge) must not trigger I/O.
+        fun completeReadings(
+            event: Properties?,
+            format: BatteryDetailStyle,
+            read: (String) -> String?
+        ): Properties? {
+            val data = event ?: Properties()
+            if (data.getProperty(PROP_POWER_SUPPLY_CURRENT_NOW)?.toIntOrNull() == null) {
+                val current = read("current_now")?.toIntOrNull()
+                if (current != null) data.setProperty(PROP_POWER_SUPPLY_CURRENT_NOW, current.toString())
+                else if (event == null) return null
+            }
+            val needsVoltage = format.content == 2 || format.content == 4 || format.content == 5
+            if (needsVoltage && data.getProperty(PROP_POWER_SUPPLY_VOLTAGE_NOW)?.toFloatOrNull()?.isFinite() != true) {
+                val voltage = read("voltage_now")?.toIntOrNull()
+                if (voltage != null && voltage > 0) data.setProperty(PROP_POWER_SUPPLY_VOLTAGE_NOW, voltage.toString())
+                else if (event == null) return null
+            }
+            if (format.onlyInCharge && data.getProperty(PROP_POWER_SUPPLY_STATUS).isNullOrBlank()) {
+                read("status")?.let { data.setProperty(PROP_POWER_SUPPLY_STATUS, it) }
+            }
+            return data
+        }
+
+        private fun readCustomTemperature(customTempPath: String): Float? {
             val path = customTempPath.trim()
             if (path.isEmpty()) return null
             return readSingleTempFile(path)
         }
 
-        private fun formatTemperature(tempVal: Float): String {
+        private fun formatTemperature(tempVal: Float, tempDecimal: Boolean): String {
             return if (tempDecimal) {
                 String.format(Locale.getDefault(), "%.1f", tempVal)
             } else {
@@ -1536,35 +1598,33 @@ object BatteryDetailIndicator : BaseHook() {
             }
         }
 
-        private fun computeTemperature(props: Properties): String {
-            val tempC = when (tempSource) {
+        private fun computeTemperature(props: Properties, format: BatteryDetailStyle): String {
+            val tempC = when (format.tempSource) {
                 1 -> readMaxTempFromPaths(cpuThermalZonePaths)
                 2 -> readMaxTempFromPaths(gpuThermalZonePaths)
                 3 -> readShellTemperature()
-                4 -> readCustomTemperature()
+                4 -> readCustomTemperature(format.customTempPath)
                 else -> null
             } ?: readBatteryTemperature(props)
 
-            return formatTemperature(tempC)
+            return formatTemperature(tempC, format.tempDecimal)
         }
 
-        private fun computeCurrent(props: Properties): Pair<String, Int> {
-            val currentRatio = if (fixCurrentRatio) 1f else 1000f
-            val curProp = props.getProperty(PROP_POWER_SUPPLY_CURRENT_NOW)
-            val curReadVal = if (!TextUtils.isEmpty(curProp)) curProp.toIntOrNull() ?: 0 else 0
-            val signedRawCurr = -1 * Math.round(curReadVal / currentRatio)
-            val displayCurr = if (positive) Math.abs(signedRawCurr) else signedRawCurr
-            val currVal = if (Math.abs(displayCurr) > 999) {
-                String.format(Locale.getDefault(), "%.2f", displayCurr / 1000f)
+        private fun formatCurrent(raw: Int, positive: Boolean, hideUnit: Boolean): String {
+            val current = if (positive) Math.abs(raw) else raw
+            val amps = Math.abs(raw) > 999
+            val value = if (amps) {
+                String.format(Locale.getDefault(), "%.2f", current / 1000f)
             } else {
-                displayCurr.toString()
+                current.toString()
             }
-            return Pair(currVal, signedRawCurr)
+            if (hideUnit) return value
+            return value + if (amps) UNIT_A else UNIT_MA
         }
 
-        private fun computeWattage(props: Properties, signedRawCurr: Int): String {
+        private fun computeWattage(props: Properties, signedRawCurr: Int, wattPositive: Boolean): String {
             val voltProp = props.getProperty(PROP_POWER_SUPPLY_VOLTAGE_NOW)
-            val voltVal = if (!TextUtils.isEmpty(voltProp)) (voltProp.toFloatOrNull() ?: 0f) / 1000000f else 0f
+            val voltVal = (voltProp?.toFloatOrNull()?.takeIf { it.isFinite() } ?: 0f) / 1000000f
             var watt = (voltVal * signedRawCurr) / 1000f
             if (wattPositive) {
                 watt = Math.abs(watt)
@@ -1575,21 +1635,26 @@ object BatteryDetailIndicator : BaseHook() {
             return String.format(Locale.getDefault(), "%.2f", watt)
         }
 
-        fun buildBatteryInfoText(props: Properties): String {
-            val tempStr = computeTemperature(props) + if (hideUnit == 1 || hideUnit == 2) "" else UNIT_CELSIUS
-            val (currValue, rawCurr) = computeCurrent(props)
-            val preferred = if (Math.abs(rawCurr) > 999) UNIT_A else UNIT_MA
-            val currStr = currValue + if (hideUnit == 1 || hideUnit == 3) "" else preferred
-            val wattStr = computeWattage(props, rawCurr) + if (hideUnit == 1 || hideUnit == 3) "" else UNIT_WATT
-            val splitChar = if (singleRow) " " else "\n"
-
-            return when (content) {
-                1 -> if (reverseOrder) currStr + splitChar + tempStr else tempStr + splitChar + currStr
-                2 -> wattStr
-                3 -> currStr
-                4 -> if (reverseOrder) wattStr + splitChar + tempStr else tempStr + splitChar + wattStr
-                5 -> if (reverseOrder) wattStr + splitChar + currStr else currStr + splitChar + wattStr
-                else -> currStr
+        fun buildBatteryInfoText(props: Properties, format: BatteryDetailStyle): String {
+            // A current-only or power-only label must not poll thermal zones
+            // or an unused custom file. Both electrical values use one sample.
+            val rawCurr = format.currentMilliAmps(props.getProperty(PROP_POWER_SUPPLY_CURRENT_NOW)?.toIntOrNull() ?: 0)
+            val hideElectrical = format.hideUnit == 1 || format.hideUnit == 3
+            // The positive-current switch only affects the current label. Power always uses the signed sample.
+            fun current() = formatCurrent(rawCurr, format.positive, hideElectrical)
+            fun power() = computeWattage(props, rawCurr, format.wattPositive) + if (hideElectrical) "" else UNIT_WATT
+            fun temperature() = computeTemperature(props, format) +
+                if (format.hideUnit == 1 || format.hideUnit == 2) "" else UNIT_CELSIUS
+            fun pair(a: String, b: String): String {
+                val separator = if (format.singleRow) " " else "\n"
+                return if (format.reverseOrder) b + separator + a else a + separator + b
+            }
+            return when (format.content) {
+                1 -> pair(temperature(), current())
+                2 -> power()
+                4 -> pair(temperature(), power())
+                5 -> pair(current(), power())
+                else -> current()
             }
         }
     }
@@ -1761,9 +1826,14 @@ object BatteryDetailIndicator : BaseHook() {
                 ?: (iconView as? TextView) ?: return
             clearBlurEffect(iconView, iconTextView)
 
-            val isMultiLine = isMultiLineContent(content) && !singleRow
+            val format = style
+            val hasPair = isMultiLineContent(format.content)
+            val isMultiLine = hasPair && !format.singleRow
+            // Keep the small default when joining two readings. The OS4 right
+            // icon container can hide a clock-sized pair for lack of space.
+            val compactPair = liveFormatting && fromController && hasPair && !format.fontSizeEnable
             val res = mContext.resources
-            val styleId = if (isMultiLine) {
+            val styleId = if (isMultiLine || compactPair) {
                 res.getIdentifier(STYLE_NETWORK_SPEED_NUMBER, "style", PKG_SYSTEMUI)
                     .takeIf { it != 0 }
                     ?: res.getIdentifier(STYLE_CLOCK, "style", PKG_SYSTEMUI)
@@ -1779,26 +1849,27 @@ object BatteryDetailIndicator : BaseHook() {
                 syncColorWithClock(iconView)
             }
 
-            applyClockTypeface(iconTextView, bold)
+            applyClockTypeface(iconTextView, format.bold)
             iconTextView.includeFontPadding = false
 
             if (isMultiLine) {
                 iconTextView.isSingleLine = false
                 iconTextView.maxLines = 2
-                iconTextView.setLineSpacing(0f, lineSpacing * 0.05f)
+                iconTextView.setLineSpacing(0f, format.lineSpacing * 0.05f)
             } else {
                 iconTextView.isSingleLine = true
             }
 
-            if (fontSizeEnable) {
-                val setSize = if (isMultiLine) fontSize * 0.5f else fontSize.toFloat()
+            if (format.fontSizeEnable) {
+                // OS4 uses the same half-dp slider for every content and row mode.
+                val setSize = if (liveFormatting || isMultiLine) format.fontSize * 0.5f else format.fontSize.toFloat()
                 iconTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, setSize)
             }
 
-            val leftMarginPx = dp2px(leftMargin * 0.5f)
-            val rightMarginPx = dp2px(rightMargin * 0.5f)
-            val topMarginPx = if (verticalOffset != 40) {
-                dp2px((verticalOffset - 40) * 0.1f)
+            val leftMarginPx = dp2px(format.leftMargin * 0.5f)
+            val rightMarginPx = dp2px(format.rightMargin * 0.5f)
+            val topMarginPx = if (format.verticalOffset != 40) {
+                dp2px((format.verticalOffset - 40) * 0.1f)
             } else {
                 0
             }
@@ -1806,11 +1877,17 @@ object BatteryDetailIndicator : BaseHook() {
             iconTextView.translationX = 0f
             iconTextView.translationY = 0f
 
-            val hasFixedWidth = fixedWidth > 10
+            val hasFixedWidth = format.fixedWidth > 10
             lp.width = if (hasFixedWidth) {
-                (mContext.resources.displayMetrics.density * fixedWidth).toInt()
+                (mContext.resources.displayMetrics.density * format.fixedWidth).toInt()
             } else {
                 ViewGroup.LayoutParams.WRAP_CONTENT
+            }
+            // On OS4 the controller may fix the height to one icon even when
+            // it accepts WRAP_CONTENT for the width. Let the parent measure
+            // this custom label (including line spacing and top padding).
+            if (liveFormatting && fromController && lp.height > 0) {
+                lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
             }
             iconView.layoutParams = lp
 
@@ -1831,7 +1908,7 @@ object BatteryDetailIndicator : BaseHook() {
                 }
             }
 
-            iconTextView.gravity = when (align) {
+            iconTextView.gravity = when (format.align) {
                 2 -> Gravity.START or Gravity.CENTER_VERTICAL
                 4 -> Gravity.END or Gravity.CENTER_VERTICAL
                 else -> Gravity.CENTER

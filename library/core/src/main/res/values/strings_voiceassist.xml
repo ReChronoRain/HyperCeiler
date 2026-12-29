@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="voiceassist_wechat_screen_translation">Translate WeChat with Super XiaoAi</string>
+    <string name="voiceassist_wechat_screen_translation_desc">Manually translate ordinary WeChat pages only. Check for private content on screen before use. The all-apps option takes precedence.</string>
+</resources>

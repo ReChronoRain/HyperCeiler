@@ -24,11 +24,9 @@ import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.view.WindowInsets;
 import android.widget.FrameLayout;
-import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.core.view.ViewCompat;
 import androidx.core.widget.NestedScrollView;
 import androidx.fragment.app.Fragment;
 import androidx.preference.Preference;
@@ -37,11 +35,10 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.sevtinge.hyperceiler.R;
 import com.sevtinge.hyperceiler.about.controller.BgEffectController;
 import com.sevtinge.hyperceiler.about.widget.DeviceInfoCard;
-import com.sevtinge.hyperceiler.about.widget.DeviceNameCard;
 import com.sevtinge.hyperceiler.about.widget.VersionCard;
-import com.sevtinge.hyperceiler.about.widget.VersionNameCard;
 import com.sevtinge.hyperceiler.common.base.BasePreferenceFragment;
 import com.sevtinge.hyperceiler.common.log.AndroidLog;
+import com.sevtinge.hyperceiler.common.utils.Os4FeatureStatus;
 import com.sevtinge.hyperceiler.home.widget.SwitchManager;
 import com.sevtinge.hyperceiler.home.widget.SwitchView;
 import com.sevtinge.hyperceiler.ui.HomePageActivity;
@@ -65,8 +62,6 @@ public class AboutSettingsFragment extends BasePreferenceFragment
     implements View.OnScrollChangeListener {
 
     VersionCard mVersionCardView;
-    DeviceNameCard mDeviceNameCardView;
-    VersionNameCard mVersionNameCardView;
     DeviceInfoCard mDeviceInfoCardView;
 
     private int scrollValue = 0;
@@ -84,12 +79,9 @@ public class AboutSettingsFragment extends BasePreferenceFragment
 
     private View mVersionCardClickView;
 
-    private View mGridViewRoot;
     private SpringBackLayout SpringBack;
     private NestedScrollView scrollView;
     private View scrollLayout;
-
-    private TextView noteLyout;
 
     private ViewUtils.RelativePadding mViewInitPadding;
 
@@ -119,6 +111,8 @@ public class AboutSettingsFragment extends BasePreferenceFragment
         }
         if (mRootView == null) {
             mRootView = inflater.inflate(R.layout.about_settings, container, false);
+            // 退出首页时背景初始化可能提前结束，但父页面仍会分发边距。根视图一创建就保存原始值，避免空引用或重复累加。
+            mViewInitPadding = new ViewUtils.RelativePadding(mRootView);
 
             ViewGroup prefsContainer = mRootView.findViewById(R.id.prefs_container);
             View onCreateView = super.onCreateView(inflater, container, savedInstanceState);
@@ -127,9 +121,6 @@ public class AboutSettingsFragment extends BasePreferenceFragment
 
             setRecyclerViewPadding();
 
-            mGridViewRoot = mRootView.findViewById(R.id.device_params);
-            mGridViewRoot.setVisibility(View.GONE);
-
             scrollLayout = mRootView.findViewById(R.id.scroll_layout);
 
             mVersionCardClickView = mRootView.findViewById(R.id.version_card_click_view);
@@ -137,11 +128,8 @@ public class AboutSettingsFragment extends BasePreferenceFragment
             mVersionCardView = mRootView.findViewById(R.id.version_card_view);
             mVersionCardView.setCardClickView(mVersionCardClickView, getAppCompatActionBar().getActionBarView());
 
-            //mDeviceNameCardView = mRootView.findViewById(R.id.device_name_card_view);
-            //mVersionNameCardView = mRootView.findViewById(R.id.version_name_card_view);
             mDeviceInfoCardView = mRootView.findViewById(R.id.device_info_card_view);
 
-            //noteLyout = view.findViewById(R.id.disclaimer);
             scrollView = mRootView.findViewById(R.id.scrollview);
             SpringBack = mRootView.findViewById(R.id.springview);
 
@@ -204,7 +192,7 @@ public class AboutSettingsFragment extends BasePreferenceFragment
                 runOnUiThreadIfAlive(() -> {
                     if (mAuthor != null) {
                         mAuthor.setIcon(new BitmapDrawable(getResources(), bitmap));
-                        mAuthor.setTitle(name != null ? name : "Sevtinge");
+                        mAuthor.setTitle(Os4FeatureStatus.label(mAuthor.getKey(), name != null ? name : "Sevtinge"));
                     }
                 });
             } catch (Exception e) {
@@ -262,8 +250,10 @@ public class AboutSettingsFragment extends BasePreferenceFragment
 
                     if (h >= 700) {
                         ViewGroup.LayoutParams params = mVersionCardClickView.getLayoutParams();
-                        params.height = h;
-                        mVersionCardClickView.setLayoutParams(params);
+                        if (params.height != h) {
+                            params.height = h;
+                            mVersionCardClickView.setLayoutParams(params);
+                        }
                     }
                 });
             });
@@ -330,7 +320,7 @@ public class AboutSettingsFragment extends BasePreferenceFragment
     @Override
     public void onContentInsetChanged(Rect rect) {
         super.onContentInsetChanged(rect);
-        if (mRootView != null) {
+        if (rect != null && mRootView != null && mViewInitPadding != null) {
             ViewUtils.RelativePadding relativePadding = new ViewUtils.RelativePadding(mViewInitPadding);
             boolean isLayoutRtl = ViewUtils.isLayoutRtl(mRootView);
             relativePadding.start += isLayoutRtl ? rect.right : rect.left;
@@ -403,16 +393,14 @@ public class AboutSettingsFragment extends BasePreferenceFragment
     }
 
     private void setListViewPadding(RecyclerView recyclerView) {
-        if (mGridViewRoot != null && mGridViewRoot.getVisibility() == View.GONE) {
-            recyclerView.setPaddingRelative(
-                recyclerView.getPaddingStart(),
-                (int) (recyclerView.getPaddingTop() * 1.3f),
-                recyclerView.getPaddingEnd(),
-                (recyclerView.getPaddingBottom() / 3) + recyclerView.getResources().getDimensionPixelOffset(R.dimen.switch_view_height) + recyclerView.getResources().getDimensionPixelOffset(R.dimen.switch_view_margin_bottom)
-            );
-        } else {
-            recyclerView.setPaddingRelative(recyclerView.getPaddingStart(), 0, recyclerView.getPaddingEnd(), 0);
-        }
+        var res = recyclerView.getResources();
+        recyclerView.setPaddingRelative(
+            recyclerView.getPaddingStart(),
+            (int) (recyclerView.getPaddingTop() * 1.3f),
+            recyclerView.getPaddingEnd(),
+            recyclerView.getPaddingBottom() / 3 + res.getDimensionPixelOffset(R.dimen.switch_view_height)
+                + res.getDimensionPixelOffset(R.dimen.switch_view_margin_bottom)
+        );
     }
 
     private void setShadowEffect() {
@@ -439,8 +427,6 @@ public class AboutSettingsFragment extends BasePreferenceFragment
     }
 
     private void initCardView() {
-        //mCards.add(mDeviceNameCardView);
-        //mCards.add(mVersionNameCardView);
         mCards.add(mDeviceInfoCardView);
         mVersionCardView.refreshUpdateStatus(getAppCompatActionBar().getTitleView(0), mBgEffectView);
         mVersionCardView.refreshVersionName();
@@ -469,12 +455,6 @@ public class AboutSettingsFragment extends BasePreferenceFragment
         if (context == null) {
             return;
         }
-        mViewInitPadding = new ViewUtils.RelativePadding(
-            ViewCompat.getPaddingStart(mRootView),
-            mRootView.getPaddingTop(),
-            ViewCompat.getPaddingEnd(mRootView),
-            mRootView.getPaddingBottom()
-        );
         setContentViewPadding();
         if (mBgEffectView == null && mContentView != null) {
             mBgEffectView = LayoutInflater.from(context).inflate(R.layout.app_about_bg, mContentView, false);
@@ -667,6 +647,7 @@ public class AboutSettingsFragment extends BasePreferenceFragment
         mBgEffectController = null;
         mContentView = null;
         mRootView = null;
+        mViewInitPadding = null;
         unregisterNetworkCallback();
         executor.shutdownNow();
     }

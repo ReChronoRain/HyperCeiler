@@ -68,6 +68,9 @@ class MobilePublicHookV : BaseHook() {
         const val STATE_FLOW_PREFIX = "MobilePublicHookV.flow."
     }
 
+    @Volatile
+    private var roamingGettersInstalled = false
+
     private val visibilityFlows = ConcurrentHashMap<Int, Any>()
 
     @Volatile
@@ -87,6 +90,28 @@ class MobilePublicHookV : BaseHook() {
         }
     }
 
+    // OS4 wraps both roaming flags in ChannelFlowTransformLatest. The binder
+    // collects a Boolean from each public Flow getter, not from the backing fields.
+    @Suppress("TooGenericExceptionCaught")
+    private fun installRoamingGetters() {
+        val owner = loadClass("com.android.systemui.statusbar.pipeline.mobile.ui.viewmodel.MiuiMobileIconVMImpl")
+        val hidden = newStateFlow(false)
+        val getters = listOf("getSmallRoamVisible", "getMobileRoamVisible").map { name ->
+            owner.getDeclaredMethod(name).also {
+                check(!java.lang.reflect.Modifier.isStatic(it.modifiers))
+                check(it.returnType.name == "kotlinx.coroutines.flow.Flow" && it.returnType.isInstance(hidden))
+            }
+        }
+        val first = checkNotNull(getters[0].createHook { returnConstant(hidden) })
+        try {
+            checkNotNull(getters[1].createHook { returnConstant(hidden) })
+            roamingGettersInstalled = true
+        } catch (failure: Throwable) {
+            try { first.unhook() } catch (rollback: Throwable) { failure.addSuppressed(rollback) }
+            throw failure
+        }
+    }
+
     /**
      * OS4 (Android 17): MiuiCellularIconVM 改为无参构造 + 字段赋值，
      * 构造回调时字段尚未赋值，无法在构造时替换。
@@ -95,6 +120,11 @@ class MobilePublicHookV : BaseHook() {
      */
     @RequiresPermission(allOf = [Manifest.permission.ACCESS_NETWORK_STATE, Manifest.permission.READ_PHONE_STATE])
     private fun hookOs4Visibility() {
+        if (hideRoaming) {
+            runCatching { installRoamingGetters() }.onFailure {
+                XposedLog.w(TAG, lpparam.packageName, "Mobile roaming getters unavailable: ${it.message}")
+            }
+        }
         if (hideIndicator) {
             runCatching {
                 val hidden = newStateFlow(false)
@@ -170,7 +200,7 @@ class MobilePublicHookV : BaseHook() {
                 cellularIcon.setObjectField("inOutVisible", newReadonlyStateFlow(false))
             }
         }
-        if (hideRoaming) {
+        if (hideRoaming && !roamingGettersInstalled) {
             // 新版 MiuiCellularIconVM 中 *RoamVisible 字段类型为
             // FlowKt__ZipKt$combine$$inlined$combineUnsafe$FlowKt__ZipKt$1
             // （combine 产生的匿名 Flow），直接 setObjectField 会抛

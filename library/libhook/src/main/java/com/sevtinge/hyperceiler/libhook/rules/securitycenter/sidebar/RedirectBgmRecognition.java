@@ -76,8 +76,7 @@ public class RedirectBgmRecognition extends BaseHook {
 
         XposedLog.i(TAG, getPackageName(),
             "BGM redirect initialized: instrumentationHooks=" + instrumentationHooks
-                + ", activityTaskManagerHooks=" + binderHooks
-                + ", target=" + PrefsBridge.getString(PREF_TARGET_ACTIVITY, ""));
+                + ", activityTaskManagerHooks=" + binderHooks);
     }
 
     private int hookActivityTaskManagerBinder(IMethodHook redirectHook) {
@@ -110,8 +109,6 @@ public class RedirectBgmRecognition extends BaseHook {
                 continue;
             }
 
-            XposedLog.i(TAG, getPackageName(),
-                "Observed BGM radar request: data=" + intent.getData());
             String target = PrefsBridge.getString(PREF_TARGET_ACTIVITY, "");
             if (target == null || TextUtils.isEmpty(target.trim())) {
                 return;
@@ -120,7 +117,7 @@ public class RedirectBgmRecognition extends BaseHook {
             ComponentName targetComponent = ComponentName.unflattenFromString(target.trim());
             if (targetComponent == null) {
                 XposedLog.w(TAG, getPackageName(),
-                    "Invalid BGM recognition target component: " + target);
+                    "Invalid BGM recognition target component");
                 return;
             }
 
@@ -129,9 +126,6 @@ public class RedirectBgmRecognition extends BaseHook {
             Intent redirectedIntent = new Intent().setComponent(targetComponent);
             redirectedIntent.addFlags(intent.getFlags() & Intent.FLAG_ACTIVITY_NEW_TASK);
             args[i] = redirectedIntent;
-            XposedLog.i(TAG, getPackageName(),
-                "Redirect BGM recognition request to "
-                    + targetComponent.flattenToShortString());
             return;
         }
     }

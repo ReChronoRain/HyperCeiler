@@ -28,9 +28,9 @@ import android.content.Context;
 import android.content.DialogInterface;
 import android.view.View;
 
-import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
 import com.sevtinge.hyperceiler.common.utils.shell.ShellInit;
 import com.sevtinge.hyperceiler.core.R;
+import com.sevtinge.hyperceiler.libhook.safecrash.CrashScope;
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.tool.AppsTool;
 import com.sevtinge.hyperceiler.view.RestartAlertDialog;
 
@@ -146,11 +146,7 @@ public class DialogHelper {
      */
     private static void clearSafeModeState() {
         ShellInit.getShell().run("setprop persist.service.hyperceiler.crash.report \"\"").sync();
-        PrefsBridge.removeByApp("prefs_key_system_ui_safe_mode_enable");
-        PrefsBridge.removeByApp("prefs_key_home_safe_mode_enable");
-        PrefsBridge.removeByApp("prefs_key_system_settings_safe_mode_enable");
-        PrefsBridge.removeByApp("prefs_key_security_center_safe_mode_enable");
-        PrefsBridge.removeByApp("prefs_key_demo_safe_mode_enable");
+        CrashScope.clearAllSafeModeConfigsByApp();
     }
 
     public static void showSafeModeDialog(Context context, String msg) {

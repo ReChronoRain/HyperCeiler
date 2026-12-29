@@ -26,12 +26,14 @@ import android.content.Context
 import android.content.DialogInterface
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.res.Configuration
 import android.content.res.Resources
 import android.os.BatteryManager
 import android.os.Bundle
 import android.os.Message
 import android.widget.Toast
 import com.sevtinge.hyperceiler.common.log.XposedLog
+import com.sevtinge.hyperceiler.libhook.BuildConfig
 import com.sevtinge.hyperceiler.libhook.R
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.tool.AppsTool
@@ -65,6 +67,21 @@ object MoreBatteryInfoNew : BaseHook() {
         fullCapacityMethod?.let { it.isAccessible = true }
         designCapacityMethod?.let { it.isAccessible = true }
 
+        // The formatter moved from ChargeProtectFragment$c.d() in 13.5.8 to
+        // ChargeProtectFragment$d.c() in 13.8.1. Both call the same plural resource API.
+        val handlerName = chargeHandlerClass?.name ?: return true
+        chargeCountCallbacks = optionalMemberList("TodayChargeCountCallbacks.$handlerName") { bridge ->
+            bridge.findMethod {
+                matcher {
+                    declaredClass = handlerName
+                    modifiers = Modifier.PRIVATE
+                    paramCount = 0
+                    returnType = "void"
+                    addInvoke("Landroid/content/res/Resources;->getQuantityString(II[Ljava/lang/Object;)Ljava/lang/String;")
+                    addInvoke("Lmiuix/preference/TextPreference;->setText(Ljava/lang/String;)V")
+                }
+            }
+        }
         return true
     }
 
@@ -147,8 +164,11 @@ object MoreBatteryInfoNew : BaseHook() {
 
     private const val CHARGE_PROTECT_FRAGMENT_CLASS =
         "com.miui.powercenter.nightcharge.ChargeProtectFragment"
-    private const val CHARGE_PROTECT_HANDLER_CLASS =
-        "com.miui.powercenter.nightcharge.ChargeProtectFragment\$d"
+    private val chargeHandlerClass by lazy {
+        ChargeInfoRefresh.selectHandler(listOf("c", "d").mapNotNull {
+            findClassIfExists("$CHARGE_PROTECT_FRAGMENT_CLASS\$$it")
+        })
+    }
     private const val BATTERY_HEALTH_KEY = "reference_battery_health"
     private const val CURRENT_TEMP_KEY = "reference_current_temp"
     private const val TODAY_CHARGE_KEY = "reference_toady_charge_time"
@@ -195,6 +215,15 @@ object MoreBatteryInfoNew : BaseHook() {
         "$BATTERY_SYSFS_DIR/first_usage_date",
         "$BATTERY_BMS_SYSFS_DIR/first_usage_date"
     )
+    private val VOLTAGE_PATHS = listOf(
+        "$BATTERY_SYSFS_DIR/voltage_now",
+        "$BATTERY_BMS_SYSFS_DIR/voltage_now"
+    )
+    private val SOH_PATHS = listOf(
+        "$BATTERY_SYSFS_DIR/soh",
+        "/sys/class/power_supply/mtk-gauge/soh",
+        "$BATTERY_BMS_SYSFS_DIR/soh"
+    )
     private val CYCLE_COUNT_PATHS = listOf(
         "$BATTERY_SYSFS_DIR/cycle_count",
         "/sys/class/power_supply/mtk-gauge/cycle_count",
@@ -225,6 +254,7 @@ object MoreBatteryInfoNew : BaseHook() {
         DAYS_TO_FULL_CHARGE_KEY
     )
 
+    private var rowConfiguration: Configuration? = null
     private var batteryInfoCategory: Any? = null
     private var batteryHealthPreference: Any? = null
     private var productionDatePreference: Any? = null
@@ -243,6 +273,7 @@ object MoreBatteryInfoNew : BaseHook() {
     private var currentTempPreference: Any? = null
     private var daysToFullChargePreference: Any? = null
     private var batteryFragment: Any? = null
+    private var chargeCountCallbacks = emptyList<Method>()
 
     @SuppressLint("StaticFieldLeak")
     private var batteryContext: Context? = null
@@ -282,10 +313,27 @@ object MoreBatteryInfoNew : BaseHook() {
         val fragmentClass = findClassIfExists(CHARGE_PROTECT_FRAGMENT_CLASS) ?: return
         val preferenceClass = findClassIfExists("androidx.preference.Preference")
 
+        // 页面销毁时只释放本页的观察器，热重载时使全部旧回调失效。
+        registerHotReloadCleanup {
+            pageAccess = null
+            clearCapturedPreferences()
+        }
+        if (fragmentClass.declaredMethods.any { it.name == "onDestroy" && it.parameterCount == 0 }) {
+            runCatching {
+                fragmentClass.interceptHookMethod("onDestroy") { chain ->
+                    if (batteryFragment === chain.thisObject) clearCapturedPreferences()
+                    chain.proceed()
+                }
+                // 只在能拦截销毁且具备完整可见性接口时使用定时更新。
+                if (android.os.Build.VERSION.SDK_INT >= 37) pageAccess = PageAccess(fragmentClass)
+            }.onFailure { debugCallbackError("Release battery preferences", it) }
+        }
+
         runCatching {
             fragmentClass.interceptHookMethod("onCreatePreferences", Bundle::class.java, String::class.java) { chain ->
                 clearCapturedPreferences()
                 val result = chain.proceed()
+                if (BuildConfig.DEBUG) android.util.Log.i("HCTargetPath", "BATTERY_PAGE_V4")
                 captureBatteryPreferences(chain.thisObject)
                 refreshDynamicBatteryRows()
                 result
@@ -364,31 +412,47 @@ object MoreBatteryInfoNew : BaseHook() {
     }
 
     private fun hookChargeProtectHandler() {
-        val handlerClass = findClassIfExists(CHARGE_PROTECT_HANDLER_CLASS) ?: return
+        val handlerClass = chargeHandlerClass ?: return
 
         runCatching {
+            val refresh = ChargeInfoRefresh(handlerClass, chargeCountCallbacks)
             handlerClass.interceptHookMethod("handleMessage", Message::class.java) { chain ->
                 val result = chain.proceed()
-                val handler = chain.thisObject
-                if (handler != null) {
-                    runCatching {
-                        handler.callMethod("a")
-                    }.onFailure {
-                        XposedLog.e(TAG, packageName, "Refresh callback failed: a()", it)
-                    }
-                    runCatching {
-                        handler.callMethod("b")
-                    }.onFailure {
-                        XposedLog.e(TAG, packageName, "Refresh callback failed: b()", it)
-                    }
+                val handler = chain.thisObject ?: return@interceptHookMethod result
+                val message = chain.getArg(0) as? Message ?: return@interceptHookMethod result
+                val fragment = batteryFragment ?: return@interceptHookMethod result
+                if (!refresh.isCurrent(handler, fragment)) return@interceptHookMethod result
+                if (runCatching { fragment.callMethod("getActivity") }.getOrNull() == null) {
+                    return@interceptHookMethod result
+                }
+                runCatching {
+                    // The ROM populates either dates/cycles or temperature/count. We keep
+                    // both sets of rows, so fill only what the original handler left blank.
+                    refresh.fillMissing(handler, message.what, message.obj,
+                        showTemperature = { label ->
+                            if (isEmptyRow(currentTempPreference)) setPreferenceText(currentTempPreference, label)
+                        },
+                        needsChargeCount = { isEmptyRow(todayChargePreference) }
+                    )
+                }.onFailure {
+                    XposedLog.e(TAG, packageName, "Failed to populate retained charge rows", it)
+                }
+                if (message.what == 1 || message.what == 2) {
                     refreshDynamicBatteryRows()
                 }
                 result
             }
         }.onFailure {
             XposedLog.e(TAG,
-                packageName, "Failed to hook $CHARGE_PROTECT_HANDLER_CLASS#handleMessage", it)
+                packageName, "Failed to hook ${handlerClass.name}#handleMessage", it)
         }
+    }
+
+    private fun isEmptyRow(preference: Any?): Boolean {
+        if (preference == null) return false
+        return runCatching {
+            (preference.callMethod(METHOD_GET_TEXT) as? CharSequence).isNullOrBlank()
+        }.getOrDefault(false)
     }
 
     private fun captureBatteryPreferences(fragment: Any?) {
@@ -428,6 +492,18 @@ object MoreBatteryInfoNew : BaseHook() {
         daysToFullChargePreference = findPreferenceByKey(DAYS_TO_FULL_CHARGE_KEY)
     }
 
+    private fun newBatteryRow(context: Context, key: String): Any? {
+        val cls = findClassIfExists("miuix.preference.TextPreference") ?: return null
+        val row = runCatching { newInstance(cls, context) }
+            .recoverCatching { newInstance(cls, context, null) }
+            .getOrElse {
+                XposedLog.e(TAG, packageName, "Unable to create TextPreference for $key", it)
+                return null
+            }
+        runCatching { row.callMethod(METHOD_SET_KEY, key) }
+        return row
+    }
+
     private fun updateOrEnsurePref(
         existing: Any?,
         category: Any,
@@ -436,14 +512,28 @@ object MoreBatteryInfoNew : BaseHook() {
         title: String,
         order: Int
     ): Any? {
+        val row = existing ?: newBatteryRow(context, key) ?: return null
+        val schedule = key == DAYS_TO_FULL_CHARGE_KEY
+        runCatching { row.callMethod(METHOD_SET_TITLE, title) }
+        runCatching { row.callMethod(METHOD_SET_ORDER, order) }
+        if (existing == null || schedule) {
+            runCatching { row.callMethod(METHOD_SET_CLICKABLE, schedule) }
+            runCatching { row.callMethod(METHOD_SET_TOUCH_ANIM, schedule) }
+        }
+        if (schedule) {
+            runCatching { row.callMethod(METHOD_SET_SELECTABLE, true) }
+            runCatching { row.callMethod(METHOD_SET_SHOW_RIGHT_ARROW, true) }
+            batteryFragment?.let { owner ->
+                runCatching { row.callMethod(METHOD_SET_ON_PREF_CLICK, owner) }
+            }
+        }
         if (existing == null) {
-            return ensureTextPreference(category, context, key, title, order)
+            runCatching { category.callMethod(METHOD_ADD_PREFERENCE, row) }.onFailure {
+                XposedLog.e(TAG, packageName, "Failed to add dynamic preference $key", it)
+                return null
+            }
         }
-        runCatching {
-            existing.callMethod(METHOD_SET_TITLE, title)
-            existing.callMethod(METHOD_SET_ORDER, order)
-        }
-        return existing
+        return row
     }
 
     private fun setPrefOrder(pref: Any?, order: Int) {
@@ -455,6 +545,10 @@ object MoreBatteryInfoNew : BaseHook() {
     private fun ensureDynamicBatteryPreferences(modRes: Resources) {
         val category = batteryInfoCategory ?: return
         val context = batteryContext ?: return
+
+        // Titles, order and listeners belong to the screen. Telemetry still refreshes every time.
+        val configuration = modRes.configuration
+        if (rowConfiguration == configuration) return
 
         designCapacityPreference = updateOrEnsurePref(
             designCapacityPreference, category, context, DESIGN_CAPACITY_KEY,
@@ -496,14 +590,22 @@ object MoreBatteryInfoNew : BaseHook() {
             technologyPreference, category, context, TECHNOLOGY_KEY,
             modRes.getString(R.string.security_center_battery_technology), 110
         )
-        daysToFullChargePreference = updateOrEnsureDaysToFullPref(
-            category, context, modRes, 150
+        daysToFullChargePreference = updateOrEnsurePref(
+            daysToFullChargePreference, category, context, DAYS_TO_FULL_CHARGE_KEY,
+            modRes.getString(R.string.security_center_battery_days_to_full_charge), 150
         )
 
         setPrefOrder(currentTempPreference, 80)
         setPrefOrder(todayChargePreference, 120)
         setPrefOrder(firstUseDatePreference, 130)
         setPrefOrder(productionDatePreference, 140)
+
+        // A failed insertion must still be retried on the next handler update.
+        rowConfiguration = if (designCapacityPreference != null && fullCapacityPreference != null &&
+            maxCapacityPreference != null && cycleCountPreference != null && statusPreference != null &&
+            currentNowPreference != null && voltagePreference != null && timeToFullPreference != null &&
+            capacityLevelPreference != null && technologyPreference != null && daysToFullChargePreference != null
+        ) Configuration(configuration) else null
     }
 
     private fun refreshDynamicBatteryRows() {
@@ -516,7 +618,7 @@ object MoreBatteryInfoNew : BaseHook() {
             context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         }.getOrNull()
         val batteryManager = runCatching {
-            context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+            context.getSystemService(BatteryManager::class.java)
         }.getOrNull()
 
         updateDatePreference(
@@ -524,7 +626,7 @@ object MoreBatteryInfoNew : BaseHook() {
             resolveBatteryDateText(
                 officialMethod = manufacturingDateMethod,
                 fallbackProperty = BATTERY_PROPERTY_MANUFACTURING_DATE,
-                context = context,
+                batteryManager = batteryManager,
                 label = "production"
             )
         )
@@ -534,7 +636,7 @@ object MoreBatteryInfoNew : BaseHook() {
             resolveBatteryDateText(
                 officialMethod = firstUsageDateMethod,
                 fallbackProperty = BATTERY_PROPERTY_FIRST_USAGE_DATE,
-                context = context,
+                batteryManager = batteryManager,
                 label = "first use"
             )
         )
@@ -552,20 +654,18 @@ object MoreBatteryInfoNew : BaseHook() {
             formatCapacityText(rawFullCapacity, modRes)
         )
 
-        setPreferenceText(
-            maxCapacityPreference,
-            resolveMaxCapacityText(rawDesignCapacity, rawFullCapacity)
-        )
+        val ratio = capacityPercent(rawDesignCapacity, rawFullCapacity)
+        // Only consult sysfs if a row needs the fallback. Never reuse telemetry across refreshes.
+        val fallbackSoh = if (ratio == null) readFirstNumber(SOH_PATHS, maximum = 100) else null
+        val maxCapacity = ratio ?: fallbackSoh
+        setPreferenceText(maxCapacityPreference, maxCapacity?.let { "$it%" } ?: CAPACITY_EMPTY_TEXT)
 
-        val cycleCountText = resolveCycleCountText(batteryIntent, batteryManager)
+        val cycleCountText = resolveCycleCountText(batteryIntent)
         setPreferenceText(cycleCountPreference, cycleCountText)
 
-        updateBatteryHealthText(rawDesignCapacity, rawFullCapacity)
+        updateBatteryHealthText(ratio, fallbackSoh)
 
-        setPreferenceText(
-            voltagePreference,
-            resolveVoltageText(batteryIntent)
-        )
+        showReading(voltagePreference, resolveVoltageText(batteryIntent))
 
         setPreferenceText(
             technologyPreference,
@@ -577,10 +677,10 @@ object MoreBatteryInfoNew : BaseHook() {
             resolveStatusText(batteryIntent, modRes)
         )
 
-        setPreferenceText(
-            currentNowPreference,
-            resolveCurrentNowText(batteryManager)
-        )
+        // 旧版没有可用窗口时仍使用原来的单次刷新。
+        if (currentNowPreference != null && !ensureCurrentUpdates(batteryManager)) {
+            showReading(currentNowPreference, resolveCurrentNowText(batteryManager))
+        }
 
         setPreferenceText(
             capacityLevelPreference,
@@ -598,97 +698,6 @@ object MoreBatteryInfoNew : BaseHook() {
             null
         }
         updateDatePreference(daysToFullChargePreference, daysToFullText)
-    }
-
-    private fun ensureTextPreference(
-        category: Any,
-        context: Context,
-        key: String,
-        title: String,
-        order: Int
-    ): Any? {
-        val textPreferenceClass =
-            findClassIfExists("miuix.preference.TextPreference") ?: return null
-
-        val textPreference: Any? = try {
-            newInstance(textPreferenceClass, context)
-        } catch (_: Throwable) {
-            try {
-                newInstance(textPreferenceClass, context, null)
-            } catch (_: Throwable) {
-                XposedLog.e(TAG, packageName, "Unable to create TextPreference for $key")
-                null
-            }
-        }
-
-        if (textPreference == null) return null
-
-        runCatching { textPreference.callMethod(METHOD_SET_KEY, key) }
-        runCatching { textPreference.callMethod(METHOD_SET_TITLE, title) }
-        runCatching { textPreference.callMethod(METHOD_SET_CLICKABLE, false) }
-        runCatching { textPreference.callMethod(METHOD_SET_TOUCH_ANIM, false) }
-        runCatching { textPreference.callMethod(METHOD_SET_ORDER, order) }
-
-        runCatching {
-            category.callMethod(METHOD_ADD_PREFERENCE, textPreference)
-        }.onFailure {
-            XposedLog.e(TAG, packageName, "Failed to add dynamic preference $key", it)
-        }
-        return textPreference
-    }
-
-    private fun updateOrEnsureDaysToFullPref(
-        category: Any,
-        context: Context,
-        modRes: Resources,
-        order: Int
-    ): Any? {
-        val existing = daysToFullChargePreference
-        val title = modRes.getString(R.string.security_center_battery_days_to_full_charge)
-        if (existing != null) {
-            runCatching {
-                existing.callMethod(METHOD_SET_TITLE, title)
-                existing.callMethod(METHOD_SET_ORDER, order)
-                existing.callMethod(METHOD_SET_CLICKABLE, true)
-                existing.callMethod(METHOD_SET_SELECTABLE, true)
-                existing.callMethod(METHOD_SET_TOUCH_ANIM, true)
-                existing.callMethod(METHOD_SET_SHOW_RIGHT_ARROW, true)
-                batteryFragment?.let { existing.callMethod(METHOD_SET_ON_PREF_CLICK, it) }
-            }
-            return existing
-        }
-
-        val textPreferenceClass =
-            findClassIfExists("miuix.preference.TextPreference") ?: return null
-
-        val textPreference = try {
-            newInstance(textPreferenceClass, context)
-        } catch (_: Throwable) {
-            try {
-                newInstance(textPreferenceClass, context, null)
-            } catch (_: Throwable) {
-                XposedLog.e(TAG, packageName, "Unable to create TextPreference for $DAYS_TO_FULL_CHARGE_KEY")
-                null
-            }
-        }
-
-        if (textPreference == null) return null
-
-        runCatching { textPreference.callMethod(METHOD_SET_KEY, DAYS_TO_FULL_CHARGE_KEY) }
-        runCatching { textPreference.callMethod(METHOD_SET_TITLE, title) }
-        runCatching { textPreference.callMethod(METHOD_SET_CLICKABLE, true) }
-        runCatching { textPreference.callMethod(METHOD_SET_SELECTABLE, true) }
-        runCatching { textPreference.callMethod(METHOD_SET_TOUCH_ANIM, true) }
-        runCatching { textPreference.callMethod(METHOD_SET_SHOW_RIGHT_ARROW, true) }
-        runCatching { textPreference.callMethod(METHOD_SET_ORDER, order) }
-        runCatching { batteryFragment?.let { textPreference.callMethod(METHOD_SET_ON_PREF_CLICK, it) } }
-
-        runCatching {
-            category.callMethod(METHOD_ADD_PREFERENCE, textPreference)
-        }.onFailure {
-            XposedLog.e(TAG, packageName, "Failed to add dynamic preference $DAYS_TO_FULL_CHARGE_KEY", it)
-        }
-        return textPreference
     }
 
     private fun isAlwaysProtectMode(context: Context): Boolean {
@@ -836,14 +845,14 @@ object MoreBatteryInfoNew : BaseHook() {
     private fun resolveBatteryDateText(
         officialMethod: Method?,
         fallbackProperty: Int,
-        context: Context,
+        batteryManager: BatteryManager?,
         label: String
     ): String? {
         val officialCandidate = (callDexKitStaticValue(officialMethod) as? String)?.trim()
         val officialFormatted = formatBatteryDateCandidate(officialCandidate)
         if (!officialFormatted.isNullOrBlank()) return officialFormatted
 
-        val fallbackSeconds = readBatteryManagerDateSeconds(context, fallbackProperty)
+        val fallbackSeconds = readBatteryManagerDateSeconds(batteryManager, fallbackProperty)
         val fallbackCandidate = fallbackSeconds?.let { secondsToYyyyMMdd(it) }
         val fallbackFormatted = formatBatteryDateCandidate(fallbackCandidate)
         if (!fallbackFormatted.isNullOrBlank()) return fallbackFormatted
@@ -881,17 +890,8 @@ object MoreBatteryInfoNew : BaseHook() {
         }
     }
 
-    private fun readBatteryManagerDateSeconds(context: Context, propertyId: Int): Long? {
-        return try {
-            val batteryManager = context.getSystemService(BatteryManager::class.java)
-            if (batteryManager != null) {
-                val value = batteryManager.getLongProperty(propertyId)
-                if (value > 0) value else null
-            } else null
-        } catch (_: Throwable) {
-            null
-        }
-    }
+    private fun readBatteryManagerDateSeconds(batteryManager: BatteryManager?, propertyId: Int): Long? =
+        runCatching { batteryManager?.getLongProperty(propertyId)?.takeIf { it > 0 } }.getOrNull()
 
     private fun secondsToYyyyMMdd(seconds: Long): String? {
         if (seconds <= 0) {
@@ -909,14 +909,11 @@ object MoreBatteryInfoNew : BaseHook() {
         sysfsPaths: List<String>
     ): Long? {
         val rawCapacity = when (val value = callDexKitStaticValue(method)) {
-            is Int -> value.toLong()
-            is Long -> value
             is Number -> value.toLong()
             is String -> value.toLongOrNull()
             else -> null
-        } ?: readFirstPositiveNumber(sysfsPaths)?.toLong()
-
-        return if (rawCapacity != null && rawCapacity > 0) rawCapacity else null
+        }
+        return rawCapacity?.takeIf { it > 0 } ?: readFirstNumber(sysfsPaths)?.toLong()
     }
 
     private fun formatCapacityText(rawCapacity: Long?, modRes: Resources): String {
@@ -930,31 +927,15 @@ object MoreBatteryInfoNew : BaseHook() {
         }
     }
 
-    private fun resolveMaxCapacityText(rawDesign: Long?, rawFull: Long?): String {
-        val design = rawDesign ?: 0L
-        val full = rawFull ?: 0L
-        if (design > 0L && full > 0L) {
-            val ratio = (full.toDouble() / design.toDouble()) * 100.0
-            val percent = if (ratio > 100.0) 100.0 else ratio
-            val rounded = kotlin.math.round(percent).toInt()
-            return "$rounded%"
-        }
-        val soh = readFirstLine("$BATTERY_SYSFS_DIR/soh")
-            ?: readFirstLine("$BATTERY_BMS_SYSFS_DIR/soh")
-        val sohInt = soh?.trim()?.toIntOrNull()
-        if (sohInt != null && sohInt > 0) {
-            return "$sohInt%"
-        }
-        return CAPACITY_EMPTY_TEXT
+    private fun capacityPercent(design: Long?, full: Long?): Int? {
+        if (design == null || full == null || design <= 0 || full <= 0) return null
+        return kotlin.math.round(full.toDouble() / design * 100.0).toInt().coerceAtMost(100)
     }
 
     private fun resolveVoltageText(batteryIntent: Intent?): String {
         var voltage = batteryIntent?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1) ?: -1
         if (voltage <= 0) {
-            voltage = readFirstPositiveNumber(listOf(
-                "$BATTERY_SYSFS_DIR/voltage_now",
-                "$BATTERY_BMS_SYSFS_DIR/voltage_now"
-            ))?.let { if (it > 100000) it / 1000 else it } ?: -1
+            voltage = readFirstNumber(VOLTAGE_PATHS)?.let { if (it > 100000) it / 1000 else it } ?: -1
         }
         return if (voltage > 0) "$voltage mV" else CAPACITY_EMPTY_TEXT
     }
@@ -984,20 +965,97 @@ object MoreBatteryInfoNew : BaseHook() {
         }
     }
 
+    // 一代挂钩只校验一次公开签名，采样期间不重复按名字查找方法。
+    private class PageAccess(type: Class<*>) {
+        val activity = type.getMethod("getActivity")
+        val view = type.getMethod("getView")
+        val resumed = type.getMethod("isResumed")
+
+        init {
+            check(Activity::class.java.isAssignableFrom(activity.returnType))
+            check(android.view.View::class.java.isAssignableFrom(view.returnType))
+            check(resumed.returnType == Boolean::class.javaPrimitiveType)
+        }
+    }
+
+    @Volatile private var pageAccess: PageAccess? = null
+    private var currentUpdates: ChargeCurrentUpdates? = null
+
+    private fun showReading(row: Any?, value: String) {
+        if (row == null) return
+        if (runCatching { row.callMethod(METHOD_GET_TEXT)?.toString() }.getOrNull() != value) {
+            setPreferenceText(row, value)
+        }
+    }
+
+    @Synchronized
+    private fun ensureCurrentUpdates(manager: BatteryManager?): Boolean {
+        val access = pageAccess ?: return false
+        if (currentUpdates != null) return true
+        val fragment = batteryFragment ?: return false
+        val activity = runCatching { access.activity.invoke(fragment) as? Activity }.getOrNull() ?: return false
+        if (activity.isFinishing || activity.isDestroyed) return false
+        var firstSample = true
+        var firstVoltage = true
+        val updates = ChargeCurrentUpdates(
+            window = activity.window?.decorView ?: return false,
+            visible = {
+                val view = access.view.invoke(fragment) as? android.view.View
+                batteryFragment === fragment && currentNowPreference != null &&
+                    !activity.isFinishing && !activity.isDestroyed &&
+                    view != null && view.isAttachedToWindow && view.isShown &&
+                    access.resumed.invoke(fragment) == true
+            },
+            read = { resolveCurrentNowText(manager) },
+            display = {
+                if (batteryFragment === fragment) {
+                    showReading(currentNowPreference, it)
+                    if (BuildConfig.DEBUG && firstSample) {
+                        firstSample = false
+                        android.util.Log.i("HCTargetPath", "BATTERY_SAMPLE_V4")
+                    }
+                }
+            },
+            displayVoltage = {
+                if (batteryFragment === fragment) {
+                    showReading(voltagePreference, "$it mV")
+                    if (BuildConfig.DEBUG && firstVoltage) {
+                        firstVoltage = false
+                        android.util.Log.i("HCTargetPath", "BATTERY_VOLTAGE_V4")
+                    }
+                }
+            }
+        )
+        return runCatching {
+            updates.start()
+            currentUpdates = updates
+            if (BuildConfig.DEBUG) android.util.Log.i("HCTargetPath", "BATTERY_BOUND_V4")
+            true
+        }.getOrElse {
+            updates.close()
+            false
+        }
+    }
+
     private fun resolveCurrentNowText(batteryManager: BatteryManager?): String {
-        var current = try {
+        val microamps = try {
             batteryManager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
         } catch (_: Throwable) {
             null
         }
-        if (current == null || current == 0 || current == Int.MIN_VALUE) {
-            val raw = readFirstLine("$BATTERY_SYSFS_DIR/current_now")
-                ?: readFirstLine("$BATTERY_BMS_SYSFS_DIR/current_now")
-            current = raw?.trim()?.toIntOrNull()
+        // Android reports signed µA even near zero. Do not replace a valid zero at full charge.
+        if (microamps != null && microamps != Int.MIN_VALUE) {
+            if (microamps in -9999..9999 && microamps % 1000 != 0) {
+                val value = java.math.BigDecimal.valueOf(microamps.toLong(), 3).stripTrailingZeros()
+                return "${value.toPlainString()} mA"
+            }
+            return "${microamps / 1000} mA"
         }
-        if (current == null || current == 0) {
-            return "0 mA"
-        }
+        // Preserve the existing device-specific fallback for unlabelled vendor nodes.
+        fun readCurrent(dir: String) = readFirstLine("$dir/current_now")
+            ?.trim()?.toIntOrNull()?.takeUnless { it == Int.MIN_VALUE }
+        val current = readCurrent(BATTERY_SYSFS_DIR) ?: readCurrent(BATTERY_BMS_SYSFS_DIR)
+            ?: return CAPACITY_EMPTY_TEXT
         val currentMa = if (abs(current) >= 10000) current / 1000 else current
         return "$currentMa mA"
     }
@@ -1088,13 +1146,10 @@ object MoreBatteryInfoNew : BaseHook() {
         return null
     }
 
-    private fun readFirstPositiveNumber(paths: List<String>): Int? {
+    private fun readFirstNumber(paths: List<String>, minimum: Int = 1, maximum: Int = Int.MAX_VALUE): Int? {
         for (path in paths) {
-            val raw = readFirstLine(path)?.trim().orEmpty()
-            val value = raw.toIntOrNull()
-            if (value != null && value > 0) {
-                return value
-            }
+            val value = readFirstLine(path)?.trim()?.toIntOrNull() ?: continue
+            if (value in minimum..maximum) return value
         }
         return null
     }
@@ -1112,7 +1167,11 @@ object MoreBatteryInfoNew : BaseHook() {
         }
     }
 
+    @Synchronized
     private fun clearCapturedPreferences() {
+        currentUpdates?.close()
+        currentUpdates = null
+        rowConfiguration = null
         batteryInfoCategory = null
         batteryHealthPreference = null
         productionDatePreference = null
@@ -1134,31 +1193,12 @@ object MoreBatteryInfoNew : BaseHook() {
         batteryContext = null
     }
 
-    private fun resolveCycleCountText(
-        batteryIntent: Intent?,
-        batteryManager: BatteryManager?
-    ): String {
-        val miChargeCycles = readMiChargeCycleCount()
-        if (miChargeCycles != null) {
-            return "$miChargeCycles"
-        }
-
-        val bmCycles = readBatteryManagerCycleCount(batteryManager)
-        if (bmCycles != null) {
-            return "$bmCycles"
-        }
-
-        val intentCycles = readIntentCycleCount(batteryIntent)
-        if (intentCycles != null) {
-            return "$intentCycles"
-        }
-
-        val sysfsCycles = readFirstCycleCount(CYCLE_COUNT_PATHS)
-        if (sysfsCycles != null) {
-            return "$sysfsCycles"
-        }
-
-        return CAPACITY_EMPTY_TEXT
+    private fun resolveCycleCountText(batteryIntent: Intent?): String {
+        // BatteryManager property 10 is state of health (%), never a cycle count.
+        val count = readMiChargeCycleCount()
+            ?: readIntentCycleCount(batteryIntent)
+            ?: readFirstNumber(CYCLE_COUNT_PATHS, minimum = 0)
+        return count?.toString() ?: CAPACITY_EMPTY_TEXT
     }
 
     private fun readMiChargeCycleCount(): Int? {
@@ -1180,69 +1220,26 @@ object MoreBatteryInfoNew : BaseHook() {
         }
     }
 
-    private fun readBatteryManagerCycleCount(batteryManager: BatteryManager?): Int? {
-        return try {
-            batteryManager?.getIntProperty(10)?.takeIf { it >= 0 }
-        } catch (_: Throwable) {
-            null
-        }
-    }
-
     private fun readIntentCycleCount(batteryIntent: Intent?): Int? {
         if (batteryIntent == null) return null
-        val c1 = batteryIntent.getIntExtra("android.os.extra.CYCLE_COUNT", -1)
+        val c1 = batteryIntent.getIntExtra(BatteryManager.EXTRA_CYCLE_COUNT, -1)
         if (c1 >= 0) return c1
         val c2 = batteryIntent.getIntExtra("cycle_count", -1)
         return if (c2 >= 0) c2 else null
     }
 
-    private fun readFirstCycleCount(paths: List<String>): Int? {
-        for (path in paths) {
-            val raw = readFirstLine(path)?.trim().orEmpty()
-            val value = raw.toIntOrNull()
-            if (value != null && value >= 0) {
-                return value
-            }
-        }
-        return null
-    }
-
-    private fun updateBatteryHealthText(rawDesignCapacity: Long?, rawFullCapacity: Long?) {
+    private fun updateBatteryHealthText(ratio: Int?, fallbackSoh: Int?) {
         val pref = batteryHealthPreference ?: return
         val currentText = runCatching {
             pref.callMethod(METHOD_GET_TEXT)?.toString()?.trim()
         }.getOrNull()
 
         if (currentText.isNullOrBlank() || currentText.contains("null", ignoreCase = true) || currentText.contains(" %")) {
-            val resolvedHealth = resolveHealthPercent(rawDesignCapacity, rawFullCapacity)
-            if (resolvedHealth != null && resolvedHealth in 1..100) {
-                setPreferenceText(pref, "$resolvedHealth%")
-            }
+            val health = readMiChargeSoh()
+                ?: (if (ratio == null) fallbackSoh else readFirstNumber(SOH_PATHS, maximum = 100))
+                ?: ratio
+            if (health != null && health in 1..100) setPreferenceText(pref, "$health%")
         }
-    }
-
-    private fun resolveHealthPercent(rawDesign: Long?, rawFull: Long?): Int? {
-        val miChargeSoh = readMiChargeSoh()
-        if (miChargeSoh != null) {
-            return miChargeSoh
-        }
-
-        val sysfsSoh = readFirstPositiveNumber(listOf(
-            "$BATTERY_SYSFS_DIR/soh",
-            "/sys/class/power_supply/mtk-gauge/soh",
-            "$BATTERY_BMS_SYSFS_DIR/soh"
-        ))
-        if (sysfsSoh != null && sysfsSoh in 1..100) {
-            return sysfsSoh
-        }
-
-        val design = rawDesign ?: 0L
-        val full = rawFull ?: 0L
-        if (design > 0L && full > 0L) {
-            val ratio = kotlin.math.round((full.toDouble() / design.toDouble()) * 100.0).toInt()
-            return if (ratio > 100) 100 else if (ratio < 1) null else ratio
-        }
-        return null
     }
 
     private fun readMiChargeSoh(): Int? {

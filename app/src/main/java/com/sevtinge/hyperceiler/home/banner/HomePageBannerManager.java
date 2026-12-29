@@ -20,6 +20,7 @@ import com.sevtinge.hyperceiler.common.log.AndroidLog;
 import com.sevtinge.hyperceiler.common.log.LoggerHealthChecker;
 import com.sevtinge.hyperceiler.expansion.utils.SignUtils;
 import com.sevtinge.hyperceiler.libhook.safecrash.CrashScope;
+import com.sevtinge.hyperceiler.libhook.utils.api.ThreadPoolManager;
 import com.sevtinge.hyperceiler.utils.FrameworkStatusManager;
 
 import java.util.ArrayList;
@@ -28,6 +29,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.StringJoiner;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.RejectedExecutionException;
 
 public class HomePageBannerManager {
 
@@ -44,9 +48,9 @@ public class HomePageBannerManager {
         "com.hchen.demo", R.string.demo,
         "com.miui.securitycenter", com.sevtinge.hyperceiler.core.R.string.security_center_hyperos
     );
-    private static volatile List<BannerBean> sCachedBannerList;
-    private static volatile long sCachedAtUptimeMs = 0L;
-    private static volatile String sCachedSafeModeState = "";
+    private static List<BannerBean> sCachedBannerList;
+    private static long sCachedAtUptimeMs = 0L;
+    private static String sCachedSafeModeState = "";
     private static volatile Runnable sRefreshCallback;
 
     public static void setRefreshCallback(Runnable callback) {
@@ -81,8 +85,40 @@ public class HomePageBannerManager {
         }
     }
 
+    // 首页创建期间并行执行原有签名检查。结果只交给本次提示栏，其他入口仍独立检查。
+    private static CompletableFuture<Boolean> pendingSignature;
+
+    public static void prepareSignature(Context context) {
+        synchronized (CACHE_LOCK) {
+            if (sCachedBannerList != null || pendingSignature != null) return;
+            Context app = context.getApplicationContext();
+            try {
+                pendingSignature = CompletableFuture.supplyAsync(
+                    () -> SignUtils.isSignCheckPass(app), ThreadPoolManager.getInstance());
+            } catch (RejectedExecutionException ignored) {
+                // 线程池正在关闭时仍由提示栏按原流程检查。
+            }
+        }
+    }
+
+    private static boolean checkSignature(Context context) {
+        // 构建提示栏时已持有缓存锁。不等待线程池，尚未完成或任务异常时同步执行原检查。
+        CompletableFuture<Boolean> task = pendingSignature;
+        pendingSignature = null;
+        if (task != null) {
+            try {
+                Boolean result = task.getNow(null);
+                if (result != null) return result;
+            } catch (CompletionException ignored) {
+                // 预取异常不代表检查成功。
+            }
+        }
+        return SignUtils.isSignCheckPass(context);
+    }
+
     public static void invalidateCache() {
         synchronized (CACHE_LOCK) {
+            pendingSignature = null;
             sCachedBannerList = null;
             sCachedAtUptimeMs = 0L;
             sCachedSafeModeState = "";
@@ -90,29 +126,20 @@ public class HomePageBannerManager {
     }
 
     public static boolean needsRefresh() {
-        long now = SystemClock.uptimeMillis();
-        return !isCacheValid(now, getCurrentSafeModeState());
+        synchronized (CACHE_LOCK) {
+            return !isCacheValid(SystemClock.uptimeMillis(), getCurrentSafeModeState());
+        }
     }
 
-    /**
-     * 核心方法：判断并返回所有需要显示的本地 Banner 数据
-     */
     public static List<BannerBean> getLocalBannerBeans(Context context) {
-        long now = SystemClock.uptimeMillis();
-        String currentSafeModeState = getCurrentSafeModeState();
-        if (isCacheValid(now, currentSafeModeState)) {
-            return getCachedBannerCopy();
-        }
-
+        // 后台可能随时使缓存失效，判定和取值要在同一把锁下完成。只读列表可直接供视图遍历。
         synchronized (CACHE_LOCK) {
-            now = SystemClock.uptimeMillis();
-            currentSafeModeState = getCurrentSafeModeState();
-            if (isCacheValid(now, currentSafeModeState)) {
-                return getCachedBannerCopy();
+            long now = SystemClock.uptimeMillis();
+            String state = getCurrentSafeModeState();
+            if (!isCacheValid(now, state)) {
+                updateCache(buildBannerList(context), now, state);
             }
-
-            updateCache(buildBannerList(context), now, currentSafeModeState);
-            return getCachedBannerCopy();
+            return sCachedBannerList;
         }
     }
 
@@ -120,10 +147,6 @@ public class HomePageBannerManager {
         return sCachedBannerList != null
             && now - sCachedAtUptimeMs < BANNER_CACHE_TTL_MS
             && Objects.equals(sCachedSafeModeState, safeModeState);
-    }
-
-    private static List<BannerBean> getCachedBannerCopy() {
-        return new ArrayList<>(sCachedBannerList);
     }
 
     private static void updateCache(List<BannerBean> banners, long now, String safeModeState) {
@@ -179,7 +202,7 @@ public class HomePageBannerManager {
     }
 
     private static BannerBean createWarningBannerIfNeeded(Context context) {
-        if (!SignUtils.isSignCheckPass(context)) {
+        if (!checkSignature(context)) {
             return createWarningBanner(
                 "warning_sign",
                 context.getString(R.string.headtip_warn_sign_verification_failed),

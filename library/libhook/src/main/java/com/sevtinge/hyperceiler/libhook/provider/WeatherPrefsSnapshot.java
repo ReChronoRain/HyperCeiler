@@ -39,17 +39,27 @@ public final class WeatherPrefsSnapshot {
             for (String[] spec : KEYS) {
                 Object value = values.get("prefs_key_" + spec[1]);
                 if (value == null) { row.add(null); continue; }
+                // A malformed display preference must not discard the other two.
+                // Missing values use the endpoint's neutral defaults. Authorization
+                // and framework metadata still require their original strict types.
+                switch (spec[1]) {
+                    case "weather_device_level" -> {
+                        row.add("0".equals(value) ? 0 : "1".equals(value) ? 1 : "2".equals(value) ? 2 : 3);
+                        continue;
+                    }
+                    case "weather_card_display_type" -> {
+                        row.add("2".equals(value) ? 2 : "3".equals(value) ? 3 : 0);
+                        continue;
+                    }
+                    case "weather_unlock_blur" -> {
+                        row.add(Boolean.TRUE.equals(value) ? 1 : 0);
+                        continue;
+                    }
+                }
                 switch (spec[0]) {
                     case "boolean" -> {
                         if (!(value instanceof Boolean flag)) return null;
                         row.add(flag ? 1 : 0);
-                    }
-                    case "string" -> {
-                        if (!(value instanceof String text)) return null;
-                        int raw = Integer.parseInt(text);
-                        if (spec[1].equals("weather_device_level") ? raw < 0 || raw > 3
-                            : raw != 0 && raw != 2 && raw != 3) return null;
-                        row.add(raw);
                     }
                     case "text" -> {
                         if (!(value instanceof String)) return null;

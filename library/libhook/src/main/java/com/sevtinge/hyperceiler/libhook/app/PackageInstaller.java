@@ -28,7 +28,6 @@ import com.sevtinge.hyperceiler.libhook.rules.packageinstaller.DisableAd;
 import com.sevtinge.hyperceiler.libhook.rules.packageinstaller.DisableAppInfoUpload;
 import com.sevtinge.hyperceiler.libhook.rules.packageinstaller.DisableCloudCheck;
 import com.sevtinge.hyperceiler.libhook.rules.packageinstaller.DisableCountChecking;
-import com.sevtinge.hyperceiler.libhook.rules.packageinstaller.DisableInstallerFullSafeVersion;
 import com.sevtinge.hyperceiler.libhook.rules.packageinstaller.DisableRegistrationCheck;
 import com.sevtinge.hyperceiler.libhook.rules.packageinstaller.DisableSafeModelTip;
 import com.sevtinge.hyperceiler.libhook.rules.packageinstaller.DisplayMoreApkInfoNew;
@@ -41,9 +40,6 @@ public class PackageInstaller extends BaseLoad {
 
 
     public void onPackageLoaded() {
-
-        //
-        /*initHook(new MiuiPackageInstallModify(), PrefsBridge.getBoolean("miui_package_installer_modify"));*/
 
         // 禁用广告
         initHook(new DisableAd(), PrefsBridge.getBoolean("miui_package_installer_disable_ad"));
@@ -66,10 +62,8 @@ public class PackageInstaller extends BaseLoad {
         // 自定义安装来源
         initHook(new InstallSource(), !TextUtils.isEmpty(PrefsBridge.getString("miui_package_installer_install_source", "com.android.fileexplorer")));
 
-        // 显示更多安装包信息
-        // initHook(new DisplayMoreApkInfo(), PrefsBridge.getBoolean("miui_package_installer_apk_info"));
+        // 信息开关只控制详情展示，避免用户查看包名和大小时连带改变安装器的安全检查。
         initHook(DisplayMoreApkInfoNew.INSTANCE, PrefsBridge.getBoolean("miui_package_installer_apk_info"));
-        initHook(new DisableInstallerFullSafeVersion(), PrefsBridge.getBoolean("miui_package_installer_apk_info"));
 
         // 禁用频繁安装应用检查
         initHook(DisableCountChecking.INSTANCE, PrefsBridge.getBoolean("miui_package_installer_count_checking"));

@@ -208,12 +208,13 @@
             app:minValue="10"
             app:stepValue="1" />
 
+        <!-- 桌面按百分比读取卡片高度，保留原有默认值与已存档位。 -->
         <fan.preference.SeekBarPreferenceCompat
             android:key="prefs_key_home_recent_task_view_height"
             android:title="@string/home_recent_task_view_height"
             app:defaultValue="52"
             app:defaultValueTitle="@string/array_default"
-            app:format="%s dp"
+            app:format="%s%%"
             app:maxValue="70"
             app:minValue="30"
             app:stepValue="1" />

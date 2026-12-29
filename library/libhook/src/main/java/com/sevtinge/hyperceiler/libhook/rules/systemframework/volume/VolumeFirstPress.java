@@ -40,6 +40,8 @@ public class VolumeFirstPress extends BaseHook {
                 if (streamType != AudioManager.STREAM_MUSIC) return;
                 boolean isMuteAdjust = (boolean) param.getArgs()[2];
                 if (isMuteAdjust) return;
+                // 系统已明确允许调整时，保留原结果，避免重复读取控制器。
+                if (param.getThrowable() == null && param.getResult() == Boolean.FALSE) return;
                 Object mController = getObjectField(param.getThisObject(), "mController");
                 if (mController == null) return;
                 param.setResult(false);

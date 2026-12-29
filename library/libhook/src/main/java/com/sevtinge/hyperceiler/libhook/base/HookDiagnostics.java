@@ -3,6 +3,7 @@ package com.sevtinge.hyperceiler.libhook.base;
 
 import android.os.Build;
 import android.os.Process;
+import com.sevtinge.hyperceiler.libhook.BuildConfig;
 import com.sevtinge.hyperceiler.common.diagnostics.DiagnosticEvent;
 import com.sevtinge.hyperceiler.common.diagnostics.DiagnosticRules;
 import com.sevtinge.hyperceiler.common.log.ModuleLog;
@@ -29,6 +30,7 @@ public final class HookDiagnostics {
         try{
             process=processName==null?"":processName;
             enabled=isDesktopProcess(process);
+            if(BuildConfig.DEBUG)TargetStartupTrace.begin(process);
             if(!enabled)return;
             try { boot=new String(Files.readAllBytes(new File("/proc/sys/kernel/random/boot_id").toPath()), StandardCharsets.UTF_8).trim(); } catch (Exception unavailable) { boot=""; }
             try { String stat=new String(Files.readAllBytes(new File("/proc/self/stat").toPath()), StandardCharsets.UTF_8);
@@ -49,9 +51,11 @@ public final class HookDiagnostics {
     public static Scope scope(BaseHook hook){return new Scope(hook.getClass().getName());}
     public static String owner(){String id=OWNER.get();return id==null?"java.unattributed":id;}
     public static void lifecycle(BaseHook hook,String phase,String stage,String code){
+        if(BuildConfig.DEBUG&&hook!=null)TargetStartupTrace.rule(hook.getClass().getName(),code);
         if(enabled&&hook!=null)event(hook.getClass().getName(),hook.TAG,phase,stage,code,"");
     }
     public static void failure(String id,String stage,Throwable error){
+        if(BuildConfig.DEBUG)TargetStartupTrace.rule(id,"FAILURE");
         try{
             StringBuilder summary=new StringBuilder(stage+": "+error.getClass().getName());
             // Stack frames only; exception messages may contain account data or method arguments.
@@ -60,6 +64,7 @@ public final class HookDiagnostics {
         }catch(Throwable ignored){}
     }
     public static void event(String id,String feature,String phase,String stage,String code,String detail){
+        if(BuildConfig.DEBUG)TargetStartupTrace.module(id,code);
         if(!enabled)return;
         try{
             String key=id+"/"+phase+"/"+code;

@@ -51,7 +51,7 @@ object AddAppManagerEntry : BaseHook() {
                     val activity = it.thisObject as Activity
                     initAppContext(activity, true)
                     val title = AppsTool.getModuleRes(activity)
-                        .getString(R.string.security_center_aosp_app_manager)
+                        .getString(R.string.security_center_aosp_app_manager_label)
                     val menuItem = (it.args[0] as Menu).add(
                         idIdMiuixActionEndMenuGroup, 0, 0, title
                     )

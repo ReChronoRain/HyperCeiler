@@ -50,8 +50,8 @@ public class HeaderManager {
 
         boolean scopeSyncEnabled = isScopeSyncEnabled();
         Set<String> removeList = getRemoveList(scopeSyncEnabled);
-        Set<String> scopePackages = getCurrentScopePackages();
-        boolean useScopeSync = scopeSyncEnabled && scopePackages != null;
+        Set<String> scopePackages = scopeSyncEnabled ? getCurrentScopePackages() : null;
+        boolean useScopeSync = scopePackages != null;
 
         for (Header header : headers) {
             if (header == null) {
@@ -64,8 +64,8 @@ public class HeaderManager {
     public static List<Header> getCustomOrderHeaders(Context context, List<Header> allHeaders) {
         boolean scopeSyncEnabled = isScopeSyncEnabled();
         Set<String> removeList = getRemoveList(scopeSyncEnabled);
-        Set<String> scopePackages = getCurrentScopePackages();
-        boolean useScopeSync = scopeSyncEnabled && scopePackages != null;
+        Set<String> scopePackages = scopeSyncEnabled ? getCurrentScopePackages() : null;
+        boolean useScopeSync = scopePackages != null;
         List<Header> customList = new ArrayList<>();
 
         if (allHeaders == null) {
@@ -79,7 +79,7 @@ public class HeaderManager {
 
             Header copy = copyHeader(header);
             if (useScopeSync && isScopeManagedHeader(header)) {
-                copy.displayStatus = containsScopePackage(scopePackages, getNormalizedPackageName(header));
+                copy.displayStatus = containsNormalizedScope(scopePackages, getNormalizedPackageName(header));
             } else {
                 copy.displayStatus = !removeList.contains(getPackageName(header));
             }
@@ -110,7 +110,7 @@ public class HeaderManager {
                     continue;
                 }
                 if (isScopeManagedHeader(header)) {
-                    if (!containsScopePackage(normalizedScope, getNormalizedPackageName(header))) {
+                    if (!containsNormalizedScope(normalizedScope, getNormalizedPackageName(header))) {
                         removeList.add(getPackageName(header));
                     }
                 } else if (!header.displayStatus) {
@@ -130,7 +130,7 @@ public class HeaderManager {
         Set<String> normalizedScope = ScopeManager.normalizeScopePackages(scopePackages);
         for (Header header : headers) {
             if (header != null && isScopeManagedHeader(header)) {
-                header.displayStatus = containsScopePackage(normalizedScope, getNormalizedPackageName(header));
+                header.displayStatus = containsNormalizedScope(normalizedScope, getNormalizedPackageName(header));
             }
         }
     }
@@ -235,8 +235,8 @@ public class HeaderManager {
 
         boolean scopeSyncEnabled = isScopeSyncEnabled();
         Set<String> removeList = getRemoveList(scopeSyncEnabled);
-        Set<String> scopePackages = getCurrentScopePackages();
-        boolean useScopeSync = scopeSyncEnabled && scopePackages != null;
+        Set<String> scopePackages = scopeSyncEnabled ? getCurrentScopePackages() : null;
+        boolean useScopeSync = scopePackages != null;
 
         for (Header header : headers) {
             if (header == null) {
@@ -261,7 +261,7 @@ public class HeaderManager {
             }
 
             if (useScopeSync && isScopeManagedHeader(header)
-                && !containsScopePackage(scopePackages, getNormalizedPackageName(header))) {
+                && !containsNormalizedScope(scopePackages, getNormalizedPackageName(header))) {
                 report.noScopedApps.add(entry);
             }
         }
@@ -358,7 +358,7 @@ public class HeaderManager {
         }
 
         if (useScopeSync && isScopeManagedHeader(header)) {
-            return containsScopePackage(scopePackages, getNormalizedPackageName(header));
+            return containsNormalizedScope(scopePackages, getNormalizedPackageName(header));
         }
 
         return !removeList.contains(getPackageName(header));
@@ -425,8 +425,9 @@ public class HeaderManager {
         return ScopeManager.peekNormalizedScopeSync();
     }
 
-    private static boolean containsScopePackage(Collection<String> scopePackages, String packageName) {
-        return ScopeManager.containsScopePackage(scopePackages, packageName);
+    // 两端均由本类事先规范化，只在本次遍历内复用集合，不跨页面缓存作用域。
+    private static boolean containsNormalizedScope(Set<String> scopePackages, String packageName) {
+        return packageName != null && scopePackages.contains(packageName);
     }
 
     private static Set<String> getRemoveList(boolean scopeSyncEnabled) {

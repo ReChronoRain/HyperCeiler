@@ -1268,7 +1268,7 @@
     <string name="various_background_color">Color de fondo</string>
     <string name="various_dialog_window_blur_title">Difuminar</string>
     <string name="various_dialog_gravity">Ubicación de la ventana emergente</string>
-    <string name="various_dialog_margin_horizontal">Ventana emergente al margen vertical</string>
+    <string name="various_dialog_margin_horizontal">Márgenes laterales del diálogo</string>
     <string name="various_dialog_margin_horizontal_desc">La distancia entre la ventana emergente y los lados de la pantalla</string>
     <string name="various_dialog_margin_bottom">Ventana emergente al margen inferior</string>
     <string name="various_dialog_margin_bottom_desc">La distancia desde la ventana emergente hasta la parte inferior de la pantalla</string>

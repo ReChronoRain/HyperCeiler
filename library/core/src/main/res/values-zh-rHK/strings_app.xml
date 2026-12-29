@@ -326,7 +326,7 @@
     <string name="link_open_mode_mi">小米瀏覽器</string>
     <string name="app_sort_running">預設排序</string>
     <string name="app_sort_name">應用程式名稱</string>
-    <string name="app_sort_frequency">使用頻率</string>
+    <string name="app_sort_frequency">最近使用時間</string>
     <string name="app_sort_storage">儲存占用</string>
     <string name="app_sort_install">安裝時間</string>
     <string name="array_pa_blur_official">官方自帶模糊</string>
@@ -972,6 +972,8 @@
     <string name="aod_unlock_always_on_display">解鎖息屏顯示時長限制</string>
     <string name="aod_unlock_always_on_display_more">重新啟動系統界面以完整開啟功能</string>
     <string name="aod_unlock_aon">解鎖息屏智能顯示</string>
+    <string name="aod_unlimited_lockscreen_sets">解除鎖定畫面搭配數量上限</string>
+    <string name="aod_unlimited_lockscreen_sets_summary">儲存新搭配時保留舊搭配。關閉此開關後，下次儲存時可能會刪除超出上限的舊搭配。</string>
     <!--Taplus-->
     <string name="content_extension">傳送門</string>
     <string name="content_extension_browser">使用第三方瀏覽器</string>
@@ -1468,6 +1470,7 @@
     <string name="trustservice_disable_mrm_desc">試驗性功能，不得使用此功能進行違反當地及國家法律條文規定的行為</string>
     <!--Weather-->
     <string name="weather">天氣</string>
+    <string name="weather_runtime_tips">修改後請重新啟動天氣應用程式。天氣亦會根據裝置效能選擇動畫等級。只有部分天氣版本支援卡片樣式及進階材質。</string>
     <string name="weather_device_level_title">動畫等級</string>
     <string name="weather_device_level_title_low">低</string>
     <string name="weather_device_level_title_middle">中</string>
@@ -1611,7 +1614,7 @@
     <string name="various_background_color">背景顏色</string>
     <string name="various_dialog_window_blur_title">模糊</string>
     <string name="various_dialog_gravity">彈窗位置</string>
-    <string name="various_dialog_margin_horizontal">彈窗垂直邊距</string>
+    <string name="various_dialog_margin_horizontal">彈窗左右邊距</string>
     <string name="various_dialog_margin_horizontal_desc">彈窗距熒幕兩側的距離</string>
     <string name="various_dialog_margin_bottom">彈窗底部邊距</string>
     <string name="various_dialog_margin_bottom_desc">彈窗距熒幕底部的距離</string>
@@ -1768,6 +1771,7 @@
     <string name="home_layout_hotseats_margin_horizontal_desc">調整底欄圖示的左右留白，數值越大圖示越靠近中間，重新啟動系統桌面後生效</string>
     <string name="system_ui_status_bar_follow_title">狀態欄跟隨（實驗性）</string>
     <string name="system_ui_status_bar_follow_summary">實驗性功能：需重新啟動 SystemUI 和系統程序後生效，可能影響系統穩定性。</string>
+    <string name="system_ui_status_bar_follow_server_missing">此版本缺少狀態欄跟隨所需的系統元件。原有設定已保留。</string>
     <string name="system_ui_status_bar_boot_fuse_reset_title">重置狀態欄開機熔斷</string>
     <string name="system_ui_status_bar_boot_fuse_reset_summary">明確清除已熔斷的開機保護。重置後需重新啟動目標程序。</string>
     <string name="home_os4_framework_label">依賴系統框架</string>

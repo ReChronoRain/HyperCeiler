@@ -23,7 +23,6 @@ import static com.sevtinge.hyperceiler.sub.SubPickerActivity.ALL_APPS_MODE;
 import android.content.Intent;
 import android.os.Bundle;
 import android.provider.Settings;
-import android.widget.SeekBar;
 
 import androidx.preference.Preference;
 
@@ -37,10 +36,6 @@ import fan.preference.SeekBarPreferenceCompat;
 
 public class ControlCenterSettings extends DashboardFragment {
 
-    Preference mExpandNotification;
-    Preference mFocusNotificationList;
-    RecommendPreference mRecommend;
-
     @Override
     public int getPreferenceScreenResId() {
         return R.xml.system_ui_control_center;
@@ -48,62 +43,45 @@ public class ControlCenterSettings extends DashboardFragment {
 
     @Override
     public void initPrefs() {
-        mExpandNotification = findPreference("prefs_key_system_ui_control_center_expand_notification");
+        Preference.OnPreferenceClickListener pickApps = preference -> {
+            Intent intent = new Intent(requireActivity(), SubPickerActivity.class);
+            intent.putExtra("mode", ALL_APPS_MODE);
+            intent.putExtra("key", preference.getKey());
+            startActivity(intent);
+            return true;
+        };
+        findPreference("prefs_key_system_ui_control_center_expand_notification")
+                .setOnPreferenceClickListener(pickApps);
+        findPreference("prefs_key_system_ui_focus_notification_list")
+                .setOnPreferenceClickListener(pickApps);
 
-        mExpandNotification.setOnPreferenceClickListener(
-                preference -> {
-                    Intent intent = new Intent(getActivity(), SubPickerActivity.class);
-                    intent.putExtra("mode", ALL_APPS_MODE);
-                    intent.putExtra("key", preference.getKey());
-                    startActivity(intent);
-                    return true;
-                }
-        );
-
-        mFocusNotificationList = findPreference("prefs_key_system_ui_focus_notification_list");
-
-        mFocusNotificationList.setOnPreferenceClickListener(
-            preference -> {
-                Intent intent = new Intent(getActivity(), SubPickerActivity.class);
-                intent.putExtra("mode", ALL_APPS_MODE);
-                intent.putExtra("key", preference.getKey());
-                startActivity(intent);
-                return true;
-            }
-        );
-
-        ((SeekBarPreferenceCompat) findPreference("prefs_key_system_control_center_old_qs_grid_columns")).setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override
-            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                if (!fromUser) return;
-                if (progress < 3) progress = 5;
+        SeekBarPreferenceCompat columns = findPreference("prefs_key_system_control_center_old_qs_grid_columns");
+        if (columns != null) {
+            // The seek bar reports zero-based offsets while dragging. The preference
+            // supplies the final column count, including its minimum and step, on release.
+            columns.setOnPreferenceChangeListener((preference, value) -> {
+                if (!(value instanceof Integer count)
+                        || count < columns.getMinValue() || count > columns.getMaxValue()) return false;
+                if (count == columns.getCurrentValue()) return true;
                 try {
-                    Settings.Secure.putInt(requireActivity().getContentResolver(), "sysui_qqs_count", progress);
-                } catch (Throwable t) {
-                    AndroidLog.w("SeekBarPreferenceCompat", "onProgressChanged -> system_control_center_old_qs_grid_columns", t);
+                    Settings.Secure.putInt(requireContext().getContentResolver(), "sysui_qqs_count", count);
+                } catch (RuntimeException unavailable) {
+                    // Keep the module preference usable when the system setting is read-only.
+                    AndroidLog.w("ControlCenterSettings", "Cannot update collapsed tile count", unavailable);
                 }
-            }
+                return true;
+            });
+        }
 
-            @Override
-            public void onStartTrackingTouch(SeekBar seekBar) {
-            }
-
-            @Override
-            public void onStopTrackingTouch(SeekBar seekBar) {
-            }
-        });
-
-        Bundle args1 = new Bundle();
-        mRecommend = new RecommendPreference(requireContext());
-        getPreferenceScreen().addPreference(mRecommend);
-
-        args1.putString(":settings:fragment_args_key", "prefs_key_new_clock_status");
-        mRecommend.addRecommendView(getString(R.string.system_ui_statusbar_clock_title),
+        Bundle args = new Bundle();
+        RecommendPreference recommend = new RecommendPreference(requireContext());
+        getPreferenceScreen().addPreference(recommend);
+        args.putString(":settings:fragment_args_key", "prefs_key_new_clock_status");
+        recommend.addRecommendView(getString(R.string.system_ui_statusbar_clock_title),
                 null,
                 StatusBarSettings.class,
-                args1,
+                args,
                 R.string.system_ui_statusbar_title
         );
-
     }
 }

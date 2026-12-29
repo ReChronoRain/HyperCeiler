@@ -11,7 +11,7 @@ import java.util.Set;
 
 /** Network-order framing; the embedded HCL4 Parcel remains unchanged. */
 public final class HomeLocalWire {
-    public static final int VERSION=7, ACK=0x48434143;
+    public static final int VERSION=8, ACK=0x48434143;
     public static final int CONTROL_VERSION=10;
     public static final int ACK_ACCEPTED=1, ACK_NATIVE_CARDS=2;
     public static final int HAPTIC_REQUEST=0x48434852, HAPTIC_ACK=0x48434841;
@@ -82,7 +82,9 @@ public final class HomeLocalWire {
             else {
                 // The retired Dock flag stays clear for older readers.
                 output.writeInt(dock.enabled()?1:0);
-                output.writeInt(dock.mode());output.writeInt(dock.color());
+                // Readers through v7 reject the entire snapshot on an unknown Dock mode.
+                output.writeInt(version < 8 && dock.mode() == 4 ? 1 : dock.mode());
+                output.writeInt(dock.color());
                 output.writeInt(dock.height());output.writeInt(dock.margin());output.writeInt(dock.bottom());
                 output.writeInt(dock.radius());output.writeInt(dock.night());output.writeInt(dock.style());
             }

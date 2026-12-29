@@ -28,6 +28,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
+/**
+ * 第三方音乐应用侧焦点歌词通知 Hook。
+ */
 object MusicHooks : MusicBaseHook() {
     private val notificationScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private val notificationJobLock = Any()
@@ -57,20 +60,21 @@ object MusicHooks : MusicBaseHook() {
     }
 
     override fun onSuperLyric(packageName: String?, data: SuperLyricData) {
-        if (packageName == context.packageName && PrefsBridge.getBoolean("system_ui_statusbar_music_show_app")) {
-            if (data.lyric!!.text.isNotEmpty()) {
-                synchronized(notificationJobLock) {
-                    notificationJob?.cancel()
-                    notificationJob = notificationScope.launch {
-                        sendNotification(data.lyric!!.text, data)
-                    }
-                }
+        val showInApp = PrefsBridge.getBoolean("system_ui_statusbar_music_show_app")
+        if (packageName != context.packageName || !showInApp) return
+        val lyricText = data.lyric?.text
+        if (lyricText.isNullOrEmpty()) return
+        synchronized(notificationJobLock) {
+            notificationJob?.cancel()
+            notificationJob = notificationScope.launch {
+                sendNotification(lyricText, data)
             }
         }
     }
 
     override fun onStop() {
-        if (packageName == context.packageName && PrefsBridge.getBoolean("system_ui_statusbar_music_show_app")) {
+        val showInApp = PrefsBridge.getBoolean("system_ui_statusbar_music_show_app")
+        if (packageName == context.packageName && showInApp) {
             cancelNotification()
         }
     }

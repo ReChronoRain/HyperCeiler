@@ -40,9 +40,6 @@ import fan.preference.PreferenceStyle;
 
 public class LayoutPreference extends Preference implements PreferenceStyle {
 
-    private int mLayoutResId;
-    private CharSequence mTtitle;
-
     private Drawable mBackground;
 
     private View mRootView;
@@ -80,21 +77,27 @@ public class LayoutPreference extends Preference implements PreferenceStyle {
 
     private void init(Context context, AttributeSet attrs, int defStyleAttr) {
         TypedArray a = context.obtainStyledAttributes(attrs, R.styleable.LayoutPreference, defStyleAttr, 0);
-        mLayoutResId = a.getResourceId(R.styleable.LayoutPreference_android_layout, 0);
-        if (mLayoutResId == 0) throw new IllegalArgumentException("LayoutPreference requires a layout to be defined");
-        mTtitle = a.getText(R.styleable.LayoutPreference_android_title);
+        int layoutResId = a.getResourceId(R.styleable.LayoutPreference_android_layout, 0);
+        if (layoutResId == 0) throw new IllegalArgumentException("LayoutPreference requires a layout to be defined");
         mBackground = a.getDrawable(R.styleable.LayoutPreference_android_background);
         a.recycle();
-        setView(LayoutInflater.from(getContext()).inflate(mLayoutResId, null, false));
+        setView(LayoutInflater.from(getContext()).inflate(layoutResId, null, false));
     }
 
 
     private void setView(View view) {
         setLayoutResource(R.layout.preference_layout_frame);
         mRootView = view;
-        setLayoutTitle(mTtitle);
+        setLayoutTitle(getTitle());
         setLayoutBackground(mBackground);
         setShouldDisableView(false);
+    }
+
+    @Override
+    public void setTitle(CharSequence title) {
+        super.setTitle(title);
+        // 自定义卡片复用已创建的视图，标题变化时同步更新卡片文字。
+        if (mRootView != null) setLayoutTitle(title);
     }
 
     private void setLayoutTitle(CharSequence title) {

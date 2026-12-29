@@ -1,0 +1,96 @@
+package android.graphics
+class Canvas
+class Paint(var textSize: Float)
+class Typeface(val family: String = "default", val weight: Int = 400, val isItalic: Boolean = false) {
+    val isBold get() = weight >= 600
+    companion object {
+        val DEFAULT_BOLD = Typeface(weight = 700)
+        fun create(base: Typeface?, weight: Int, italic: Boolean) =
+            Typeface(base?.family ?: "default", weight, italic)
+    }
+}
+
+package android.util
+object TypedValue { const val COMPLEX_UNIT_DIP = 1; const val COMPLEX_UNIT_PX = 0 }
+
+package android.widget
+import android.graphics.Typeface
+import android.util.TypedValue
+import android.view.View
+class TextView : View() {
+    class Paragraph(val alignment: Int, val lineCount: Int)
+    var layout: Paragraph? = null
+    var rebuildOnAlign = false
+    var textAlignment = 1
+        set(value) {
+            field = value
+            if (rebuildOnAlign) layout = layout?.let { Paragraph(value, it.lineCount) }
+        }
+    var textWrites = 0
+    var text: CharSequence = ""
+        set(value) {
+            field = value
+            textWrites++
+            layout = Paragraph(textAlignment, 1 + value.count { it == '\n' })
+        }
+    val resources = this
+    val displayMetrics = this
+    var density = 3f
+    var fontWrites = 0
+    var typeface: Typeface? = null
+        set(value) { field = value; fontWrites++ }
+    var lineSpacingExtra = 0f
+    var lineSpacingMultiplier = 1f
+    var spacingWrites = 0
+    fun setLineSpacing(extra: Float, multiplier: Float) {
+        lineSpacingExtra = extra
+        lineSpacingMultiplier = multiplier
+        spacingWrites++
+    }
+    var paddingTop = 0
+    var paddingStart = 0
+    var paddingBottom = 0
+    var paddingEnd = 0
+    var size = 10f
+    val textSize get() = size * density
+    var sizeWrites = 0
+    fun setPaddingRelative(start: Int, top: Int, end: Int, bottom: Int) {
+        paddingStart = start
+        paddingTop = top
+        paddingEnd = end
+        paddingBottom = bottom
+    }
+    fun setTextSize(unit: Int, value: Float) {
+        sizeWrites++
+        size = when (unit) {
+            TypedValue.COMPLEX_UNIT_DIP -> value
+            TypedValue.COMPLEX_UNIT_PX -> value / density
+            else -> error("Unexpected unit")
+        }
+    }
+}
+
+package android.view
+open class View(var left: Int = 0, var right: Int = 0) {
+    val width get() = right - left
+    var visibility = VISIBLE
+    var parent: Any? = null
+    var layoutDirection = 0
+    fun offsetLeftAndRight(dx: Int) { left += dx; right += dx }
+    companion object { const val VISIBLE = 0; const val GONE = 8; const val LAYOUT_DIRECTION_RTL = 1 }
+}
+
+package io.github.lingqiqi5211.ezhooktool.xposed.dsl
+import java.lang.reflect.Method
+class Param(val thisObject: Any, val isSkipped: Boolean, val hasThrowable: Boolean)
+class Chain(val thisObject: Any?, val proceed: () -> Any?)
+val after = mutableMapOf<String, (Param) -> Unit>()
+val intercept = mutableMapOf<String, (Chain) -> Any?>()
+fun Method.createAfterHook(callback: (Param) -> Unit) {
+    val previous = after[name]
+    after[name] = { previous?.invoke(it); callback(it) }
+}
+fun Class<*>.interceptHookMethod(name: String, vararg args: Class<*>, callback: (Chain) -> Any?) {
+    getDeclaredMethod(name, *args)
+    intercept[name] = callback
+}

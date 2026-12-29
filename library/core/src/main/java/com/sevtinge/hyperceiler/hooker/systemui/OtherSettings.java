@@ -30,7 +30,6 @@ import androidx.annotation.NonNull;
 import androidx.preference.Preference;
 import androidx.preference.SwitchPreference;
 
-import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
 import com.sevtinge.hyperceiler.common.utils.shell.ShellPackageManager;
 import com.sevtinge.hyperceiler.core.R;
 import com.sevtinge.hyperceiler.dashboard.DashboardFragment;
@@ -62,8 +61,6 @@ public class OtherSettings extends DashboardFragment
 
     @Override
     public void initPrefs() {
-        int mPct = PrefsBridge.getStringAsInt("prefs_key_system_ui_others_pct_style", 0);
-
         mDisableInfinitymodeGesture = findPreference("prefs_key_system_ui_disable_infinitymode_gesture");
         mVolume = findPreference("prefs_key_system_ui_disable_volume");
         mPower = findPreference("prefs_key_system_ui_disable_power");
@@ -73,8 +70,8 @@ public class OtherSettings extends DashboardFragment
         mPctStyle = findPreference("prefs_key_system_ui_others_pct_style");
         mBrightness1 = findPreference("prefs_key_system_ui_control_center_qs_brightness_top_value_show");
         mVolume1 = findPreference("prefs_key_system_ui_control_center_qs_volume_top_value_show");
-        mBrightness2 = findPreference("prefs_key_system_cc_volume_showpct_title");
-        mVolume2 = findPreference("prefs_key_system_showpct_title");
+        mBrightness2 = findPreference("prefs_key_system_showpct_title");
+        mVolume2 = findPreference("prefs_key_system_cc_volume_showpct_title");
         mShowPctTop = findPreference("prefs_key_system_ui_others_showpct_top");
         mShowPctBlur = findPreference("prefs_key_system_showpct_use_blur");
 
@@ -88,39 +85,62 @@ public class OtherSettings extends DashboardFragment
             setFuncHint(mPower, 1);
         }
 
-        setStyleMode(mPct);
+        // 以当前下拉框载入的值为准，重建页面时无需另读一次配置。
+        setStyleMode(mPctStyle.getValue());
         mPctStyle.setOnPreferenceChangeListener(this);
 
-        mVolume.setOnPreferenceChangeListener(generateListener(
-            new ComponentName(
-                "miui.systemui.plugin",
-                "miui.systemui.volume.VolumeDialogPlugin"
-            )
-        ));
-
-        mPower.setOnPreferenceChangeListener(generateListener(
-            new ComponentName(
-                "miui.systemui.plugin",
-                "miui.systemui.globalactions.GlobalActionsPlugin"
-            )
-        ));
+        boolean nativeDialogs = isHyperOSVersion(4f) && android.os.Build.VERSION.SDK_INT == 37;
+        bindDialog(mVolume, "miui.systemui.volume.VolumeDialogPlugin", nativeDialogs);
+        bindDialog(mPower, "miui.systemui.globalactions.GlobalActionsPlugin", nativeDialogs);
     }
 
     @Override
     public boolean onPreferenceChange(@NonNull Preference preference, Object o) {
         if (preference == mPctStyle) {
-            setStyleMode(Integer.parseInt((String) o));
+            if (!(o instanceof String mode)) return false;
+            setStyleMode(mode);
         }
         return true;
     }
 
-    private void setStyleMode(int mode) {
-        mBrightness1.setVisible(mode == 1);
-        mVolume1.setVisible(mode == 1);
-        mBrightness2.setVisible(mode == 2);
-        mVolume2.setVisible(mode == 2);
-        mShowPctTop.setVisible(mode == 2);
-        mShowPctBlur.setVisible(mode == 2);
+    private void setStyleMode(String mode) {
+        boolean first = "1".equals(mode);
+        boolean second = "2".equals(mode);
+        mBrightness1.setVisible(first);
+        mVolume1.setVisible(first);
+        mBrightness2.setVisible(second);
+        mVolume2.setVisible(second);
+        mShowPctTop.setVisible(second);
+        mShowPctBlur.setVisible(second);
+    }
+
+    private void bindDialog(SwitchPreference toggle, String className, boolean nativeDialogs) {
+        if (!nativeDialogs) {
+            toggle.setOnPreferenceChangeListener(generateListener(new ComponentName("miui.systemui.plugin", className)));
+        } else if (toggle.isChecked()) {
+            // Only an older install may have explicitly disabled the component.
+            // Query once at opt-out, never on page load. Keep the listener on failure.
+            toggle.setOnPreferenceChangeListener((preference, value) -> {
+                if (Boolean.TRUE.equals(value)) return true;
+                ComponentName plugin = new ComponentName("miui.systemui.plugin", className);
+                if (!restoreLegacyPlugin(preference, plugin)) return false;
+                toggle.setOnPreferenceChangeListener(null);
+                return true;
+            });
+        }
+    }
+
+    private boolean restoreLegacyPlugin(Preference preference, ComponentName plugin) {
+        try {
+            if (requireContext().getPackageManager().getComponentEnabledSetting(plugin)
+                != PackageManager.COMPONENT_ENABLED_STATE_DISABLED) {
+                return true;
+            }
+        } catch (IllegalArgumentException | SecurityException ignored) {
+            // Unknown or inaccessible component. Keep the ROM's package state.
+            return true;
+        }
+        return generateListener(plugin).onPreferenceChange(preference, false);
     }
 
     private Preference.OnPreferenceChangeListener generateListener(ComponentName componentName) {

@@ -1,0 +1,79 @@
+package android.view
+class SurfaceControl { class Transaction }
+
+package com.sevtinge.hyperceiler.common.utils
+object PrefsBridge {
+    val prefs = HashMap<String, Int>()
+    fun getInt(name: String, default: Int) = prefs[name] ?: default
+}
+
+package com.sevtinge.hyperceiler.libhook.utils.api
+object DeviceHelper { object System { fun isMoreHyperOSVersion(version: Float) = version == 4f } }
+
+package com.sevtinge.hyperceiler.libhook.base
+import io.github.lingqiqi5211.ezhooktool.xposed.java.IMethodHook
+import java.lang.reflect.Method
+abstract class BaseHook {
+    abstract fun init()
+    fun findClass(name: String): Class<*> = Class.forName(name)
+    fun findClassIfExists(name: String): Class<*>? = error("Legacy lookup in OS4")
+    fun callStaticMethod(owner: Class<*>, name: String, vararg args: Any?): Any? = error("Legacy call")
+    fun debugCallbackError(where: String, error: Throwable) { throw AssertionError(where, error) }
+    fun hookMethod(method: Method, hook: IMethodHook): Any {
+        check(installed == null && method.name == "addListeners")
+        installed = hook
+        return hook
+    }
+    companion object { var installed: IMethodHook? = null }
+}
+
+package io.github.lingqiqi5211.ezhooktool.core
+fun Any.callMethod(name: String, vararg args: Any?): Any? = error("Legacy method")
+
+package io.github.lingqiqi5211.ezhooktool.xposed.dsl
+import io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam
+fun Class<*>.beforeHookMethod(name: String, vararg types: Class<*>, invoke: (HookParam) -> Unit): Unit =
+    error("Legacy method")
+fun Any.getObjectFieldOrNull(name: String): Any? = error("Legacy field")
+
+package io.github.lingqiqi5211.ezhooktool.xposed.common
+class HookParam(val thisObject: Any, val args: Array<Any?>, val hasThrowable: Boolean,
+    val isSkipped: Boolean, var result: Any?)
+
+package io.github.lingqiqi5211.ezhooktool.xposed.java
+import io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam
+interface IMethodHook { fun after(param: HookParam) }
+
+package miuix.animation.listener
+open class TransitionListener
+
+package miuix.animation.utils
+class EaseManager {
+    open class EaseStyle
+    class InterpolateEaseStyle(val style: Int, val parameters: FloatArray) : EaseStyle() {
+        var ms = -1L
+        fun setDuration(value: Long): InterpolateEaseStyle { ms = value; return this }
+    }
+}
+
+package miuix.animation.base
+import miuix.animation.listener.TransitionListener
+import miuix.animation.utils.EaseManager.EaseStyle
+open class AnimConfig {
+    var current = EaseStyle()
+    val listeners = mutableListOf<TransitionListener>()
+    fun addListeners(vararg args: TransitionListener): AnimConfig {
+        listeners.addAll(args)
+        return this
+    }
+    fun setEase(replacement: EaseStyle): AnimConfig { current = replacement; return this }
+}
+
+package com.android.keyguard.panel
+import miuix.animation.listener.TransitionListener
+class KeyguardPanelViewController
+class `KeyguardPanelViewController$doWallpaperBlackAnim$1`(
+    @JvmField val `$show`: Boolean,
+    @JvmField val `$targetWallpaperBlack`: Float,
+    @JvmField val `this$0`: KeyguardPanelViewController
+) : TransitionListener()

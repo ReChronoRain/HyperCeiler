@@ -22,8 +22,13 @@
 
 namespace home_local_config {
 namespace {
-constexpr std::array kinds={"config7","config6","config5","config"};
-std::array<int,kinds.size()> listeners{-1,-1,-1,-1};
+constexpr std::array kinds={"config8","config7","config6","config5","config"};
+static_assert(kinds.size() == kVersion - 3);
+std::array<int,kinds.size()> listeners = [] {
+    std::array<int,kinds.size()> fds{};
+    fds.fill(-1);
+    return fds;
+}();
 int peer=-1;
 uint32_t peer_version=kVersion;
 std::atomic<int> action_listener{-1};

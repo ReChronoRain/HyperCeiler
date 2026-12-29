@@ -33,11 +33,10 @@ import com.sevtinge.hyperceiler.libhook.rules.updater.VersionCodeNew;
 @HookBase(targetPackage = "com.android.updater")
 public class Updater extends BaseLoad {
 
-
     @Override
     public void onPackageLoaded() {
         boolean enableMiuiVersion = PrefsBridge.getBoolean("updater_enable_miui_version");
-        boolean useNewVersionMode = PrefsBridge.getStringAsInt("updater_version_mode", 1) != 1;
+        boolean useNewVersionMode = enableMiuiVersion && PrefsBridge.getStringAsInt("updater_version_mode", 1) != 1;
 
         // 非 DexKit 规则
         if (enableMiuiVersion) {

@@ -21,31 +21,37 @@ package com.sevtinge.hyperceiler.libhook.rules.notes
 import com.sevtinge.hyperceiler.common.log.XposedLog
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
-import io.github.lingqiqi5211.ezhooktool.core.findMethod
-import io.github.lingqiqi5211.ezhooktool.core.loadClass
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createHook
+import java.lang.reflect.Method
+import java.lang.reflect.Modifier
 
 object UnlockAI : BaseHook() {
 
-    private val mode by lazy {
-        PrefsBridge.getStringAsInt("notes_unlock_ai_mode", 0)
-    }
+    private fun target(owner: String, name: String): Method? = runCatching {
+        findClassIfExists(owner)?.declaredMethods?.singleOrNull { it.name == name }
+            ?.takeIf { it.returnType == Boolean::class.javaPrimitiveType &&
+                !it.isSynthetic && !Modifier.isAbstract(it.modifiers) }
+    }.getOrNull()
 
     override fun init() {
-        runCatching {
-            loadClass("com.miui.common.tool.RomUtils").findMethod { name("isSupportAi") }
-                .createHook {
-                    // 老的 AI 功能
-                    returnConstant(mode == 1)
-                }
-        }.onFailure {
-            XposedLog.e(TAG, lpparam.packageName, "is not support old ai")
+        val mode = PrefsBridge.getStringAsInt("notes_unlock_ai_mode", 0)
+        if (mode !in 1..2) return
+
+        // Notes 3.3.4.1 has neither of the original targets. Resolve both before
+        // installing anything so an absent selected mode never disables the other.
+        val old = target("com.miui.common.tool.RomUtils", "isSupportAi")
+        val current = target("com.miui.notes.ai.utils.RomUtils", "isSupportAiText")
+        if ((if (mode == 1) old else current) == null) {
+            XposedLog.w(TAG, packageName, "Notes AI mode $mode unsupported, keeping native behavior")
+            return
         }
 
-        loadClass("com.miui.notes.ai.utils.RomUtils").findMethod { name("isSupportAiText") }
-            .createHook {
-                // 新的 AI 功能
-                returnConstant(mode == 2)
-            }
+        val oldHook = old?.createHook { returnConstant(mode == 1) }
+        try {
+            current?.createHook { returnConstant(mode == 2) }
+        } catch (failure: Throwable) {
+            try { oldHook?.unhook() } catch (rollback: Throwable) { failure.addSuppressed(rollback) }
+            throw failure
+        }
     }
 }

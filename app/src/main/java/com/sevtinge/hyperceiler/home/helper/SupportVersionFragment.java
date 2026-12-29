@@ -29,16 +29,10 @@ import android.os.Build;
 
 import androidx.preference.Preference;
 
-import com.sevtinge.hyperceiler.prefs.LayoutPreference;
 import com.sevtinge.hyperceiler.core.R;
 import com.sevtinge.hyperceiler.dashboard.SettingsPreferenceFragment;
 
 public class SupportVersionFragment extends SettingsPreferenceFragment {
-
-    private Preference helpSupportVersion;
-    private LayoutPreference supportFullVersion;
-    private LayoutPreference supportPartialVersion;
-    private LayoutPreference supportNotVersion;
 
     @Override
     public int getPreferenceScreenResId() {
@@ -49,69 +43,49 @@ public class SupportVersionFragment extends SettingsPreferenceFragment {
     public void initPrefs() {
         setTitle(R.string.help);
 
-        helpSupportVersion = findPreference("prefs_key_textview_help_support_version");
-        supportFullVersion = findPreference("prefs_key_textview_full_support_version");
-        supportPartialVersion = findPreference("prefs_key_textview_partial_support_version");
-        supportNotVersion = findPreference("prefs_key_textview_not_support_version");
-
-        int currentStatus = getSupportStatus();
-
-        if (supportFullVersion != null) {
-            supportFullVersion.setVisible(currentStatus == SUPPORT_FULL);
+        updateCards(getSupportStatus());
+        Preference summary = findPreference("prefs_key_textview_help_support_version");
+        if (summary != null) {
+            summary.setSummary(buildSummary());
         }
-        if (supportPartialVersion != null) {
-            supportPartialVersion.setVisible(currentStatus == SUPPORT_PARTIAL);
-        }
-        if (supportNotVersion != null) {
-            supportNotVersion.setVisible(currentStatus == SUPPORT_NOT);
-        }
+    }
 
-        if (helpSupportVersion != null) {
-            helpSupportVersion.setSummary(buildSummary());
+    private void updateCards(int status) {
+        setCardVisible("prefs_key_textview_full_support_version", status == SUPPORT_FULL);
+        setCardVisible("prefs_key_textview_partial_support_version", status == SUPPORT_PARTIAL);
+        setCardVisible("prefs_key_textview_not_support_version", status == SUPPORT_NOT);
+    }
+
+    private void setCardVisible(String key, boolean visible) {
+        Preference card = findPreference(key);
+        if (card != null) {
+            card.setVisible(visible);
         }
     }
 
     private String buildSummary() {
-        StringBuilder sb = new StringBuilder();
-
-        sb.append(getString(R.string.help_current_system_version))
-            .append("\n")
-            .append(getCurrentVersionText());
-
-
-        String fullList = getVersionListText(SUPPORT_FULL);
-        if (!fullList.isEmpty()) {
-            sb.append("\n\n")
-                .append(getString(R.string.help_full_support_desc))
-                .append("\n")
-                .append(fullList);
-        }
-
-        // 部分适配
-        String partialList = getVersionListText(SUPPORT_PARTIAL);
-        if (!partialList.isEmpty()) {
-            sb.append("\n\n")
-                .append(getString(R.string.help_partial_support_desc))
-                .append("\n")
-                .append(partialList);
-        }
-
-        // 未适配
-        String notList = getVersionListText(SUPPORT_NOT);
-        if (!notList.isEmpty()) {
-            sb.append("\n\n")
-                .append(getString(R.string.help_not_support_desc))
-                .append("\n")
-                .append(notList);
-        }
-
+        StringBuilder sb = new StringBuilder(getString(R.string.help_current_system_version))
+            .append('\n').append(getCurrentVersionText());
+        appendVersions(sb, SUPPORT_FULL, R.string.help_full_support_desc);
+        appendVersions(sb, SUPPORT_PARTIAL, R.string.help_partial_support_desc);
+        appendVersions(sb, SUPPORT_NOT, R.string.help_not_support_desc);
         return sb.toString();
     }
 
+    private void appendVersions(StringBuilder sb, int status, int title) {
+        String versions = getVersionListText(status);
+        if (!versions.isEmpty()) {
+            sb.append("\n\n").append(getString(title)).append('\n').append(versions);
+        }
+    }
+
     private String getCurrentVersionText() {
-        String version = getSystemVersionIncremental().substring(2);
-        int androidVersion = getAndroidVersion();
-        return "Android " + androidVersion + " - HyperOS " + version;
+        String android = "Android " + getAndroidVersion();
+        String incremental = getSystemVersionIncremental();
+        if (incremental == null) return android;
+        String version = incremental.trim();
+        if (version.startsWith("OS")) version = version.substring(2).trim();
+        return version.isEmpty() ? android : android + " - HyperOS " + version;
     }
 
     private int getAndroidVersion() {

@@ -30,14 +30,12 @@ import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import com.sevtinge.hyperceiler.common.log.XposedLog
 import com.sevtinge.hyperceiler.libhook.R
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
 import com.sevtinge.hyperceiler.libhook.utils.api.DisplayUtils.dp2px
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.tool.AppsTool.getModuleRes
 import io.github.lingqiqi5211.ezhooktool.core.callMethod
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.getObjectField
-import io.github.lingqiqi5211.ezhooktool.xposed.dsl.getObjectFieldAs
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createAfterHook
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createBeforeHook
 import org.luckypray.dexkit.query.enums.StringMatchType
@@ -46,7 +44,6 @@ import java.lang.reflect.Field
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 import java.text.DecimalFormat
-import kotlin.math.roundToInt
 
 object DisplayMoreApkInfoNew : BaseHook() {
     override fun useDexKit() = true
@@ -59,16 +56,8 @@ object DisplayMoreApkInfoNew : BaseHook() {
         viewHolderField
         return true
     }
-    private var mApkInfo: Class<*>? = null
-    private var mAppInfoViewObject: Class<*>? = null
-    private var mAppInfoViewObjectViewHolder: Class<*>? = null
 
-    // 以下四个查询共用同一个类锚：包含字面量 "context.ge…ta.versionName" 的类。
-    // 该锚点是混淆产物：MIUIPackageInstaller 在 OS3 里确实带这个串（含 U+2026 省略号），
-    // OS4.0.5 里已经不存在（dex 字节直查 HIT 1 → HIT 0），过去全部挂 required + .single()，
-    // 一个锚点失效就让整条规则被跳过（OS4.0.4.0 设备日志：NoResultException）。
-    // 改成 optional + singleOrNull 只是第一步：init() 里的反射回退还需要去掉
-    // “没拿到 viewHolderField 就直接 return”这道闸（见 init() 处说明），否则回退仍不可达。
+    // 旧版的版本名字符串在部分新版安装器中已移除。找不到对应方法或字段时，改用基类带视图参数的绑定方法。
     private val viewExcludeMethod2 by lazy<Method?> {
         optionalMember("ViewExcludeMethod2") {
             it.findClass {
@@ -153,58 +142,28 @@ object DisplayMoreApkInfoNew : BaseHook() {
 
     @SuppressLint("SetTextI18n")
     override fun init() {
-        // pick the first view method that is not excluded
-        val reallyViewMethod: Method? = viewMethod.firstOrNull { it != viewExcludeMethod1 && it != viewExcludeMethod2 }
-            ?.takeIf { viewHolderField != null }
+        val holderField = viewHolderField
+        val reallyViewMethod = if (holderField != null) {
+            viewMethod.firstOrNull { it != viewExcludeMethod1 && it != viewExcludeMethod2 }
+        } else null
 
-        // 旧写法这里先 `if (viewHolderField == null) return`。但 viewHolderField 只能来自那个
-        // 已失效的串锚（它在两版里都声明在 AppInfoViewObject 的**子类**里，基类本身没有
-        // ViewHolder 类型字段：OS3 是 listcomponets/d#q、listcomponets/r#p，OS4.0.5 是
-        // listcomponets/B#p、listcomponets/g#q），所以 OS4.0.5 上这道 return 会把下面的
-        // 反射回退（candidateMethods[0] + args[0]）一起堵死，整条规则仍然完全不生效。
-        // 该字段只服务于 reallyViewMethod 分支，回退分支不需要它，因此这里不再提前返回。
-
-        // if we have a specific view method, ensure entry calls it
         reallyViewMethod?.let { method ->
             entryMethod?.createBeforeHook {
                 callMethod(method.name)
             }
         }
 
-        mApkInfo = findClass("com.miui.packageInstaller.model.ApkInfo")
-        mAppInfoViewObject = findClassIfExists("com.miui.packageInstaller.ui.listcomponets.AppInfoViewObject")
-        if (mAppInfoViewObject == null) {
-            XposedLog.e(TAG, "mAppInfoViewObject not found")
-            return
+        val apkInfoClass = findClassIfExists("com.miui.packageInstaller.model.ApkInfo") ?: return
+        val viewClass = findClassIfExists("com.miui.packageInstaller.ui.listcomponets.AppInfoViewObject") ?: return
+        val apkInfoFieldName = viewClass.declaredFields.firstOrNull { apkInfoClass.isAssignableFrom(it.type) }?.name
+            ?: return
+
+        // 仅在旧版定位失败时再反射查找。多个同签名候选无法判定绑定顺序时保留系统布局。
+        val methodToHook = reallyViewMethod ?: run {
+            val holderClass = findClassIfExists($$"com.miui.packageInstaller.ui.listcomponets.AppInfoViewObject$ViewHolder")
+                ?: return
+            findMethodsByExactParameters(viewClass, Void.TYPE, holderClass).singleOrNull() ?: return
         }
-
-        XposedLog.d(TAG, this.lpparam.packageName, "mAppInfoViewObject is $mAppInfoViewObject")
-        mAppInfoViewObjectViewHolder =
-            findClassIfExists($$"com.miui.packageInstaller.ui.listcomponets.AppInfoViewObject$ViewHolder")
-
-        val candidateMethods: Array<Method> =
-            findMethodsByExactParameters(mAppInfoViewObject!!, Void.TYPE, mAppInfoViewObjectViewHolder)
-        if (candidateMethods.isEmpty()) {
-            XposedLog.e(TAG, "Cannot find methods with expected signature")
-            return
-        }
-
-        // find apkInfo field name inside AppInfoViewObject
-        val apkInfoFieldName = mAppInfoViewObject!!.declaredFields
-            .firstOrNull { f -> mApkInfo?.isAssignableFrom(f.type) == true }?.name
-            ?: run {
-                XposedLog.e(TAG, "Cannot find ApkInfo field")
-                return
-            }
-
-        val methodToHook = reallyViewMethod ?: candidateMethods[0]
-        // by lazy 委托属性不能智能转换，先取局部变量
-        val holderField = viewHolderField
-        XposedLog.d(
-            TAG,
-            this.lpparam.packageName,
-            "viewMethod is ${methodToHook.declaringClass}.${methodToHook.name}"
-        )
 
         methodToHook.createAfterHook { hookParam ->
             val holderInstance: Any? = if (reallyViewMethod != null && holderField != null) {
@@ -217,19 +176,19 @@ object DisplayMoreApkInfoNew : BaseHook() {
             }
             if (holderInstance == null) return@createAfterHook
 
-            val mAppSizeTv = (holderInstance.callMethod("getTvAppVersion") as? TextView)
-                ?: (holderInstance.callMethod("getAppSize") as? TextView)
+            val mAppSizeTv = runCatching { holderInstance.callMethod("getTvAppVersion") as? TextView }.getOrNull()
+                ?: runCatching { holderInstance.callMethod("getAppSize") as? TextView }.getOrNull()
                 ?: return@createAfterHook
 
             val mContext = mAppSizeTv.context
             val isDarkMode =
                 mContext.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
 
-            val apkInfo: Any = hookParam.thisObject.getObjectFieldAs(apkInfoFieldName) as Any
+            val apkInfo = hookParam.thisObject.getObjectField(apkInfoFieldName) ?: return@createAfterHook
             val mAppInfo = runCatching {
                 apkInfo.callMethod("getInstalledPackageInfo") as? ApplicationInfo
             }.getOrNull()
-            val mPkgInfo = apkInfo.callMethod("getPackageInfo") as PackageInfo
+            val mPkgInfo = apkInfo.callMethod("getPackageInfo") as? PackageInfo ?: return@createAfterHook
 
             val modRes = getModuleRes(mContext) as Resources
 
@@ -241,15 +200,9 @@ object DisplayMoreApkInfoNew : BaseHook() {
 
             val mRoundImageView = runCatching { holderInstance.callMethod("getIvAppIcon") as? ImageView }.getOrNull()
                 ?: (mContainerView.getChildAt(0) as? ImageView)
-            val mAppNameView = (holderInstance.callMethod("getTvAppName") as? TextView)
+            val mAppNameView = runCatching { holderInstance.callMethod("getTvAppName") as? TextView }.getOrNull()
                 ?: (mContainerView.getChildAt(1) as? TextView)
             if (mAppNameView == null) return@createAfterHook
-
-            // Preserve the original metadata views for subsequent binds of the same holder.
-            listOfNotNull(mRoundImageView, mAppNameView, layout).forEach { view ->
-                (view.parent as? ViewGroup)?.removeView(view)
-            }
-            mContainerView.removeAllViews()
 
             val root = LinearLayout(mContext).apply {
                 orientation = LinearLayout.VERTICAL
@@ -259,12 +212,6 @@ object DisplayMoreApkInfoNew : BaseHook() {
                     LinearLayout.LayoutParams.MATCH_PARENT
                 )
             }
-
-            mAppNameView.layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.MATCH_PARENT
-            ).also { it.setMargins(0, dp2px(10f), 0, 0) }
-            mAppNameView.gravity = Gravity.CENTER
 
             val infoCard = LinearLayout(mContext).apply {
                 orientation = LinearLayout.VERTICAL
@@ -281,31 +228,25 @@ object DisplayMoreApkInfoNew : BaseHook() {
             }
 
             val mAppPackageNameView = TextView(mContext).apply { gravity = Gravity.CENTER }
-            val mAppVersionNameView = TextView(mContext)
-            val mAppVersionCodeView = TextView(mContext)
-            val mAppSdkView = TextView(mContext)
-            val mAppSizeView = TextView(mContext)
-
-            fun applyAppearance(tv: TextView) {
-                setTextAppearance(tv, mAppSizeTv)
+            fun detailView() = TextView(mContext).apply {
+                setTextAppearance(this, mAppSizeTv)
+                gravity = Gravity.START
             }
-            listOf(mAppVersionNameView, mAppVersionCodeView, mAppSdkView, mAppSizeView).forEach { applyAppearance(it) }
+            val mAppVersionNameView = detailView()
+            val mAppVersionCodeView = detailView()
+            val mAppSdkView = detailView()
+            val mAppSizeView = detailView()
 
-            mAppVersionNameView.gravity = Gravity.START
-            mAppVersionCodeView.gravity = Gravity.START
-            mAppSdkView.gravity = Gravity.START
-            mAppSizeView.gravity = Gravity.START
-
-            val mPackageName: String? = mPkgInfo.applicationInfo?.packageName
-            val mNewAppSize = format((apkInfo.callMethod("getFileSize") as Long).toFloat().roundToInt() / 1000000f)
+            val mPackageName = mPkgInfo.packageName ?: mPkgInfo.applicationInfo?.packageName
+            val fileSize = runCatching { apkInfo.callMethod("getFileSize") as? Number }.getOrNull()
+            val mNewAppSize = format(fileSize?.toLong() ?: -1L)
 
             val (mAppVersionName, mAppVersionCode, mAppSdk, mOldAppSize) = if (mAppInfo != null) {
                 val name = (apkInfo.callMethod("getInstalledVersionName") as String) + " ➟ " + mPkgInfo.versionName
                 val code = apkInfo.callMethod("getInstalledVersionCode").toString() + " ➟ " + mPkgInfo.longVersionCode
                 val sdk = mAppInfo.minSdkVersion.toString() + "-" + mAppInfo.targetSdkVersion + " ➟ " +
                     (mPkgInfo.applicationInfo?.minSdkVersion ?: "") + "-" + (mPkgInfo.applicationInfo?.targetSdkVersion ?: "")
-                val oldSizeFileSize = File(mAppInfo.sourceDir).length().toInt()
-                val oldSize = format(oldSizeFileSize.toFloat().roundToInt() / 1000000f) + " ➟ "
+                val oldSize = format(mAppInfo.sourceDir?.let { File(it).length() } ?: -1L) + " ➟ "
                 Quad(name, code, sdk, oldSize)
             } else {
                 val name = mPkgInfo.versionName.toString()
@@ -325,10 +266,21 @@ object DisplayMoreApkInfoNew : BaseHook() {
             infoCard.addView(mAppSdkView, 2)
             infoCard.addView(mAppSizeView, 3)
 
-            mRoundImageView?.let { root.addView(it, 0) }
-            root.addView(mAppNameView, 1)
-            root.addView(mAppPackageNameView, 2)
-            root.addView(infoCard, 3)
+            // 先准备好详情再移动原视图，复用同一个容器。缺少图标时从首位追加名称，避免下标越界。
+            mRoundImageView?.let { (it.parent as? ViewGroup)?.removeView(it) }
+            (mAppNameView.parent as? ViewGroup)?.removeView(mAppNameView)
+            (layout.parent as? ViewGroup)?.removeView(layout)
+            mContainerView.removeAllViews()
+            mAppNameView.layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.MATCH_PARENT
+            ).also { it.setMargins(0, dp2px(10f), 0, 0) }
+            mAppNameView.gravity = Gravity.CENTER
+
+            mRoundImageView?.let { root.addView(it) }
+            root.addView(mAppNameView)
+            root.addView(mAppPackageNameView)
+            root.addView(infoCard)
             layout.visibility = View.GONE
             root.addView(layout)
 
@@ -350,14 +302,14 @@ private fun setTextAppearance(textView: TextView, textView2: TextView) {
     textView.setHorizontallyScrolling(true)
 }
 
-private fun format(appSize: Float): String {
-    val decimalFormat = DecimalFormat("0.00")
-    return if (appSize >= 1024f) {
-        decimalFormat.format(appSize / 1024f) + "GB"
-    } else if (appSize >= 1.024f) {
-        decimalFormat.format(appSize) + "MB"
-    } else {
-        decimalFormat.format(appSize * 1024f) + "KB"
+// 新旧安装包均以完整字节数计算，单位统一按十进制换算。负数表示安装器未提供大小。
+private fun format(bytes: Long): String {
+    if (bytes < 0) return "—"
+    val decimal = DecimalFormat("0.00")
+    return when {
+        bytes >= 1_000_000_000L -> decimal.format(bytes / 1_000_000_000.0) + "GB"
+        bytes >= 1_000_000L -> decimal.format(bytes / 1_000_000.0) + "MB"
+        else -> decimal.format(bytes / 1_000.0) + "KB"
     }
 }
 

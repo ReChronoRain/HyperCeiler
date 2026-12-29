@@ -18,6 +18,8 @@
  */
 package com.sevtinge.hyperceiler.libhook.app;
 
+import static com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.Miui.isPad;
+
 import android.app.Application;
 
 import com.hchen.database.HookBase;
@@ -72,7 +74,9 @@ import com.sevtinge.hyperceiler.libhook.rules.securitycenter.other.SimplifyMainF
 import com.sevtinge.hyperceiler.libhook.rules.securitycenter.other.SkipCountDownLimit;
 import com.sevtinge.hyperceiler.libhook.rules.securitycenter.sidebar.AddSideBarExpandReceiver;
 import com.sevtinge.hyperceiler.libhook.rules.securitycenter.sidebar.BlurSecurity;
+import com.sevtinge.hyperceiler.libhook.rules.securitycenter.sidebar.HideSidebarSuggestions;
 import com.sevtinge.hyperceiler.libhook.rules.securitycenter.sidebar.RedirectBgmRecognition;
+import com.sevtinge.hyperceiler.libhook.rules.securitycenter.sidebar.UnlockPadSidebar;
 import com.sevtinge.hyperceiler.libhook.rules.securitycenter.sidebar.game.GamePerformanceWildMode;
 import com.sevtinge.hyperceiler.libhook.rules.securitycenter.sidebar.game.RemoveGameToast;
 import com.sevtinge.hyperceiler.libhook.rules.securitycenter.sidebar.game.RemoveMacroBlackList;
@@ -118,6 +122,9 @@ public class SecurityCenter extends BaseLoad {
         initHook(SidebarLineCustom.INSTANCE, PrefsBridge.getBoolean("security_center_sidebar_line_color"));
         initHook(new AddSideBarExpandReceiver(), PrefsBridge.getBoolean("security_center_hide_sidebar"));
         String processName = Application.getProcessName();
+        if (HideSidebarSuggestions.supported(processName) && PrefsBridge.getBoolean(HideSidebarSuggestions.KEY)) {
+            initHook(new HideSidebarSuggestions(), true);
+        }
         // 抓取日志确认侧边栏启动请求来自 :ui，其它安全中心进程无需安装此 hook。
         if ("com.miui.securitycenter:ui".equals(processName)
             && PrefsBridge.getBoolean(RedirectBgmRecognition.PREF_ENABLED)) {
@@ -196,5 +203,6 @@ public class SecurityCenter extends BaseLoad {
         initHook(new VideoDolbyOpen(), PrefsBridge.getBoolean("security_center_dolby_open"));
         initHook(new VBVideoMode(), PrefsBridge.getBoolean("security_center_unlock_new_vb"));
         initHook(new GamePerformanceWildMode(), PrefsBridge.getBoolean("security_center_game_performance_wild_mode"));
+        initHook(UnlockPadSidebar.INSTANCE, PrefsBridge.getBoolean("security_center_unlock_pad_sidebar") && isPad());
     }
 }

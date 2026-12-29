@@ -76,6 +76,28 @@ internal object BrowserLinks {
             intent.data?.scheme == "mibrowser" ||
             isBrowserDownload(intent.data)
 
+    // 仅用于已确认的普通网页入口，保留第三方应用指定的目标及文件处理流程。
+    fun plainBrowserUri(intent: Intent, allowDeviceHint: Boolean = false): Uri? {
+        if (intent.action != Intent.ACTION_VIEW || intent.type != null ||
+            intent.clipData != null || intent.selector != null ||
+            intent.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
+                Intent.FLAG_GRANT_PREFIX_URI_PERMISSION) != 0) return null
+        intent.getPackage()?.let { if (!isXiaomiBrowser(it)) return null }
+        intent.component?.let { if (!isXiaomiBrowser(it.packageName)) return null }
+        if (intent.categories?.any { it != Intent.CATEGORY_DEFAULT && it != Intent.CATEGORY_BROWSABLE } == true) return null
+        // 新建网页请求不会复制来源、请求头等业务参数。只有互传可忽略单独的布尔设备提示。
+        val plain = runCatching {
+            val extras = intent.extras ?: return@runCatching true
+            val keys = extras.keySet()
+            @Suppress("DEPRECATION")
+            keys.isEmpty() || (allowDeviceHint && keys.size == 1 && extras.get("isAppleDevice") is Boolean)
+        }.getOrDefault(false)
+        if (!plain) return null
+        val uri = webUri(intent.data) ?: return null
+        return uri.takeUnless { it.userInfo != null || isBrowserDownload(it) }
+    }
+
     fun defaultPackage(context: Context): String? = runCatching {
         val activity = context.packageManager.resolveActivity(
             viewIntent(webProbe),

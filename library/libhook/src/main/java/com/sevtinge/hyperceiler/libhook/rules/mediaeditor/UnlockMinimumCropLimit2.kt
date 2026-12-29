@@ -18,10 +18,13 @@
  */
 package com.sevtinge.hyperceiler.libhook.rules.mediaeditor
 
+import android.util.Log
+import com.sevtinge.hyperceiler.libhook.BuildConfig
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createHook
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
+import java.util.concurrent.atomic.AtomicBoolean
 
 object UnlockMinimumCropLimit2 : BaseHook() {
     override fun useDexKit() = true
@@ -46,8 +49,22 @@ object UnlockMinimumCropLimit2 : BaseHook() {
 
     override fun init() {
         minimumCropMethods.forEach { method ->
-            method.createHook {
-                returnConstant(0)
+            if (BuildConfig.DEBUG && minimumCropMethods.size == 1 &&
+                method.declaringClass.name.startsWith("com.miui.mediaeditor.photo.crop.obsoletes.Crop\$")) {
+                // A successful registration alone cannot show that an actual drag reached this method.
+                val seen = AtomicBoolean()
+                method.createHook {
+                    replace {
+                        if (seen.compareAndSet(false, true)) {
+                            runCatching { Log.i("HCTargetPath", "CROP LIMIT_USED") }
+                        }
+                        0
+                    }
+                }
+            } else {
+                method.createHook {
+                    returnConstant(0)
+                }
             }
         }
     }

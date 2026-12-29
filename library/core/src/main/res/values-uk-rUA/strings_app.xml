@@ -1487,7 +1487,7 @@
     <string name="various_background_color">Колір фону</string>
     <string name="various_dialog_window_blur_title">Розмиття</string>
     <string name="various_dialog_gravity">Розташування спливаючого вікна</string>
-    <string name="various_dialog_margin_horizontal">Вертикальний відступ спливаючого вікна</string>
+    <string name="various_dialog_margin_horizontal">Бічні відступи діалогового вікна</string>
     <string name="various_dialog_margin_horizontal_desc">Відстань між спливаючим вікном та бічними сторонами екрана</string>
     <string name="various_dialog_margin_bottom">Нижній відступ спливаючого вікна</string>
     <string name="various_dialog_margin_bottom_desc">Відстань від спливаючого вікна до нижнього краю екрана</string>

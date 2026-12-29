@@ -35,6 +35,7 @@ import com.sevtinge.hyperceiler.common.utils.PrefsBridge
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
 import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.media3.CustomBackground.isIsland
 import com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.Hardware.isDarkMode
+import com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreHyperOSVersion
 import com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreAndroidVersion
 import com.sevtinge.hyperceiler.libhook.utils.api.DisplayUtils.dp2px
 import com.sevtinge.hyperceiler.libhook.utils.api.dp
@@ -52,6 +53,8 @@ import com.sevtinge.hyperceiler.libhook.utils.hookapi.systemui.controlcenter.pro
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.systemui.controlcenter.progress.ThumbStyle
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.tool.getIdByName
 import io.github.lingqiqi5211.ezhooktool.xposed.EzXposed.appContext
+import io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam
+import io.github.lingqiqi5211.ezhooktool.xposed.java.IMethodHook
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.afterHookConstructor
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.afterHookMethod
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.beforeHookMethod
@@ -194,14 +197,25 @@ object MediaSeekBar : BaseHook() {
 
     private fun initNcDefaultProgressWidth() {
         if (hyperProgressSeekBar == null) return
+        // R8 can leave MiuiMediaViewHolder with no constructors in the OS4 DEX.
+        val track = if (isMoreHyperOSVersion(4f)) MediaTrackHeight.probe(miuiMediaViewControllerImpl) else null
+        if (track != null && hookMethod(track.attach, object : IMethodHook {
+            override fun after(param: HookParam) {
+                if (!param.hasThrowable && !param.isSkipped) {
+                    val applied = track.apply(param.thisObject, param.args[0], ncProgressThickness)
+                    XposedLog.d(TAG, lpparam.packageName, "MIUI notification track height applied=$applied")
+                }
+            }
+        }) != null) return
+
         mediaViewHolderNew?.afterHookConstructor {
             val seekBar = it.thisObject.getObjectFieldOrNullAs<SeekBar>("seekBar") ?: return@afterHookConstructor
             if (hyperProgressSeekBar?.isInstance(seekBar) != true) return@afterHookConstructor
-            applyProgressHeight(seekBar, ncProgressThickness)
+            applyProgressHeight(seekBar, notificationTrackHeight(seekBar))
         }
     }
 
-    private fun initNcCustomSeekBar() {
+    private fun initNcLegacyProgress() {
         mediaViewHolderNew?.afterHookConstructor {
             getOrCreateRealSeekBar(it.thisObject, false)
         }
@@ -242,8 +256,18 @@ object MediaSeekBar : BaseHook() {
                 it.result = null
             }
         }
+    }
 
-        val controllerClass = miuiMediaViewControllerImpl ?: return
+    private fun initNcCustomSeekBar() {
+        val controllerClass = miuiMediaViewControllerImpl
+        val bridge = if (isMoreHyperOSVersion(4f)) {
+            MediaRenderBridge.probe(controllerClass) { holder, create ->
+                if (create) getOrCreateRealSeekBar(holder, false)
+                else holder.getAdditionalInstanceField(KEY_REAL_SEEKBAR) as? SeekBar
+            }
+        } else null
+        if (bridge == null) initNcLegacyProgress()
+        if (controllerClass == null) return
 
         val fldEnableFullAod = findClassIfExists(
             "com.android.systemui.statusbar.notification.fullaod.NotifiFullAodController"
@@ -251,7 +275,33 @@ object MediaSeekBar : BaseHook() {
         val metLazyGet = findClassIfExists("dagger.Lazy")
             ?.declaredMethods?.firstOrNull { it.name == "get" }
 
-        controllerClass.apply {
+        // MIUI calls both callbacks inside attach(), before its native listener exists.
+        // Only the successful attach callback may create a replacement on this path.
+        fun currentBar(holder: Any): SeekBar? = if (bridge == null) {
+            getOrCreateRealSeekBar(holder, false)
+        } else {
+            holder.getAdditionalInstanceField(KEY_REAL_SEEKBAR) as? SeekBar
+        }
+
+        fun applyColor(owner: Any, holder: Any, seekBar: SeekBar) {
+            val controller = owner.getObjectFieldOrNull("fullAodController")
+                ?.let { metLazyGet?.invoke(it) }
+            val enableFullAod = fldEnableFullAod?.get(controller) == true
+            val isDark = enableFullAod || isDarkMode() || (ncBackgroundStyle == 0 && ncAlwaysDark)
+            val mediaColor = if (ncProgressColorFromMedia) {
+                CustomBackgroundOS4.seekBarColor(holder)
+                    ?: AmbientLightOS4.seekBarColor(holder, isDark)
+            } else {
+                null
+            }
+            val fallbackColor = if (isDark) Color.WHITE else Color.BLACK
+            if (!applySeekBarColor(holder, mediaColor ?: fallbackColor, false)) {
+                seekBar.progressTintList = ColorStateList.valueOf(mediaColor ?: fallbackColor)
+            }
+            XposedLog.d(TAG, lpparam.packageName, "updateForegroundColors: isDark=$isDark (fullAod=$enableFullAod, alwaysDark=$ncAlwaysDark, mediaColor=$mediaColor)")
+        }
+
+        if (bridge == null) controllerClass.apply {
             afterHookMethod("detach") { param ->
                 val holder = param.thisObject.getObjectFieldOrNull("holder") ?: return@afterHookMethod
                 getOrCreateRealSeekBar(holder, false)?.setOnSeekBarChangeListener(null)
@@ -262,33 +312,46 @@ object MediaSeekBar : BaseHook() {
                 val seekBarViewModel = param.thisObject.getObjectFieldOrNull("seekBarViewModel") ?: return@afterHookMethod
                 bindSeekBarListener(holder, seekBarViewModel, false)
             }
+        }
 
+        controllerClass.apply {
             afterHookMethod("onFullAodStateChanged") { param ->
                 val holder = param.thisObject.getObjectFieldOrNull("holder") ?: return@afterHookMethod
                 val toFullAod = param.args[0] as Boolean
-                getOrCreateRealSeekBar(holder, false)?.visibility = if (toFullAod) View.GONE else View.VISIBLE
+                currentBar(holder)?.visibility = if (toFullAod) View.GONE else View.VISIBLE
             }
 
             afterHookMethod("updateForegroundColors") { param ->
                 val holder = param.thisObject.getObjectFieldOrNull("holder") ?: return@afterHookMethod
-                val controller = param.thisObject.getObjectFieldOrNull("fullAodController")
-                    ?.let { metLazyGet?.invoke(it) }
-                val enableFullAod = fldEnableFullAod?.get(controller) == true
-                val isDark = enableFullAod || isDarkMode() || (ncBackgroundStyle == 0 && ncAlwaysDark)
-                val seekBar = getOrCreateRealSeekBar(holder, false) ?: return@afterHookMethod
-                val mediaColor = if (ncProgressColorFromMedia) {
-                    CustomBackgroundOS4.seekBarColor(holder)
-                        ?: AmbientLightOS4.seekBarColor(holder, isDark)
-                } else {
-                    null
-                }
-                val fallbackColor = if (isDark) Color.WHITE else Color.BLACK
-                if (!applySeekBarColor(holder, mediaColor ?: fallbackColor, false)) {
-                    seekBar.progressTintList = ColorStateList.valueOf(mediaColor ?: fallbackColor)
-                }
-                XposedLog.d(TAG, lpparam.packageName, "updateForegroundColors: isDark=$isDark (fullAod=$enableFullAod, alwaysDark=$ncAlwaysDark, mediaColor=$mediaColor)")
+                val seekBar = currentBar(holder) ?: return@afterHookMethod
+                applyColor(param.thisObject ?: return@afterHookMethod, holder, seekBar)
             }
         }
+
+        if (bridge == null) return
+        // Install the sole creator last. Partial registration can never remove the native bar.
+        checkNotNull(hookMethod(bridge.render, object : IMethodHook {
+            override fun after(param: HookParam) {
+                if (!param.hasThrowable && !param.isSkipped) {
+                    bridge.rendered(param.thisObject, param.args[0])
+                }
+            }
+        }))
+        checkNotNull(hookMethod(bridge.detach, object : IMethodHook {
+            override fun before(param: HookParam) {
+                bridge.detaching(param.thisObject)
+            }
+        }))
+        checkNotNull(hookMethod(bridge.attach, object : IMethodHook {
+            override fun after(param: HookParam) {
+                if (param.hasThrowable || param.isSkipped) return
+                val holder = param.args[0] ?: return
+                val bar = bridge.attached(param.thisObject, holder) ?: return
+                val owner = param.thisObject ?: return
+                runCatching { applyColor(owner, holder, bar) }
+                    .onFailure { XposedLog.e(TAG, lpparam.packageName, "Unable to tint MIUI seek bar", it) }
+            }
+        }))
     }
 
     // ==================== 灵动岛 ====================
@@ -303,14 +366,69 @@ object MediaSeekBar : BaseHook() {
 
     private fun initDiDefaultProgressWidth() {
         if (hyperProgressSeekBar == null) return
+        // OS4 can inline both island holder constructors. Match the binder and both roles first.
+        val tracks = if (isMoreHyperOSVersion(4f)) MediaTrackHeight.probeIsland(miuiIslandMediaViewBinderImpl) else null
+        if (tracks != null && hookMethod(tracks.first().attach, object : IMethodHook {
+            override fun after(param: HookParam) {
+                if (param.hasThrowable || param.isSkipped) return
+                for (i in tracks.indices) {
+                    tracks[i].apply(param.thisObject, param.args[i], diProgressThickness)
+                }
+            }
+        }) != null) return
+
         miuiIslandMediaViewHolder?.afterHookConstructor {
             val seekBar = it.thisObject.getMediaViewHolderFieldAs<SeekBar>("seekBar", true) ?: return@afterHookConstructor
             if (hyperProgressSeekBar?.isInstance(seekBar) != true) return@afterHookConstructor
-            applyProgressHeight(seekBar, diProgressThickness)
+            applyProgressHeight(seekBar, dp2px(seekBar.context, diProgressThickness.toFloat()))
         }
     }
 
+    private fun initDiRenderState(binder: Class<*>) {
+        val slots = MediaRenderBridge.probeIsland(binder) { holder, create ->
+            if (create) getOrCreateRealSeekBar(holder, true)
+            else holder.getAdditionalInstanceField(KEY_REAL_SEEKBAR) as? SeekBar
+        } ?: return
+        // onRenderState commits each slot separately via seekBarChanged(state, holder, dummy).
+        // Observe the committed values. Never replace the original rendering or its touch checks.
+        val methods = slots.first()
+        checkNotNull(hookMethod(methods.render, object : IMethodHook {
+            override fun after(param: HookParam) {
+                if (param.hasThrowable || param.isSkipped) return
+                for (slot in slots) slot.rendered(param.thisObject, param.args[0])
+            }
+        }))
+        checkNotNull(hookMethod(methods.detach, object : IMethodHook {
+            override fun before(param: HookParam) {
+                for (slot in slots) slot.detaching(param.thisObject)
+            }
+        }))
+        // The only creator is installed last, after rendering and cleanup are available.
+        checkNotNull(hookMethod(methods.attach, object : IMethodHook {
+            override fun after(param: HookParam) {
+                if (param.hasThrowable || param.isSkipped) return
+                for (i in slots.indices) {
+                    val holder = param.args[i] ?: continue
+                    slots[i].attached(param.thisObject, holder) ?: continue
+                    if (diProgressColorFromMedia) runCatching {
+                        val color = CustomBackgroundOS4.seekBarColor(holder)
+                            ?: AmbientLightOS4.seekBarColor(holder, true)
+                        if (color != null) applySeekBarColor(holder, color, true)
+                    }.onFailure { XposedLog.e(TAG, lpparam.packageName, "Unable to tint island seek bar", it) }
+                }
+            }
+        }))
+    }
+
     private fun initDiCustomSeekBar() {
+        val binder = miuiIslandMediaViewBinderImpl
+        if (isMoreHyperOSVersion(4f) && binder != null && binder.declaredMethods.none {
+                it.name.contains("seekBarChanged") && java.lang.reflect.Modifier.isStatic(it.modifiers) && it.parameterCount == 3
+            }) {
+            // An unrecognized instance ABI must keep the stock controls, including their listeners.
+            initDiRenderState(binder)
+            return
+        }
         miuiIslandMediaViewHolder?.afterHookConstructor {
             getOrCreateRealSeekBar(it.thisObject, true)
         }
@@ -346,10 +464,11 @@ object MediaSeekBar : BaseHook() {
 
     // ==================== 公共方法 ====================
 
-    private fun applyProgressHeight(seekBar: SeekBar, thickness: Int) {
-        val context = seekBar.context
-        var height = dp2px(context, thickness.toFloat())
-        if (height % 2 != 0) height -= 1
+    private fun notificationTrackHeight(bar: SeekBar): Int =
+        MediaTrackHeight.pixels(ncProgressThickness, bar.resources.displayMetrics.density)
+
+    private fun applyProgressHeight(seekBar: SeekBar, pixels: Int) {
+        val height = pixels and -2
         fldProgressSeekBarMinHeight?.apply { isAccessible = true }?.set(seekBar, height)
         fldProgressHeight?.apply { isAccessible = true }?.set(seekBar, height)
     }
@@ -447,7 +566,6 @@ object MediaSeekBar : BaseHook() {
         if (existing != null) return existing
 
         val mode = if (isDynamicIsland) diProgressMode else ncProgressMode
-        val thickness = if (isDynamicIsland) diProgressThickness * 8 else ncProgressThickness
         val comet = if (isDynamicIsland) diProgressComet else ncProgressComet
         val thumb = if (isDynamicIsland) diCustomThumbStyle else ncCustomThumbStyle
 
@@ -484,7 +602,11 @@ object MediaSeekBar : BaseHook() {
                     layoutParams = origSeekBar.layoutParams?.apply {
                         (this as? ViewGroup.MarginLayoutParams)?.updateMargins(top = 0, bottom = 0)
                     }
-                    progressHeight = thickness.dp
+                    progressHeight = when {
+                        !isDynamicIsland -> notificationTrackHeight(origSeekBar)
+                        isMoreHyperOSVersion(4f) -> MediaTrackHeight.islandPixels(diProgressThickness, resources.displayMetrics.density)
+                        else -> (diProgressThickness * 8).dp
+                    }
                     progressCornerRadius = cornerRadius.dp.toFloat()
                     cometEffect = comet
                     thumbStyle = thumb

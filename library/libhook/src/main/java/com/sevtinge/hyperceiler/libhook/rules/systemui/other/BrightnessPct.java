@@ -35,7 +35,10 @@ public class BrightnessPct extends BaseHook {
         hookAllMethods("com.android.systemui.controlcenter.policy.MiuiBrightnessController", "onStop", new IMethodHook() {
             @Override
             public void after(HookParam param) {
-                removePct(mPct);
+                // 音量与亮度共用标签，只清理亮度面板自己创建的提示。
+                if (mPct == null || !Integer.valueOf(2).equals(mPct.getTag())) return;
+                if (mPct.getParent() != null) removePct(mPct);
+                else mPct = null;
             }
         });
 
@@ -43,15 +46,11 @@ public class BrightnessPct extends BaseHook {
         hookAllMethods("com.android.systemui.controlcenter.policy.MiuiBrightnessController", "onChanged", new IMethodHook() {
             @Override
             public void after(HookParam param) {
-                int pctTag = 0;
-                if (mPct != null && mPct.getTag() != null) {
-                    pctTag = (int) mPct.getTag();
-                }
-                if (pctTag == 0 || mPct == null) return;
-                int currentLevel = (int) param.getArgs()[3];
-                if (brightnessUtils != null) {
-                    int maxLevel = (int) getStaticObjectField(brightnessUtils, "GAMMA_SPACE_MAX");
-                    mPct.setText(((currentLevel * 100) / maxLevel) + "%");
+                if (mPct == null || !Integer.valueOf(2).equals(mPct.getTag()) || brightnessUtils == null) return;
+                if (param.getArgs().length <= 3 || !(param.getArgs()[3] instanceof Integer current)) return;
+                Object maximum = getStaticObjectField(brightnessUtils, "GAMMA_SPACE_MAX");
+                if (maximum instanceof Integer max && max > 0 && current >= 0 && current <= max) {
+                    mPct.setText((current * 100L / max) + "%");
                 }
             }
         });

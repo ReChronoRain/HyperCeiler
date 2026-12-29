@@ -29,6 +29,7 @@ import androidx.core.graphics.scale
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
 import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.media3.CustomBackground.isIsland
+import com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreHyperOSVersion
 import com.sevtinge.hyperceiler.libhook.utils.api.DisplayUtils.dp2px
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.systemui.controlcenter.PublicClass.clzConstraintSetClass
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.systemui.controlcenter.PublicClass.miuiIslandMediaControllerImpl
@@ -153,10 +154,14 @@ object MediaViewLayout : BaseHook() {
     // ==================== 初始化 ====================
 
     override fun init() {
+        val os4 = isMoreHyperOSVersion(4f)
+        if (os4) {
+            MediaButtonSizeOS4(ncOnLayout, isIsland && diOnLayout).init()
+        }
         if (ncOnLayout) {
             initLayoutConstraints()
             initHideSeamlessHook()
-            initButtonSize()
+            if (!os4) initButtonSize()
         }
 
         if (isIsland && diOnLayout) {
@@ -168,7 +173,7 @@ object MediaViewLayout : BaseHook() {
     // ==================== 通知中心布局 ====================
 
     private fun initLayoutConstraints() {
-        val needUpdate = ncAlbum == 2 || ncHeaderMargin != 21.0f || ncHeaderPadding != 4.0f
+        val needUpdate = ncAlbum != 0 || ncHeaderMargin != 21.0f || ncHeaderPadding != 4.0f
             || ncActionsLeftAligned || ncHideSeamless || ncHideTime || ncActionsOrder != 0
         if (!needUpdate) return
 
@@ -196,7 +201,26 @@ object MediaViewLayout : BaseHook() {
 
     private fun initHideSeamlessHook() {
         if (!ncHideSeamless) return
+        if (isMoreHyperOSVersion(4f)) {
+            hideSeamlessOS4(miuiMediaViewControllerImpl, false)
+            return
+        }
         miuiMediaViewControllerImpl?.beforeHookMethod("setSeamless") { it.result = null }
+    }
+
+    // OS4 binds the output switch in both the live and transition island holders.
+    // Keep SystemUI's own binding logic and only hide the finished view.
+    private fun hideSeamlessOS4(owner: Class<*>?, island: Boolean) {
+        val data = findClassIfExists("com.android.systemui.media.controls.shared.model.MediaData") ?: return
+        val signature = if (island) arrayOf(data, miuiIslandMediaViewHolder ?: return) else arrayOf(data)
+        val method = owner?.declaredMethods?.singleOrNull {
+            it.name == "setSeamless" && it.returnType == Void.TYPE && it.parameterTypes.contentEquals(signature)
+        } ?: return
+        owner.afterHookMethod(method.name, *method.parameterTypes) { param ->
+            if (param.hasThrowable || param.isSkipped) return@afterHookMethod
+            val holder = if (island) param.args[1] else param.thisObject.getObjectFieldOrNull("holder")
+            (holder?.getObjectFieldOrNull("seamless") as? View)?.visibility = View.GONE
+        }
     }
 
     private fun initButtonSize() {
@@ -233,15 +257,21 @@ object MediaViewLayout : BaseHook() {
     // ==================== 灵动岛布局 ====================
 
     private fun initDynamicIslandLayout() {
-        val needUpdate = diAlbum == 2 || diActionsLeftAligned || diHideTime || diHideSeamless
+        val needUpdate = diAlbum != 0 || diActionsLeftAligned || diHideTime || diHideSeamless
             || diHeaderMargin != 21.0f || diHeaderPadding != 4.0f || diActionsOrder != 0
         if (!needUpdate) return
 
         miuiIslandMediaControllerImpl?.let { controllerClass ->
-            val reInflateMethod = controllerClass.declaredMethods
-                .firstOrNull { it.name.startsWith("reInflateView") } ?: return@let
+            // On OS4 resetPlayerHolder loads a fresh ConstraintSet for both views.
+            // reInflateView is just one of its callers.
+            val layoutMethod = if (isMoreHyperOSVersion(4f)) {
+                MediaLayoutTargetsOS4.holderUpdate(controllerClass, true)
+            } else {
+                controllerClass.declaredMethods.firstOrNull { it.name.startsWith("reInflateView") }
+            } ?: return@let
 
-            controllerClass.afterHookMethod(reInflateMethod.name) { param ->
+            controllerClass.afterHookMethod(layoutMethod.name) { param ->
+                if (param.hasThrowable || param.isSkipped) return@afterHookMethod
                 val normalLayoutIsland = param.thisObject.getObjectFieldOrNull("normalLayoutIsland")
                     ?: return@afterHookMethod
                 updateConstraintSet(normalLayoutIsland, diAlbum, diHeaderMargin, diHeaderPadding, diActionsOrder, diActionsLeftAligned, diHideSeamless)
@@ -287,6 +317,10 @@ object MediaViewLayout : BaseHook() {
 
     private fun initDynamicIslandHideSeamless() {
         if (!diHideSeamless) return
+        if (isMoreHyperOSVersion(4f)) {
+            hideSeamlessOS4(miuiIslandMediaViewBinderImpl, true)
+            return
+        }
         miuiIslandMediaViewBinderImpl?.beforeHookMethod("setSeamless") { it.result = null }
     }
 

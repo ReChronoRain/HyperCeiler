@@ -18,6 +18,7 @@
  */
 package com.sevtinge.hyperceiler.hooker;
 
+import static com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isHyperOSVersion;
 import static com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreSmallVersion;
 import static com.sevtinge.hyperceiler.sub.SubPickerActivity.IME_MODE;
 
@@ -28,6 +29,7 @@ import androidx.preference.Preference;
 import androidx.preference.SwitchPreference;
 
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
+import com.sevtinge.hyperceiler.common.utils.PrefsDataStore;
 import com.sevtinge.hyperceiler.core.R;
 import com.sevtinge.hyperceiler.dashboard.DashboardFragment;
 import com.sevtinge.hyperceiler.libhook.appbase.input.InputMethodConfig;
@@ -38,10 +40,10 @@ import com.sevtinge.hyperceiler.utils.PackagesUtils;
 
 import java.util.Collections;
 import java.util.LinkedHashSet;
+import java.util.Objects;
 import java.util.Set;
 
 import fan.preference.DropDownPreference;
-import fan.preference.SeekBarPreferenceCompat;
 
 public class VariousFragment extends DashboardFragment {
     private static final String PREF_IME_STYLE = "prefs_key_various_unlock_ime_style";
@@ -70,6 +72,32 @@ public class VariousFragment extends DashboardFragment {
     }
 
     @Override
+    public void setPreferencesFromResource(int resId, String rootKey) {
+        var manager = getPreferenceManager();
+        var store = manager.getPreferenceDataStore();
+        if (resId != R.xml.various || !isHyperOSVersion(4f)
+                || store == null || store.getClass() != PrefsDataStore.class) {
+            super.setPreferencesFromResource(resId, rootKey);
+            return;
+        }
+
+        // XML defaults are display values. Persisting them here can shadow legacy
+        // IME preferences even when the user only opens the page.
+        manager.setPreferenceDataStore(new PrefsDataStore() {
+            @Override
+            public void putBoolean(String key, boolean value) {}
+
+            @Override
+            public void putString(String key, String value) {}
+        });
+        try {
+            super.setPreferencesFromResource(resId, rootKey);
+        } finally {
+            manager.setPreferenceDataStore(store);
+        }
+    }
+
+    @Override
     public void initPrefs() {
         mClipboard = findPreference("prefs_key_sogou_xiaomi_clipboard");
         mClipboardClear = findPreference("prefs_key_add_clipboard_clear");
@@ -91,8 +119,16 @@ public class VariousFragment extends DashboardFragment {
             });
         }
 
+        int style = getImeStyle();
         if (mImeStyle != null) {
-            mImeStyle.setValue(getImeStyleValue());
+            // Displaying legacy settings must not turn a missing style into an explicit OFF.
+            boolean persistent = mImeStyle.isPersistent();
+            mImeStyle.setPersistent(false);
+            try {
+                mImeStyle.setValue(String.valueOf(style));
+            } finally {
+                mImeStyle.setPersistent(persistent);
+            }
             mImeStyle.setOnPreferenceChangeListener((preference, newValue) -> {
                 updateInputMethodPreferenceState(parseImeStyleValue(newValue));
                 return true;
@@ -129,9 +165,7 @@ public class VariousFragment extends DashboardFragment {
                 return true;
             });
         }
-        updateInputMethodPreferenceState(getImeStyle());
-        updateInputMethodSummary();
-        syncAospImeNavBarLayoutHandle(null, null);
+        updateInputMethodPreferenceState(style);
     }
 
     @Override
@@ -139,7 +173,6 @@ public class VariousFragment extends DashboardFragment {
         super.onResume();
         updateInputMethodPreferenceState(getImeStyle());
         updateInputMethodSummary();
-        syncAospImeNavBarLayoutHandle(null, null);
     }
 
     private void restartClipboardInputMethods() {
@@ -204,9 +237,13 @@ public class VariousFragment extends DashboardFragment {
         String end = mAospImeNavBarLayoutEnd != null ? mAospImeNavBarLayoutEnd.getValue() : InputMethodConfig.NAV_BAR_BUTTON_IME_SWITCHER;
 
         if (PREF_AOSP_IME_NAV_BAR_LAYOUT_START.equals(changedKey)) {
+            if (Objects.equals(start, newValue)) return;
             start = newValue;
         } else if (PREF_AOSP_IME_NAV_BAR_LAYOUT_END.equals(changedKey)) {
+            if (Objects.equals(end, newValue)) return;
             end = newValue;
+        } else {
+            return;
         }
 
         if (start == null || start.isBlank()) {
@@ -222,29 +259,17 @@ public class VariousFragment extends DashboardFragment {
         );
     }
 
-    private void updateDropDownSummary(DropDownPreference preference, String value) {
-        if (preference == null || value == null) {
-            return;
-        }
-
-        int index = preference.findIndexOfValue(value);
-        CharSequence[] entries = preference.getEntries();
-        CharSequence entry = index >= 0 && entries != null && index < entries.length ? entries[index] : null;
-        if (entry != null && !entry.isEmpty()) {
-            preference.setSummary(entry);
-        }
-    }
-
     private int getImeStyle() {
         SharedPreferences preferences = getSharedPreferences();
         if (preferences == null) {
             return IME_STYLE_OFF;
         }
-        return parseImeStyleValue(preferences.getString(PREF_IME_STYLE, String.valueOf(IME_STYLE_OFF)));
-    }
-
-    private String getImeStyleValue() {
-        return String.valueOf(getImeStyle());
+        String style = preferences.getString(PREF_IME_STYLE, "");
+        if (style != null && !style.isEmpty()) return parseImeStyleValue(style);
+        // Same precedence as InputMethodConfig.getImeStyle() for pre-style preferences.
+        if (preferences.getBoolean("prefs_key_various_unlock_ime", false)) return IME_STYLE_MIUI;
+        if (preferences.getBoolean("prefs_key_various_aosp_ime", false)) return IME_STYLE_AOSP;
+        return IME_STYLE_OFF;
     }
 
     private int parseImeStyleValue(Object value) {

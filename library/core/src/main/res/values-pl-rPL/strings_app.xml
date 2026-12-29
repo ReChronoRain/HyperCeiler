@@ -1435,7 +1435,7 @@
     <string name="various_background_color">Kolor tła</string>
     <string name="various_dialog_window_blur_title">Rozmycie</string>
     <string name="various_dialog_gravity">Lokalizacja wyskakującego okna</string>
-    <string name="various_dialog_margin_horizontal">Wyskakujące okienko do pionowego marginesu</string>
+    <string name="various_dialog_margin_horizontal">Boczne marginesy okna dialogowego</string>
     <string name="various_dialog_margin_horizontal_desc">Odległość między wyskakującym okienkiem a bokami ekranu</string>
     <string name="various_dialog_margin_bottom">Wyskakujące okienko do dolnego marginesu</string>
     <string name="various_dialog_margin_bottom_desc">Odległość od wyskakującego okna do dolnej części ekranu</string>

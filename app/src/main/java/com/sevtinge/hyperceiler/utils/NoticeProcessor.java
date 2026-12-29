@@ -237,16 +237,6 @@ public class NoticeProcessor {
         return true;
     }
 
-    private static boolean matchStringList(List<String> list, String value) {
-        if (list == null || list.isEmpty()) return true;
-        for (String v : list) {
-            if (value.equalsIgnoreCase(v)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     private static boolean matchStringListAllowAll(List<String> list, String value) {
         if (list == null || list.isEmpty()) return true;
         for (String v : list) {
@@ -257,30 +247,10 @@ public class NoticeProcessor {
         return false;
     }
 
-    private static boolean matchIntList(List<Integer> list, int value) {
-        if (list == null || list.isEmpty()) return true;
-        for (Integer v : list) {
-            if (v != null && v == value) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     private static boolean matchIntListAllowAll(List<Integer> list, int value) {
         if (list == null || list.isEmpty()) return true;
         for (Integer v : list) {
             if (v != null && (v == value || v == -1)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static boolean matchFloatList(List<Float> list, float value) {
-        if (list == null || list.isEmpty()) return true;
-        for (Float v : list) {
-            if (v != null && (Float.compare(v, value) == 0)) {
                 return true;
             }
         }

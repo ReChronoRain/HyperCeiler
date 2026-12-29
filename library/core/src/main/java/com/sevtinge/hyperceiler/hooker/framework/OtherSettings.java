@@ -24,10 +24,8 @@ import static com.sevtinge.hyperceiler.sub.SubPickerActivity.PROCESS_TEXT_MODE;
 
 import android.content.Intent;
 import android.os.Bundle;
-import android.os.Handler;
 
 import androidx.preference.Preference;
-import androidx.preference.SwitchPreference;
 
 import com.sevtinge.hyperceiler.core.R;
 import com.sevtinge.hyperceiler.dashboard.DashboardFragment;
@@ -41,9 +39,7 @@ public class OtherSettings extends DashboardFragment {
     Preference mCleanProcessTextApps;
     Preference mAutoStart;
     Preference mClipboardWhitelistApps;
-    SwitchPreference mVerifyDisable;
     RecommendPreference mRecommend;
-    Handler handler;
 
     @Override
     public int getPreferenceScreenResId() {
@@ -57,7 +53,6 @@ public class OtherSettings extends DashboardFragment {
         mCleanProcessTextApps = findPreference("prefs_key_system_framework_clean_process_text_apps");
         mAutoStart = findPreference("prefs_key_system_framework_auto_start_apps");
         mClipboardWhitelistApps = findPreference("prefs_key_system_framework_clipboard_whitelist_apps");
-        mVerifyDisable = findPreference("prefs_key_system_framework_disable_verify_can_ve_disabled");
 
         mAutoStart.setOnPreferenceClickListener(preference -> {
             Intent intent = new Intent(getActivity(), SubPickerActivity.class);
@@ -98,7 +93,6 @@ public class OtherSettings extends DashboardFragment {
             startActivity(intent);
             return true;
         });
-        handler = new Handler(requireContext().getMainLooper());
 
         Bundle args1 = new Bundle();
         mRecommend = new RecommendPreference(getContext());

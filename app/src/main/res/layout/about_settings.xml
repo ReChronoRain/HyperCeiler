@@ -34,26 +34,6 @@
                     android:focusable="false"
                     android:clickable="false"/>
 
-                <!--<include layout="@layout/app_device_layout" />-->
-
-                <RelativeLayout
-                    android:id="@+id/device_params"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="@dimen/card_margin_edge"
-                    android:layout_marginTop="@dimen/app_card_margin_edge"
-                    android:paddingTop="16dp">
-
-                    <androidx.recyclerview.widget.RecyclerView
-                        android:id="@+id/description_grid"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:nestedScrollingEnabled="false"
-                        android:overScrollMode="never"
-                        android:paddingStart="@dimen/preference_item_padding"
-                        android:paddingEnd="@dimen/preference_item_padding" />
-                </RelativeLayout>
-
                 <FrameLayout
                     android:id="@+id/prefs_container"
                     android:layout_width="match_parent"

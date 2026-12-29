@@ -30,8 +30,10 @@ import com.sevtinge.hyperceiler.common.log.LogStatusManager;
 import com.sevtinge.hyperceiler.common.log.ModuleLog;
 import com.sevtinge.hyperceiler.common.log.XposedLog;
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
+import com.sevtinge.hyperceiler.libhook.BuildConfig;
 import com.sevtinge.hyperceiler.libhook.app.CorePatch.CorePatch;
 import com.sevtinge.hyperceiler.libhook.rules.home.dock.HomeLayoutNativeEndpointOS4;
+import com.sevtinge.hyperceiler.libhook.rules.home.other.LauncherStartupTrace;
 import com.sevtinge.hyperceiler.libhook.rules.home.other.NativeHomeHooksOS4;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.FlagSecure;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.media3.AmbientNativeColorOS4;
@@ -109,6 +111,8 @@ public class XposedInitEntry extends XposedModule {
      */
     private void initializeRuntime(@NonNull ModuleLoadedParam param, boolean initializeEzXposed) {
         processName = param.getProcessName();
+        final boolean traceHome = BuildConfig.DEBUG && LAUNCHER_PACKAGE.equals(processName);
+        if (traceHome) LauncherStartupTrace.begin(processName);
         try { HookDiagnostics.bootstrap(processName,getModuleApplicationInfo().sourceDir); } catch (Throwable ignored) { /* observation only */ }
         try {
             initPrefs();
@@ -116,6 +120,9 @@ public class XposedInitEntry extends XposedModule {
             HookDiagnostics.failure("module.preferences","PREFERENCES",t);
             XposedLog.w(TAG, processName,
                 "Failed to initialize prefs during module bootstrap; will retry before target hook initialization.", t);
+        }
+        if (traceHome) {
+            (prefsInited ? LauncherStartupTrace.PREFS_READY : LauncherStartupTrace.PREFS_PENDING).record();
         }
         probeLauncherNativeEntry();
         if (initializeEzXposed) {
@@ -144,6 +151,12 @@ public class XposedInitEntry extends XposedModule {
 
     @Override
     public boolean onHotReloading(@NonNull HotReloadingParam param) {
+        // system_server owns framework classes for the lifetime of the process.
+        // API 102 hot reload cannot reliably remove and reinstall every framework hook.
+        if (BaseLoad.SYSTEM_SERVER.equals(processName)) {
+            ModuleLog.w("HyperCeiler.HotReload", "HOT_RELOAD_DEFERRED: system_server requires process restart");
+            return false;
+        }
         // Reject before capture/cleanup or pausing the live config publisher. On OS4/SDK37,
         // even an identical APK's resource migration reproduced a later native resource crash.
         // Keep the old generation intact until normal process startup loads the new APK.
@@ -306,10 +319,12 @@ public class XposedInitEntry extends XposedModule {
         final String name = processName;
         if (name == null || !name.startsWith(LAUNCHER_PACKAGE) || !supportsNativeHomeHooks()) return;
         try {
+            LauncherStartupTrace.PROBE.record();
             ModuleLog.i(LAUNCHER_ENTRY_TAG,
                 "stage=module-entry pkg=" + LAUNCHER_PACKAGE + " process=" + name);
             NativeHomeHooksOS4.INSTANCE.ensureLoadedFromModuleEntry(name, prefsInited);
         } catch (Throwable t) {
+            LauncherStartupTrace.PROBE_FAILED.record();
             ModuleLog.w(LAUNCHER_ENTRY_TAG, "stage=module-entry probe failed", t);
         }
     }

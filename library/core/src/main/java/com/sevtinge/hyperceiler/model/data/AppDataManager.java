@@ -10,16 +10,13 @@ import com.sevtinge.hyperceiler.common.log.AndroidLog;
 import com.sevtinge.hyperceiler.sub.SubPickerActivity;
 import com.sevtinge.hyperceiler.utils.PackagesUtils;
 
-import java.text.Collator;
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 
 public class AppDataManager {
 
     private static final String TAG = "AppDataManager";
-    private final HashMap<String, Integer> mPackageMap = new HashMap<>();
 
     public List<AppData> getAppInfo(int modeSelection) {
         try {
@@ -41,39 +38,24 @@ public class AppDataManager {
         }
     }
 
+    // Both pickers sort the final AppData labels. Loading labels inside a second
+    // comparator would repeat package manager work for every comparison.
+    private static List<Parcelable> uniqueActivities(List<ResolveInfo> activities) {
+        var seen = new HashSet<String>();
+        List<Parcelable> results = new ArrayList<>();
+        for (ResolveInfo info : activities) {
+            if (info.activityInfo == null || info.activityInfo.applicationInfo == null) continue;
+            if (seen.add(info.activityInfo.applicationInfo.packageName)) results.add(info);
+        }
+        return results;
+    }
+
     private List<AppData> getLauncherApps() {
         return PackagesUtils.getPackagesByCode(new PackagesUtils.IPackageCode() {
             @Override
             public List<Parcelable> getPackageCodeList(PackageManager pm) {
-                Intent intent = new Intent(Intent.ACTION_MAIN);
-                intent.addCategory(Intent.CATEGORY_LAUNCHER);
-
-                List<ResolveInfo> resolveInfosHaveNoLauncher =
-                    pm.queryIntentActivities(intent, PackageManager.MATCH_ALL);
-
-                mPackageMap.clear();
-                List<ResolveInfo> resolveInfoList = new ArrayList<>();
-
-                for (ResolveInfo resolveInfo : resolveInfosHaveNoLauncher) {
-                    if (resolveInfo.activityInfo == null) continue;
-
-                    String packageName = resolveInfo.activityInfo.applicationInfo.packageName;
-                    if (!mPackageMap.containsKey(packageName)) {
-                        mPackageMap.put(packageName, 1);
-                        resolveInfoList.add(resolveInfo);
-                    }
-                }
-
-                Collator collator = Collator.getInstance(Locale.getDefault());
-                resolveInfoList.sort((r1, r2) -> {
-                    CharSequence label1 = r1.loadLabel(pm);
-                    CharSequence label2 = r2.loadLabel(pm);
-                    return collator.compare(
-                        label1.toString(),
-                        label2.toString()
-                    );
-                });
-                return new ArrayList<>(resolveInfoList);
+                Intent intent = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+                return uniqueActivities(pm.queryIntentActivities(intent, PackageManager.MATCH_ALL));
             }
         });
     }
@@ -96,21 +78,8 @@ public class AppDataManager {
                     .setType("text/plain");
                 intent.putExtra("HyperCeiler", true);
 
-                List<ResolveInfo> resolveInfos =
-                    pm.queryIntentActivities(intent, PackageManager.GET_ACTIVITIES | PackageManager.MATCH_DEFAULT_ONLY);
-                List<ResolveInfo> resolveInfoList = new ArrayList<>();
-
-                mPackageMap.clear();
-                for (ResolveInfo resolveInfo : resolveInfos) {
-                    if (resolveInfo.activityInfo == null) continue;
-
-                    String packageName = resolveInfo.activityInfo.applicationInfo.packageName;
-                    if (!mPackageMap.containsKey(packageName)) {
-                        mPackageMap.put(packageName, 1);
-                        resolveInfoList.add(resolveInfo);
-                    }
-                }
-                return new ArrayList<>(resolveInfoList);
+                return uniqueActivities(pm.queryIntentActivities(intent,
+                    PackageManager.GET_ACTIVITIES | PackageManager.MATCH_DEFAULT_ONLY));
             }
         });
     }
@@ -119,32 +88,12 @@ public class AppDataManager {
         return PackagesUtils.getPackagesByCode(new PackagesUtils.IPackageCode() {
             @Override
             public List<Parcelable> getPackageCodeList(PackageManager pm) {
-                Intent intent = new Intent(Intent.ACTION_MAIN);
-                intent.addCategory(Intent.CATEGORY_LAUNCHER);
-
-                List<ApplicationInfo> applicationInfos = pm.getInstalledApplications(0);
-
-                mPackageMap.clear();
-                List<ApplicationInfo> resolveInfoList = new ArrayList<>();
-
-                for (ApplicationInfo appInfo : applicationInfos) {
-                    String packageName = appInfo.packageName;
-                    if (!mPackageMap.containsKey(packageName)) {
-                        mPackageMap.put(packageName, 1);
-                        resolveInfoList.add(appInfo);
-                    }
+                var seen = new HashSet<String>();
+                List<Parcelable> apps = new ArrayList<>();
+                for (ApplicationInfo app : pm.getInstalledApplications(0)) {
+                    if (seen.add(app.packageName)) apps.add(app);
                 }
-
-                Collator collator = Collator.getInstance(Locale.getDefault());
-                resolveInfoList.sort((r1, r2) -> {
-                    CharSequence label1 = r1.loadLabel(pm);
-                    CharSequence label2 = r2.loadLabel(pm);
-                    return collator.compare(
-                        label1.toString(),
-                        label2.toString()
-                    );
-                });
-                return new ArrayList<>(resolveInfoList);
+                return apps;
             }
         });
     }
@@ -157,7 +106,7 @@ public class AppDataManager {
                 List<ResolveInfo> resolveInfos = pm.queryIntentServices(
                     intent, PackageManager.MATCH_ALL | PackageManager.MATCH_DISABLED_COMPONENTS);
 
-                mPackageMap.clear();
+                var seen = new HashSet<String>();
                 List<Parcelable> appInfoList = new ArrayList<>();
                 for (ResolveInfo resolveInfo : resolveInfos) {
                     if (resolveInfo.serviceInfo == null || resolveInfo.serviceInfo.applicationInfo == null) {
@@ -165,19 +114,8 @@ public class AppDataManager {
                     }
 
                     ApplicationInfo appInfo = resolveInfo.serviceInfo.applicationInfo;
-                    String packageName = appInfo.packageName;
-                    if (!mPackageMap.containsKey(packageName)) {
-                        mPackageMap.put(packageName, 1);
-                        appInfoList.add(appInfo);
-                    }
+                    if (seen.add(appInfo.packageName)) appInfoList.add(appInfo);
                 }
-
-                Collator collator = Collator.getInstance(Locale.getDefault());
-                appInfoList.sort((left, right) -> {
-                    CharSequence label1 = ((ApplicationInfo) left).loadLabel(pm);
-                    CharSequence label2 = ((ApplicationInfo) right).loadLabel(pm);
-                    return collator.compare(label1.toString(), label2.toString());
-                });
                 return appInfoList;
             }
         });

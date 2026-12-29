@@ -37,8 +37,10 @@ import com.sevtinge.hyperceiler.model.data.AppData;
 import com.sevtinge.hyperceiler.common.log.AndroidLog;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Author by 焕晨HChen
@@ -196,52 +198,36 @@ public class PackagesUtils {
         if (context == null) return appInfoList;
         PackageManager pm = context.getPackageManager();
 
-        Intent mainIntent = new Intent();
-        mainIntent.setAction(Intent.ACTION_VIEW);
-        mainIntent.setDataAndType(Uri.parse("content://" + SharedPrefsProvider.AUTHORITY + "/test/5"), "*/*");
-        mainIntent.putExtra("HyperCeiler", true);
-        List<ResolveInfo> packs = pm.queryIntentActivities(mainIntent, PackageManager.MATCH_ALL | PackageManager.MATCH_DISABLED_COMPONENTS);
+        Set<String> seen = new HashSet<>();
+        collectTargets(pm, new Intent(Intent.ACTION_VIEW).setDataAndType(
+            Uri.parse("content://" + SharedPrefsProvider.AUTHORITY + "/test/5"), "*/*"),
+            PackageManager.MATCH_ALL | PackageManager.MATCH_DISABLED_COMPONENTS, seen, appInfoList);
+        collectTargets(pm, new Intent(Intent.ACTION_VIEW, Uri.parse("https://home.miui.com/")),
+            PackageManager.MATCH_ALL, seen, appInfoList);
+        collectTargets(pm, new Intent(Intent.ACTION_VIEW, Uri.parse("vnd.youtube:n9AcG0glVu4")),
+            PackageManager.MATCH_ALL, seen, appInfoList);
+        collectTargets(pm, new Intent(Intent.ACTION_SEND).setType("*/*"),
+            PackageManager.MATCH_ALL, seen, appInfoList);
+        collectTargets(pm, new Intent(Intent.ACTION_SEND_MULTIPLE).setType("*/*"),
+            PackageManager.MATCH_ALL, seen, appInfoList);
+        return appInfoList;
+    }
 
-        mainIntent = new Intent();
-        mainIntent.setAction(Intent.ACTION_VIEW);
-        mainIntent.setData(Uri.parse("https://home.miui.com/"));
-        mainIntent.putExtra("HyperCeiler", true);
-        List<ResolveInfo> packs2 = pm.queryIntentActivities(mainIntent, PackageManager.MATCH_ALL);
-
-        mainIntent = new Intent();
-        mainIntent.setAction(Intent.ACTION_VIEW);
-        mainIntent.setData(Uri.parse("vnd.youtube:n9AcG0glVu4"));
-        mainIntent.putExtra("HyperCeiler", true);
-        List<ResolveInfo> packs3 = pm.queryIntentActivities(mainIntent, PackageManager.MATCH_ALL);
-
-        mainIntent = new Intent();
-        mainIntent.setAction(Intent.ACTION_SEND);
-        mainIntent.putExtra(Intent.EXTRA_TEXT, "HyperCeiler is the best!");
-        mainIntent.setType("*/*");
-        List<ResolveInfo> packs4 = pm.queryIntentActivities(mainIntent, PackageManager.MATCH_ALL);
-
-        packs.addAll(packs2);
-        packs.addAll(packs3);
-        packs.addAll(packs4);
-
-        for (ResolveInfo pack : packs) {
+    private static void collectTargets(PackageManager pm, Intent intent, int flags,
+                                       Set<String> seen, List<AppData> targets) {
+        // Include hidden apps in our own picker so users can undo a selection.
+        intent.putExtra("HyperCeiler", true);
+        for (ResolveInfo match : pm.queryIntentActivities(intent, flags)) {
+            if (match == null || match.activityInfo == null || match.activityInfo.applicationInfo == null) continue;
+            String pkg = match.activityInfo.applicationInfo.packageName;
+            if (pkg == null || !seen.add(pkg)) continue;
             try {
-                boolean exists = false;
-                for (AppData openWithApp : appInfoList) {
-                    if (openWithApp.packageName.equals(pack.activityInfo.applicationInfo.packageName)) {
-                        exists = true;
-                        break;
-                    }
-                }
-                if (exists) {
-                    continue;
-                }
-                appInfoList.add(addAppData(pack, pm));
+                targets.add(addAppData(match, pm));
             } catch (Throwable e) {
-                AndroidLog.e(TAG, "Failed to get open way!", e);
+                seen.remove(pkg); // Another activity of this package may have a usable label.
+                AndroidLog.e(TAG, "Failed to load chooser target", e);
             }
         }
-        return appInfoList;
     }
 
     /**

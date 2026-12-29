@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="voiceassist_wechat_screen_translation">超级小爱屏幕翻译支持微信</string>
+    <string name="voiceassist_wechat_screen_translation_desc">仅限手动翻译微信普通页面。使用前请留意屏幕内容隐私。若同时开启解除屏幕翻译应用黑名单，后者优先。</string>
+</resources>
