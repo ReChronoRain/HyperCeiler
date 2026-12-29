@@ -20,8 +20,10 @@ package com.sevtinge.hyperceiler.libhook.app;
 
 import com.hchen.database.HookBase;
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
+import com.sevtinge.hyperceiler.libhook.BuildConfig;
 import com.sevtinge.hyperceiler.libhook.base.BaseLoad;
 import com.sevtinge.hyperceiler.libhook.rules.camera.BlackLeica;
+import com.sevtinge.hyperceiler.libhook.rules.camera.CameraAccentTrace;
 import com.sevtinge.hyperceiler.libhook.rules.camera.CloudWatermark;
 import com.sevtinge.hyperceiler.libhook.rules.camera.CustomCameraColor;
 import com.sevtinge.hyperceiler.libhook.rules.camera.CustomWatermark;
@@ -38,13 +40,17 @@ public class Camera extends BaseLoad {
 
     @Override
     public void onPackageLoaded() {
+        if (BuildConfig.DEBUG) CameraAccentTrace.install();
+
+        // 新相机在构建设置标签前缓存实验室开关，旧版仍由 DexKit 解析。
+        initHook(new EnableLabOptions(), PrefsBridge.getBoolean("camera_settings_lab_options"));
+
         // 非 DexKit 规则
         initHook(new UnlockTrackEyes(), PrefsBridge.getBoolean("camera_settings_track_eyes"));
 
         // DexKit 规则（集中入队，统一并行解析）
         initHook(new CustomWatermark(), PrefsBridge.getBoolean("camera_custom_watermark"));
         initHook(new BlackLeica(), PrefsBridge.getBoolean("camera_black_leica"));
-        initHook(new EnableLabOptions(), PrefsBridge.getBoolean("camera_settings_lab_options"));
         initHook(new MaxScreenBrightness(), PrefsBridge.getBoolean("camera_max_brightness"));
         initHook(new CustomCameraColor(), PrefsBridge.getBoolean("camera_custom_theme_color"));
         initHook(UnlockSuperHighQuality.INSTANCE, PrefsBridge.getBoolean("camera_super_high_quality"));

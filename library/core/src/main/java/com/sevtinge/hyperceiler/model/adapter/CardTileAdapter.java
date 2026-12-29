@@ -36,11 +36,11 @@ public class CardTileAdapter extends CardTileBaseAdapter {
             String tile = mData.get(position);
             holder.mIcon.setBackgroundResource(getCardIcon(holder.itemView.getContext(), tile));
             holder.mTitle.setText(getCardTitle(holder.itemView.getContext(), tile));
+            holder.mTileMark.setOnCheckedChangeListener(null);
             holder.mTileMark.setChecked(true);
             holder.mTileMark.setOnCheckedChangeListener((compoundButton, isChecked) -> {
                 if (!isChecked) {
                     onDataChangeListener.onDataSetChanged(isChecked, tile);
-                    notifyDataSetChanged();
                 }
             });
         }

@@ -28,11 +28,20 @@ object NewPrivacyThumbnailBlur : BaseHook() {
         }
     }
 
+    // 两版手机管家的手动入口均位于有包名的类中。保留旧版简名，避免吞掉用户手动开关及隐私保护请求。
+    private fun manualChoice(name: String): Boolean = when (name.substringBefore('$')) {
+        "PrivacyThumbnailBlurSettings",
+        "com.miui.permcenter.privacyblur.PrivacyThumbnailBlurSettings",
+        "com.miui.privacyapps.ui.PrivacyAppsManageFragment",
+        "com.miui.securitycenter.osbot.handler.PrivacyAppProtectionHandler" -> true
+        else -> false
+    }
+
     override fun init() {
         thumbnailBlur.forEach { method ->
             method.createBeforeHook { param ->
                 if (Thread.currentThread().stackTrace.none {
-                    it.className == "PrivacyThumbnailBlurSettings"
+                    manualChoice(it.className)
                 }) {
                     param.result = null
                 }

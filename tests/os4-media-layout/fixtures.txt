@@ -1,0 +1,113 @@
+package android.graphics
+data class RectF(val left: Float, val top: Float, val right: Float, val bottom: Float)
+class Matrix {
+    enum class ScaleToFit { CENTER }
+    var size = 0
+    var left = 0f
+    constructor()
+    constructor(other: Matrix) { size = other.size; left = other.left }
+    fun setRectToRect(from: RectF, to: RectF, fit: ScaleToFit) {
+        size = (to.right - to.left).toInt()
+        left = to.left
+    }
+}
+
+package android.os
+class Looper {
+    companion object {
+        private val main = Looper()
+        fun getMainLooper() = main
+        fun myLooper() = main
+    }
+}
+class Handler(looper: Looper) { fun post(r: Runnable) = r.run() }
+
+package android.view
+open class View {
+    interface OnLayoutChangeListener {
+        fun onLayoutChange(v: View, left: Int, top: Int, right: Int, bottom: Int,
+            oldLeft: Int, oldTop: Int, oldRight: Int, oldBottom: Int)
+    }
+    val listeners = mutableSetOf<OnLayoutChangeListener>()
+    fun addOnLayoutChangeListener(listener: OnLayoutChangeListener) = listeners.add(listener)
+    fun removeOnLayoutChangeListener(listener: OnLayoutChangeListener) = listeners.remove(listener)
+    fun layout() = listeners.forEach { it.onLayoutChange(this, 0, 0, 0, 0, 0, 0, 0, 0) }
+}
+
+package android.widget
+import android.graphics.Matrix
+import android.view.View
+class Drawable { val intrinsicWidth = 100; val intrinsicHeight = 100 }
+class Context {
+    fun getString(id: Int) = arrayOf("", "播放", "暂停", "上一首", "下一首")[id]
+}
+open class ImageView : View() {
+    enum class ScaleType { MATRIX, FIT_CENTER }
+    var scaleType = ScaleType.FIT_CENTER
+    var imageMatrix = Matrix()
+    var drawable: Drawable? = Drawable()
+    var width = 240
+    var height = 240
+    val paddingTop = 0
+    val paddingBottom = 0
+    val paddingLeft = 0
+    val paddingRight = 0
+}
+class ImageButton : ImageView() {
+    var contentDescription: CharSequence? = null
+    val context = Context()
+}
+
+package com.sevtinge.hyperceiler.common.utils
+object PrefsBridge {
+    val values = HashMap<String, Int>()
+    fun getInt(key: String, fallback: Int) = values[key] ?: fallback
+}
+
+package com.sevtinge.hyperceiler.libhook.utils.hookapi.systemui.controlcenter
+import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.media3.*
+object PublicClass {
+    val miuiIslandMediaViewBinderImpl = DI::class.java
+    val miuiMediaViewControllerImpl = NC::class.java
+}
+
+package com.sevtinge.hyperceiler.libhook.utils.hookapi.tool
+import android.widget.Context
+fun Context.getStringIdByName(name: String): Int = listOf(
+    "controls_media_button_play", "controls_media_button_pause",
+    "controls_media_button_prev", "controls_media_button_next"
+).indexOf(name) + 1
+
+package io.github.lingqiqi5211.ezhooktool.xposed.common
+class HookParam(val thisObject: Any, val args: Array<Any?>, val hasThrowable: Boolean, val isSkipped: Boolean)
+
+package io.github.lingqiqi5211.ezhooktool.xposed.java
+import io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam
+interface IMethodHook { fun after(param: HookParam) }
+
+package io.github.lingqiqi5211.ezhooktool.xposed.dsl
+fun Any.getObjectFieldOrNull(name: String): Any? = javaClass.getField(name).get(this)
+
+package com.sevtinge.hyperceiler.libhook.base
+import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.media3.*
+import io.github.lingqiqi5211.ezhooktool.xposed.java.IMethodHook
+import java.lang.reflect.Method
+abstract class BaseHook {
+    abstract fun init()
+    fun findClassIfExists(name: String): Class<*>? = when(name) {
+        "com.android.systemui.media.controls.shared.model.MediaAction" -> Action::class.java
+        "com.android.systemui.media.controls.ui.animation.AnimationBindHandler" -> Animation::class.java
+        "com.android.systemui.statusbar.notification.mediacontrol.MiuiMediaActionButtonUtils" -> Shared::class.java
+        else -> null
+    }
+    fun debugCallbackError(where: String, error: Throwable) { throw AssertionError(where, error) }
+    fun registerHotReloadCleanup(task: Runnable) { cleanups.add(task) }
+    fun hookMethod(method: Method, hook: IMethodHook) {
+        check(hooks.put(method.declaringClass, hook) == null)
+    }
+    companion object {
+        val hooks = mutableMapOf<Class<*>, IMethodHook>()
+        val cleanups = mutableListOf<Runnable>()
+        fun clear() { cleanups.forEach { it.run() }; cleanups.clear(); hooks.clear() }
+    }
+}

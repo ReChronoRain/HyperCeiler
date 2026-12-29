@@ -162,6 +162,7 @@ object NativeHomeHooksOS4 {
                 // Do not claim loadStarted here. A failed probe must keep stock behavior and
                 // leave one later recovery slot after the module preferences are initialized.
                 nativeLoadPending.set(true)
+                LauncherStartupTrace.DEFERRED.record()
                 stage("native load deferred source=moduleEntry preferencesReady=false")
                 return
             }
@@ -195,6 +196,7 @@ object NativeHomeHooksOS4 {
             return
         }
         nativeLoadPending.set(false)
+        LauncherStartupTrace.LOAD_BEGIN.record()
         stage("probe begin source=$source process=${processName ?: "unknown"}")
 
         var initialStatus = 0
@@ -202,10 +204,12 @@ object NativeHomeHooksOS4 {
         try {
             loadLibrary()
             libraryLoaded = true
+            LauncherStartupTrace.LOAD_OK.record()
             runCatching { nativeFlushLogs() }
             stage("library loaded name=$LIBRARY")
         } catch (t: Throwable) {
             failure = t
+            LauncherStartupTrace.LOAD_FAILED.record()
             stage("library load failed detail=${t.javaClass.simpleName}: ${describe(t)}")
         }
 
@@ -219,6 +223,7 @@ object NativeHomeHooksOS4 {
                     prefBoolean("home_other_disable_prestart"),
                     prefBoolean("home_dock_bg_custom_enable") && prefStringInt("home_dock_add_blur") == 1
                 )
+                LauncherStartupTrace.CONFIG_RETURNED.record()
                 stage("configure done status=${hex(initialStatus)}${describeStatus(initialStatus)}")
                 // The actual HYOS renderer may have no ART VM. Never select an unverified
                 // Java transport merely because the module entry ran in another process.
@@ -237,6 +242,7 @@ object NativeHomeHooksOS4 {
                 }
             } catch (t: Throwable) {
                 failure = t
+                LauncherStartupTrace.SETUP_FAILED.record()
                 stage("configure failed detail=${t.javaClass.simpleName}: ${describe(t)}")
             }
         }
@@ -304,6 +310,7 @@ object NativeHomeHooksOS4 {
         }
         if (!available) {
             nativeLoadPending.set(true)
+            LauncherStartupTrace.DEFERRED.record()
             stage("native load deferred source=$source preferencesReady=false")
         }
         return available
@@ -342,6 +349,7 @@ object NativeHomeHooksOS4 {
         nativeLoadBlocked.set(true)
         nativeLoadPending.set(false)
         preferencesRecoveryPending.set(false)
+        LauncherStartupTrace.BLOCKED.record()
         stage("native load blocked reason=$reason")
     }
 

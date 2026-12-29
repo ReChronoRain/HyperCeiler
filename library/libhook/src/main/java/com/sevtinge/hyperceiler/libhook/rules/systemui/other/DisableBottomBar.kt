@@ -21,49 +21,106 @@ package com.sevtinge.hyperceiler.libhook.rules.systemui.other
 import android.view.View
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
 import com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreAndroidVersion
-import io.github.lingqiqi5211.ezhooktool.core.findMethod
-import io.github.lingqiqi5211.ezhooktool.core.loadClass
+import io.github.lingqiqi5211.ezhooktool.core.findFieldOrNull
+import io.github.lingqiqi5211.ezhooktool.core.findMethodOrNull
+import io.github.lingqiqi5211.ezhooktool.core.loadClassOrNull
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createHook
-import io.github.lingqiqi5211.ezhooktool.xposed.dsl.getObjectFieldOrNull
-import io.github.lingqiqi5211.ezhooktool.xposed.dsl.getObjectFieldOrNullAs
+import java.lang.reflect.Field
 import java.util.WeakHashMap
 
 object DisableBottomBar : BaseHook() {
-    private val lastAlpha = WeakHashMap<View, Float>()
+    private const val DECOR = "com.android.wm.shell.multitasking.miuimultiwinswitch.miuiwindowdecor."
+    private const val PREFIX = DECOR + "decoration.MiuiDecoration"
+    private const val BOTTOM_VIEW = PREFIX + "BottomView"
+    private const val BOTTOM_HOST = BOTTOM_VIEW + "Host"
+    private const val FREEFORM = 5
+
+    // Resolve both present and absent fields once per concrete shell class.
+    // The view itself can be replaced without changing the host.
+    private class Slot(private val key: String) : ClassValue<Field?>() {
+        override fun computeValue(type: Class<*>): Field? = type.findFieldOrNull { name(this@Slot.key) }
+
+        fun read(owner: Any): Any? = get(owner.javaClass)?.get(owner)
+    }
+
+    private val mode = Slot("mWindowingMode")
+    private val host = Slot("mMiuiDecorationRootViewHost")
+    private val legacyBottom = Slot("mMiuiDecorationBottomView")
+    private val root = Slot("mRootView")
+
+    private class Alpha(var target: Float, var queued: Boolean = false)
+    private val updates = WeakHashMap<View, Alpha>()
+    private val freeformHosts = WeakHashMap<Any, Boolean>()
 
     override fun init() {
-        if (isMoreAndroidVersion(36)) {
-            // 隐藏小窗小白条，外加沉浸
-            loadClass("com.android.wm.shell.multitasking.miuimultiwinswitch.miuiwindowdecor.decoration.MiuiDecorationInfo").findMethod { name("getFreeformBottomCaptionHeight") }
-                .createHook {
-                    returnConstant(0)
-                }
+        if (!isMoreAndroidVersion(36)) {
+            loadClassOrNull(DECOR + "MiuiBottomDecoration", classLoader)
+                ?.findMethodOrNull { name("createBottomCaption") }
+                ?.createHook { returnConstant(null) }
+            return
+        }
 
-            loadClass("com.android.wm.shell.multitasking.miuimultiwinswitch.miuiwindowdecor.decoration.MiuiDecorationBottom").findMethod { name("getBottomCaptionHeight") }
-                .createHook {
-                    after {
-                        // 只要一碰小白条这个方法就会疯狂执行，猫猫问号？
-                        val mode = it.thisObject.getObjectFieldOrNullAs<Int>("mWindowingMode") ?: return@after
-                        val host = it.thisObject.getObjectFieldOrNull("mMiuiDecorationRootViewHost") ?: return@after
-                        val view = host.getObjectFieldOrNullAs<View>("mMiuiDecorationBottomView") ?: return@after
+        loadClassOrNull(PREFIX + "Info", classLoader)
+            ?.findMethodOrNull { name("getFreeformBottomCaptionHeight"); paramCount(0) }
+            ?.createHook { returnConstant(0) }
 
-                        val desiredAlpha = if (mode == 5) 0f else 1f
-
-                        val prev = lastAlpha[view]
-                        if (prev != null && prev == desiredAlpha) return@after
-                        lastAlpha[view] = desiredAlpha
-
-                        view.post {
-                            view.alpha = desiredAlpha
-                        }
+        val height = loadClassOrNull(PREFIX + "Bottom", classLoader)
+            ?.findMethodOrNull { name("getBottomCaptionHeight"); paramCount(0) } ?: return
+        val create = loadClassOrNull(BOTTOM_HOST, classLoader)
+            ?.findMethodOrNull { name("createRootView"); paramCount(0) }
+        height.createHook {
+            after {
+                val decoration = it.thisObject
+                val windowMode = mode.read(decoration) as? Int ?: return@after
+                val owner = host.read(decoration) ?: return@after
+                if (create != null && owner.javaClass.name == BOTTOM_HOST) {
+                    synchronized(freeformHosts) {
+                        if (windowMode == FREEFORM) freeformHosts[owner] = true
+                        else freeformHosts.remove(owner)
                     }
                 }
+                val view = legacyBottom.read(owner) as? View
+                    ?: (root.read(owner) as? View)?.takeIf { v -> v.javaClass.name == BOTTOM_VIEW }
+                    ?: return@after
+                updateAlpha(view, if (windowMode == FREEFORM) 0f else 1f)
+            }
+        }
 
-        } else {
-            loadClass("com.android.wm.shell.multitasking.miuimultiwinswitch.miuiwindowdecor.MiuiBottomDecoration").findMethod { name("createBottomCaption") }
-                .createHook {
-                    returnConstant(null)
+        // Geometry queries precede the asynchronous creation of the shell's bottom view.
+        // When no follow-up height query arrives, hide the fresh root before its first layout.
+        create?.createHook {
+            after {
+                val created = it.result as? View ?: return@after
+                if (created.javaClass.name != BOTTOM_VIEW) return@after
+                if (!synchronized(freeformHosts) { freeformHosts[it.thisObject] == true }) return@after
+                // The host has not published this root yet. Seed the cache so the first
+                // post-layout query does not enqueue an identical update.
+                synchronized(updates) {
+                    if (created.alpha != 0f) created.alpha = 0f
+                    updates[created] = Alpha(0f)
                 }
+            }
+        }
+    }
+
+    // Repeated height queries can arrive before the UI thread drains its queue.
+    // Keep only the latest mode and never hold a strong view reference in the map.
+    private fun updateAlpha(view: View, target: Float) {
+        synchronized(updates) {
+            val state = updates[view]
+            if (state?.target == target) return
+            val update = state ?: Alpha(target).also { updates[view] = it }
+            update.target = target
+            if (update.queued) return
+            update.queued = true
+            val posted = view.post {
+                val alpha = synchronized(updates) {
+                    update.queued = false
+                    update.target
+                }
+                if (view.alpha != alpha) view.alpha = alpha
+            }
+            if (!posted) updates.remove(view)
         }
     }
 }

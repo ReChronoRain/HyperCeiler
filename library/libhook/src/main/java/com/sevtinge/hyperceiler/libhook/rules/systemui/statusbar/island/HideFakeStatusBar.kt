@@ -44,6 +44,7 @@ import io.github.lingqiqi5211.ezhooktool.xposed.dsl.getObjectFieldOrNull
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.getObjectFieldOrNullAs
 import io.github.lingqiqi5211.ezhooktool.core.findMethod
 import io.github.lingqiqi5211.ezhooktool.core.loadClass
+import io.github.lingqiqi5211.ezhooktool.core.loadClassOrNull
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createAfterHook
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createBeforeHook
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createHook
@@ -135,9 +136,11 @@ object HideFakeStatusBar : MusicBaseHook() {
                     it.thisObject.getObjectFieldOrNullAs<View>("mStatusBarLeftContainer") ?: return@createAfterHook
                 // mStatusBarLeftContainer!!.visibility = View.INVISIBLE
             }
-        loadClass("com.android.systemui.statusbar.phone.fragment.CollapsedStatusBarFragment").findMethod {
-            name("onViewCreated")
-        }.createAfterHook {
+        // 焦点通知 UI（HyperOS 3 专用）：以下挂点宿主在三版 ROM 中仅 OS3 存在，
+        // OS4 两版整体移除了焦点通知机制 —— 宿主不存在时跳过，不中断其余挂点。
+        loadClassOrNull("com.android.systemui.statusbar.phone.fragment.CollapsedStatusBarFragment")
+            ?.findMethod { name("onViewCreated") }
+            ?.createAfterHook {
                 // 焦点通知左边竖线
                 mFocusedNotLine = it.thisObject.getObjectFieldOrNullAs<View>("mFocusedNotLine") ?: return@createAfterHook
                 // 焦点通知左边占位布局
@@ -238,7 +241,9 @@ object HideFakeStatusBar : MusicBaseHook() {
                 }
             }
 
-        loadClass("com.android.systemui.statusbar.phone.FocusedNotifPromptController").findMethod { name("notifyNotifBeanChanged") }.createHook {
+        loadClassOrNull("com.android.systemui.statusbar.phone.FocusedNotifPromptController")
+            ?.findMethod { name("notifyNotifBeanChanged") }
+            ?.createHook {
                 before {
                     // 焦点通知更新的事件,通过这个判断当前展示的焦点通知是不是歌词
                     val sbn = it.args[0]?.getObjectFieldOrNullAs<StatusBarNotification?>("sbn") ?: return@before
@@ -247,12 +252,13 @@ object HideFakeStatusBar : MusicBaseHook() {
                 }
             }
 
-        if (isMoreAndroidVersion(36)) {
-            loadClass("com.android.systemui.recents.LauncherProxyService")
+        val focusNotifHost = if (isMoreAndroidVersion(36)) {
+            loadClassOrNull("com.android.systemui.recents.LauncherProxyService")
         } else {
-            loadClass("com.android.systemui.recents.OverviewProxyService")
-        }.findMethod { name("onFocusedNotifUpdate") }
-            .createBeforeHook { m ->
+            loadClassOrNull("com.android.systemui.recents.OverviewProxyService")
+        }
+        focusNotifHost?.findMethod { name("onFocusedNotifUpdate") }
+            ?.createBeforeHook { m ->
                 // 代码中的动画目标位置
                 val rect = m.args[2] as Rect
                 /**
@@ -292,7 +298,9 @@ object HideFakeStatusBar : MusicBaseHook() {
                 }
             }
 
-        loadClass("com.android.systemui.statusbar.phone.MiuiCollapsedStatusBarFragment").findMethod { name("updateStatusBarVisibilities") }.createAfterHook {
+        loadClassOrNull("com.android.systemui.statusbar.phone.MiuiCollapsedStatusBarFragment")
+            ?.findMethod { name("updateStatusBarVisibilities") }
+            ?.createAfterHook {
                 // 获取是否在显示焦点通知
                 // 更新一次 isShowingFocused
                 isShowingFocused.value =

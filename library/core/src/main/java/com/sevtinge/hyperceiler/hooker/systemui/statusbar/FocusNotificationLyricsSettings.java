@@ -38,8 +38,11 @@ public class FocusNotificationLyricsSettings extends DashboardFragment {
     public void initPrefs() {
         mHideClock = findPreference("prefs_key_system_ui_statusbar_music_hide_clock");
 
-        if (isPad() || isMoreAndroidVersion(36)) {
-            setFuncHint(mHideClock, 1);
+        if (mHideClock != null && (isPad() || isMoreAndroidVersion(36))) {
+            // Unsupported here, but a saved choice may still be used on an older phone.
+            // setFuncHint also removes the stored preference on page entry.
+            mHideClock.setEnabled(false);
+            mHideClock.setSummary(R.string.unsupported_system_func);
         }
     }
 }

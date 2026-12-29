@@ -138,6 +138,33 @@ struct FileMapping {
     std::string path; // Verbatim; may still carry " (deleted)".
 };
 
+// A single complete, NUL-terminated row from a budgeted inventory. The
+// launcher can feed its selected rows directly, without assembling another
+// stream and splitting them again. All callers use the same metadata rules.
+inline void append_file_mapping(std::vector<FileMapping>& result, const std::string& line) {
+    unsigned long long begin = 0;
+    unsigned long long end = 0;
+    unsigned long long offset = 0;
+    unsigned long long inode = 0;
+    unsigned device_major = 0;
+    unsigned device_minor = 0;
+    char permissions[5]{};
+    int path_start = 0;
+    if (std::sscanf(line.c_str(), "%llx-%llx %4s %llx %x:%x %llu %n",
+            &begin, &end, permissions, &offset, &device_major, &device_minor,
+            &inode, &path_start) != 7 || path_start <= 0) {
+        return;
+    }
+    if (end <= begin || begin > UINTPTR_MAX || end > UINTPTR_MAX) return;
+    const std::string_view path(line.c_str() + path_start,
+        line.size() - static_cast<size_t>(path_start));
+    // Anonymous, heap and pseudo mappings have no path and are never used.
+    if (path.empty() || path.front() != '/') return;
+    result.push_back({static_cast<uintptr_t>(begin), static_cast<uintptr_t>(end),
+        offset, device_major, device_minor, inode, permissions[2] == 'x',
+        permissions[1] == 'w', std::string(path)});
+}
+
 /** Parse metadata only. Callers must use a fault-reporting read API for bytes. */
 inline std::vector<FileMapping> parse_file_mappings(std::istream &maps) {
     // A pathological inventory must not be able to grow without bound.
@@ -149,27 +176,7 @@ inline std::vector<FileMapping> parse_file_mappings(std::istream &maps) {
         if (++lines > kMaxFileInventoryLines || line.size() >= kMaxFileInventoryBytes - bytes)
             return {}; // Never publish a truncated inventory as a complete generation.
         bytes += line.size() + 1;
-        unsigned long long begin = 0;
-        unsigned long long end = 0;
-        unsigned long long offset = 0;
-        unsigned long long inode = 0;
-        unsigned device_major = 0;
-        unsigned device_minor = 0;
-        char permissions[5]{};
-        int path_start = 0;
-        if (std::sscanf(line.c_str(), "%llx-%llx %4s %llx %x:%x %llu %n",
-                &begin, &end, permissions, &offset, &device_major, &device_minor,
-                &inode, &path_start) != 7 || path_start <= 0) {
-            continue;
-        }
-        if (end <= begin || begin > UINTPTR_MAX || end > UINTPTR_MAX) continue;
-        const std::string_view path(line.c_str() + path_start,
-            line.size() - static_cast<size_t>(path_start));
-        // Anonymous, heap and pseudo mappings have no path and are never used.
-        if (path.empty() || path.front() != '/') continue;
-        result.push_back({static_cast<uintptr_t>(begin), static_cast<uintptr_t>(end),
-            offset, device_major, device_minor, inode, permissions[2] == 'x',
-            permissions[1] == 'w', std::string(path)});
+        append_file_mapping(result, line);
     }
     return result;
 }

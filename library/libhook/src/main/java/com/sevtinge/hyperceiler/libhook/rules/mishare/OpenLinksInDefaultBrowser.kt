@@ -24,7 +24,7 @@ object OpenLinksInDefaultBrowser : BaseHook() {
     override fun useDexKit() = true
 
     override fun initDexKit(): Boolean {
-        buildReceiveIntent = optionalMember("buildReceiveIntent") { bridge ->
+        buildReceiveIntent = optionalMember("buildReceiveIntentV2") { bridge ->
             bridge.findMethod {
                 matcher {
                     returnType = "android.content.Intent"
@@ -34,6 +34,17 @@ object OpenLinksInDefaultBrowser : BaseHook() {
                         TAP_RECEIVE_DATA,
                         "boolean",
                         "boolean"
+                    )
+                    addUsingString("IntentBuilder")
+                    addUsingString("open one file!")
+                }
+            }.singleOrNull() ?: bridge.findMethod {
+                // 新版五参方法只转发，构造网页请求的是增加了传输任务的六参方法。
+                matcher {
+                    returnType = "android.content.Intent"
+                    paramTypes(
+                        "android.content.Context", "com.miui.mishare.file.FileInfo[]",
+                        TAP_RECEIVE_DATA, "com.miui.mishare.MiShareTask", "boolean", "boolean"
                     )
                     addUsingString("IntentBuilder")
                     addUsingString("open one file!")
@@ -49,22 +60,18 @@ object OpenLinksInDefaultBrowser : BaseHook() {
 
         buildReceiveIntent?.createHook {
             after { param ->
+                if (param.hasThrowable || param.isSkipped) return@after
                 val context = param.args[0] as? Context ?: return@after
-                val files = param.args[1] as? Array<*>
+                val files = param.args[1]
+                if (files != null && (files !is Array<*> || files.isNotEmpty())) return@after
                 val original = param.result as? Intent
-                val url = (if (original?.action == Intent.ACTION_VIEW &&
-                    (original.getPackage() == null || BrowserLinks.targetsXiaomiBrowser(original)) &&
-                    !BrowserLinks.isBrowserDownload(original.data)
-                ) {
-                    BrowserLinks.webUri(original.data)
-                } else if (files.isNullOrEmpty() && (original == null || BrowserLinks.isBrowserDownload(
-                        original.data
-                    ))
-                ) {
-                    receivedWebLink(param.args[2])
-                } else {
-                    null
-                }) ?: return@after
+                // 六参版本中的接收数据访问器已变化，只采用宿主已构造的网页。
+                val url = when {
+                    param.args.size == 5 && (original == null || BrowserLinks.isBrowserDownload(original.data)) ->
+                        receivedWebLink(param.args[2])
+                    original != null -> BrowserLinks.plainBrowserUri(original, allowDeviceHint = true)
+                    else -> null
+                } ?: return@after
                 BrowserLinks.forDefaultBrowser(context, url, original?.flags ?: 0)
                     ?.let { param.result = it }
             }

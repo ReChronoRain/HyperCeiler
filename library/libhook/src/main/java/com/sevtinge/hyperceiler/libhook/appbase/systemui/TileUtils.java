@@ -93,6 +93,9 @@ public abstract class TileUtils extends BaseHook {
     private static final String CLASS_RESOURCE_ICON = "com.android.systemui.qs.tileimpl.QSTileImpl$ResourceIcon";
     private static final String CLASS_EXPANDABLE = "com.android.systemui.animation.Expandable";
     private static final String CLASS_CONTROL_CENTER_UTILS = "com.android.systemui.controlcenter.utils.ControlCenterUtils";
+    // OS4 实证（402 MiuiSystemUI dump，2026-12-23）：ControlCenterUtils 已迁至 miui 包，
+    // 新方法同名同签名 getSettingsSplitIntent(Context, Intent)Intent；旧包名保留为回退链首项。
+    private static final String CLASS_CONTROL_CENTER_UTILS_MIUI = "com.miui.systemui.controlcenter.utils.ControlCenterUtils";
     private static final String CLASS_SYSTEMUI_APP = "com.android.systemui.SystemUIApplication";
     private static final String CLASS_MIUI_QS_HOST_ADAPTER =
         "com.android.systemui.qs.pipeline.domain.adapter.MiuiQSHostAdapter";
@@ -901,6 +904,9 @@ public abstract class TileUtils extends BaseHook {
     private void launchIntent(TileContext ctx, Intent intent) {
         try {
             Class<?> utilsClass = findClassIfExists(CLASS_CONTROL_CENTER_UTILS);
+            if (utilsClass == null) {
+                utilsClass = findClassIfExists(CLASS_CONTROL_CENTER_UTILS_MIUI);
+            }
             if (utilsClass == null) {
                 XposedLog.e(TAG, "ControlCenterUtils class not found");
                 return;

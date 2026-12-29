@@ -58,8 +58,12 @@ public class CameraNewFragment extends DashboardFragment {
 
         // 版本范围判断
         setFuncHints("com.android.camera",
-            rule(mThemeColor, APP_HINT_SUPPORTED, APP_MATCH_OUT_OF_RANGE, atMost(620000000)),
-            rule(mBlackLeica, APP_HINT_SUPPORTED, APP_MATCH_OUT_OF_RANGE, atMost(630000000)),
+            rule(mThemeColor, APP_HINT_SUPPORTED, APP_MATCH_OUT_OF_RANGE,
+                atMost(620000000), range(660005705, 660005705), range(670006204, 670006204)),
+            // 6.6.000570.5 and 6.7.000620.4 share the standard Leica render path.
+            // An out-of-range hint also clears the existing user preference.
+            rule(mBlackLeica, APP_HINT_SUPPORTED, APP_MATCH_OUT_OF_RANGE,
+                atMost(630000000), range(660005705, 660005705), range(670006204, 670006204)),
             rule(mCloudWatermark, APP_HINT_UNSUPPORTED, APP_MATCH_OUT_OF_RANGE, range(620000000, 700000000)),
             rule(mHighQuality, APP_HINT_UNSUPPORTED, APP_MATCH_IN_RANGE, range(630000000, 640000000))
         );

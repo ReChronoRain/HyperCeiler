@@ -24,6 +24,8 @@ import android.widget.ImageView
 import android.widget.TextView
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
+import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.battery.BatteryDisplayOS4
+import com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreHyperOSVersion
 import io.github.lingqiqi5211.ezhooktool.core.findMethod
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.getObjectField
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.getObjectFieldAs
@@ -34,6 +36,18 @@ object HideBatteryIconB : BaseHook() {
     override fun init() {
         val mBatteryMeterViewClass by lazy {
             loadClass("com.android.systemui.statusbar.views.MiuiBatteryMeterView")
+        }
+
+        if (isMoreHyperOSVersion(4f)) {
+            BatteryDisplayOS4.installVisibility(
+                mBatteryMeterViewClass,
+                hideIcon = PrefsBridge.getBoolean("system_ui_status_bar_battery_icon"),
+                hidePercent = PrefsBridge.getBoolean("system_ui_status_bar_battery_percent"),
+                hideMark = PrefsBridge.getBoolean("system_ui_status_bar_battery_percent_mark"),
+                hideCharging = PrefsBridge.getBoolean("system_ui_status_bar_battery_charging"),
+                onFailure = { debugCallbackError("Apply OS4 battery visibility", it) }
+            )
+            return
         }
 
         mBatteryMeterViewClass.findMethod { name("onBatteryStyleChanged") }.createHook {

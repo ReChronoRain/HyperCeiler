@@ -366,7 +366,7 @@
     <string name="link_open_mode_mi">小米浏览器</string>
     <string name="app_sort_running">默认排序</string>
     <string name="app_sort_name">应用名称</string>
-    <string name="app_sort_frequency">使用频率</string>
+    <string name="app_sort_frequency">最近使用时间</string>
     <string name="app_sort_storage">存储占用</string>
     <string name="app_sort_install">安装时间</string>
     <string name="array_pa_blur_official">官方自带模糊</string>
@@ -411,6 +411,7 @@
     <string name="system_framework_disable_freeform_blacklist">强制允许小窗</string>
     <string name="system_framework_disable_freeform_blacklist_desc">忽略系统黑名单与软件禁用小窗</string>
     <string name="system_framework_freeform_sticky">记住状态及位置</string>
+    <string name="system_framework_freeform_sticky_desc">再次打开应用时尝试恢复小窗。切回全屏后清除该应用的记录。系统限制小窗的应用除外。</string>
     <string name="system_framework_freeform_bubble">小窗气泡</string>
     <string name="system_framework_freeform_jump">跳转应用使用小窗打开</string>
     <string name="system_framework_freeform_foreground_pin">贴边小窗强制前台</string>
@@ -660,6 +661,7 @@
     <string name="system_ui_statusbar_music_title">焦点歌词</string>
     <string name="system_ui_status_bar_double_tap_to_sleep">双击状态栏锁屏</string>
     <string name="system_ui_statusbar_iconmanage_mobile_network_title">双排移动网络图标</string>
+    <string name="system_ui_mobile_signal_override">当前由移动信号显示逻辑控制，已保留原有选择。</string>
     <string name="system_ui_statusbar_iconmanage_nosupport_mobile_network">当前因隐藏信号卡图标，此功能将禁止使用</string>
     <string name="system_ui_statusbar_iconmanage_mobile_network_icon_theme">图标主题</string>
     <string name="system_ui_statusbar_iconmanage_mobile_network_icon_theme_classic">经典</string>
@@ -863,6 +865,7 @@
     <string name="system_control_center_qs_columns_horizontal">列数（横屏）</string>
     <string name="system_ui_control_center_notification_disable_transparent">禁用透明模式</string>
     <string name="system_ui_control_center_notification_disable_transparent_desc">禁止设置通知背景为非模糊或透明样式</string>
+    <string name="system_ui_control_center_hide_clear_all">隐藏通知清理按钮</string>
     <string name="system_ui_control_center_media_control_progress">媒体进度条样式</string>
     <string name="system_ui_control_center_media_control_progress_color_from_media">跟随媒体取色</string>
     <string name="system_ui_control_center_media_control_progress_wavy">波浪</string>
@@ -1101,6 +1104,8 @@
     <string name="aod_unlock_always_on_display">解锁息屏显示时长限制</string>
     <string name="aod_unlock_always_on_display_more">重启系统界面以完整开启功能</string>
     <string name="aod_unlock_aon">解锁息屏智能显示</string>
+    <string name="aod_unlimited_lockscreen_sets">解除锁屏搭配数量上限</string>
+    <string name="aod_unlimited_lockscreen_sets_summary">保存新搭配时保留旧搭配。关闭此开关后，再次保存时可能会删除超出上限的旧搭配。</string>
     <!--传送门-->
     <string name="content_extension">传送门</string>
     <string name="content_extension_browser">使用第三方浏览器</string>
@@ -1599,6 +1604,8 @@
     <string name="security_center_remove_vb_temp_limit">移除画质提升温度限制</string>
     <string name="security_center_remove_vb_temp_limit_summary">温度过高时不再自动禁用 \"极清播放\"、\"画质提升\" 等功能，温度过高继续使用这些功能可能会导致设备严重过热。</string>
     <string name="security_center_hide_sidebar">隐藏侧边栏</string>
+    <string name="security_center_unlock_pad_sidebar">解锁平板应用侧边栏</string>
+    <string name="security_center_unlock_pad_sidebar_summary">解除平板端全局侧边栏功能限制，支持在游戏或视频等场景快速唤起应用小窗</string>
     <string name="security_center_leave_open">保留侧滑展开</string>
     <string name="security_center_sidebar_show_suggest">禁止展示推荐应用</string>
     <string name="security_center_unlock_new_vb">解锁新版视频工具箱</string>
@@ -1636,6 +1643,7 @@
     <string name="trustservice_disable_mrm_desc">实验性功能，不得使用此功能进行违反当地及国家法律条文规定的行为</string>
     <!--天气-->
     <string name="weather">天气</string>
+    <string name="weather_runtime_tips">修改后请重启天气应用。天气还会根据设备算力选择动画等级。仅部分天气版本支持卡片样式和高级材质。</string>
     <string name="weather_device_level_title">动画等级</string>
     <string name="weather_device_level_title_low">低</string>
     <string name="weather_device_level_title_middle">中</string>
@@ -1816,7 +1824,7 @@
     <string name="various_background_color">背景颜色</string>
     <string name="various_dialog_window_blur_title">模糊</string>
     <string name="various_dialog_gravity">弹窗位置</string>
-    <string name="various_dialog_margin_horizontal">弹窗垂直边距</string>
+    <string name="various_dialog_margin_horizontal">弹窗左右边距</string>
     <string name="various_dialog_margin_horizontal_desc">弹窗距屏幕两侧的距离</string>
     <string name="various_dialog_margin_bottom">弹窗底部边距</string>
     <string name="various_dialog_margin_bottom_desc">弹窗距屏幕底部的距离</string>
@@ -1888,7 +1896,7 @@
     <string name="home_layout_fold_major_title">折叠屏长边格数</string>
     <string name="home_layout_fold_minor_title">折叠屏短边格数</string>
     <string name="home_layout_icon_scale_title">普通图标缩放</string>
-    <string name="home_layout_icon_scale_desc">往右放大，往左缩小</string>
+    <string name="home_layout_icon_scale_desc">如果图标大小没有立即变化，请重启桌面。100% 保持系统图标大小。旧版本可能会采用最接近的可用尺寸。</string>
     <string name="home_layout_recents_hide_clear_title">隐藏最近任务清理键</string>
     <string name="home_layout_recents_hide_clear_desc">隐藏按钮，功能保留</string>
     <string name="home_layout_recents_no_clear_title">关闭最近任务清理键</string>
@@ -1908,6 +1916,7 @@
     <string name="home_layout_hotseats_margin_horizontal_desc">调整底栏图标的左右留白，数值越大图标越靠近中间，重启系统桌面后生效</string>
     <string name="system_ui_status_bar_follow_title">状态栏跟随（实验性）</string>
     <string name="system_ui_status_bar_follow_summary">实验性功能：需重启 SystemUI 和系统进程后生效，可能影响系统稳定性。</string>
+    <string name="system_ui_status_bar_follow_server_missing">此版本未包含状态栏跟随所需的系统端支持。原设置已保留。</string>
     <string name="system_ui_status_bar_boot_fuse_reset_title">重置状态栏开机熔断</string>
     <string name="system_ui_status_bar_boot_fuse_reset_summary">显式清除已熔断的开机保护。重置后需重启目标进程。</string>
     <string name="home_layout_medium_folder_horizontal_scale_title">横向中文件夹缩放</string>

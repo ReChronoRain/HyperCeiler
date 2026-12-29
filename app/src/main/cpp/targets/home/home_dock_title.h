@@ -28,6 +28,7 @@ struct DockTitleGate {size_t offset;uint32_t replacement;};
 struct DockTitlePlan {
     std::vector<DockTitleGate> gates;uint32_t hotseat_getter;
     size_t alpha_offset;std::array<int32_t,6> alpha_fields;
+    uint32_t drag_overlay = 0;
 };
 // Preserve explicit hide-title/null guards and the empty-widget return.
 // Identify the two location exclusions and the title animation wrapper separately.
@@ -45,17 +46,26 @@ inline std::optional<DockTitlePlan> resolve_dock_title(std::span<const uint32_t>
             ||!target(b[i+2],va+uint32_t((i+2)*4),hotseat)
             ||(b[i+3]&0xfff8001fu)!=0x36200000u
             ||!ldx(b[i+4],29,1)||!slot(imm9(b[i+4]))
-            ||!target(b[i+5],va+uint32_t((i+5)*4),dock)||dock!=dock_scope
-            ||(b[i+6]&0xfff8001fu)!=0x37200000u)continue;
-        if(bit_target(i)!=int64_t(i+7)||bit_target(i+3)!=int64_t(i+7)
-            ||bit_target(i+6)!=int64_t(i+11)
-            ||(b[i+7]&0xffc003ffu)!=0xf9400360u // pool-root empty widget
-            ||b[i+8]!=0xaa1d03efu||b[i+9]!=0xa8c179fdu||b[i+10]!=0xd65f03c0u)continue;
+            ||!target(b[i+5],va+uint32_t((i+5)*4),dock)||dock!=dock_scope)continue;
+        // 8.01.03.343 adds DragOverlayMarker.isFromHotseat after DockScope.isInDock.
+        // The new TBZ targets the empty widget. Fall through to the original drag
+        // check so dragging an icon retains the launcher's own visibility policy.
+        uint32_t overlay=0;
+        const bool has_overlay=(b[i+6]&0xfff8001fu)==0x36200000u;
+        const size_t empty=i+(has_overlay?10:7);
+        if(empty+4>=b.size() || bit_target(i)!=int64_t(empty) || bit_target(i+3)!=int64_t(empty)
+            ||(b[empty]&0xffc003ffu)!=0xf9400360u
+            ||b[empty+1]!=0xaa1d03efu||b[empty+2]!=0xa8c179fdu||b[empty+3]!=0xd65f03c0u)continue;
+        if(has_overlay) {
+            if(bit_target(i+6)!=int64_t(empty)||b[i+7]!=b[i+4]
+                ||!target(b[i+8],va+uint32_t((i+8)*4),overlay)||overlay==dock||overlay==hotseat
+                ||(b[i+9]&0xfff8001fu)!=0x37200000u||bit_target(i+9)!=int64_t(empty+4))continue;
+        } else if((b[i+6]&0xfff8001fu)!=0x37200000u || bit_target(i+6)!=int64_t(empty+4))continue;
         if(result)return {};
         std::optional<size_t> alpha;
         // AllocateClosure -> frame local -> allocate builder -> mov -> reload
         // closure -> four-word builder/child initialization -> reload animation.
-        for(size_t j=i+11;j+5<b.size();++j){uint32_t allocator=0;
+        for(size_t j=empty+4;j+5<b.size();++j){uint32_t allocator=0;
             if(j<5||!stx(b[j],29,1)||!slot(imm9(b[j]))
                 ||!mem(b[j+1],0xb8000000u,1,0)||!field(imm9(b[j+1]))
                 ||!ldx(b[j+2],29,0)||!slot(imm9(b[j+2]))
@@ -70,8 +80,8 @@ inline std::optional<DockTitlePlan> resolve_dock_title(std::span<const uint32_t>
         if(!alpha||i<8||!ldx(b[i-8],29,0)||!slot(imm9(b[i-8])))return {};
         const size_t a=*alpha/4;
         result=DockTitlePlan{{DockTitleGate{(i+3)*4,0xd503201fu},
-            DockTitleGate{(i+6)*4,0x14000005u}},hotseat,*alpha,
-            {imm9(b[i-8]),imm9(b[a]),imm9(b[a+2]),imm9(b[a+1]),imm9(b[a+3]),imm9(b[a+5])}};
+            DockTitleGate{(i+6)*4,has_overlay?0xd503201fu:0x14000005u}},hotseat,*alpha,
+            {imm9(b[i-8]),imm9(b[a]),imm9(b[a+2]),imm9(b[a+1]),imm9(b[a+3]),imm9(b[a+5])},overlay};
     }
     return result;
 }

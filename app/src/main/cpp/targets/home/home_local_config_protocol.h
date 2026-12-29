@@ -9,11 +9,12 @@
 #include "home_dock_config.h"
 
 namespace home_local_config {
+// V8 admits the solid ARGB Dock mode without changing the frame size.
 // V7 adds optional in-memory haptic waveforms. V6 reserved a second Dock flag bit for a retired feature. V4 added
 // native-card acknowledgement flags; V2/3/4 decode without Dock availability.
 constexpr uint32_t kMagic = 0x48435043;
 constexpr uint32_t kAck = 0x48434143;
-constexpr uint32_t kVersion = 7;
+constexpr uint32_t kVersion = 8;
 constexpr uint32_t kAckAccepted=1,kAckNativeCards=2;
 constexpr uint32_t kHapticRequest = 0x48434852, kHapticAck = 0x48434841;
 constexpr uint32_t kHapticPrepare=0x48434850,kHapticWave=0x48434857;
@@ -80,7 +81,8 @@ inline bool read_snapshot(uint32_t version,std::span<const uint8_t> bytes,Snapsh
             const auto flags=word(bytes.data()+4),mode=word(bytes.data()+8),height=word(bytes.data()+16),
                 margin=word(bytes.data()+20),bottom=word(bytes.data()+24),radius=word(bytes.data()+28),
                 night=word(bytes.data()+32),style=word(bytes.data()+36);
-            if(flags>(version>=6?3u:1u)||(mode!=1&&mode!=3)||height>300||margin>150||bottom>150||radius>60||night>2||style>7)return false;
+            const bool solid = version >= 8 && mode == home_dock::Config::kColorMode;
+            if(flags>(version>=6?3u:1u)||(mode!=1&&mode!=3&&!solid)||height>300||margin>150||bottom>150||radius>60||night>2||style>7)return false;
             next.dock={true,(flags&1)!=0,static_cast<int32_t>(mode),word(bytes.data()+12),static_cast<int32_t>(height),
                 static_cast<int32_t>(margin),static_cast<int32_t>(bottom),static_cast<int32_t>(radius),
                 static_cast<int32_t>(night),static_cast<int32_t>(style)};

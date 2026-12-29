@@ -27,14 +27,10 @@ import androidx.preference.PreferenceFragmentCompat;
 import com.sevtinge.hyperceiler.R;
 import com.sevtinge.hyperceiler.about.AboutPageFragment;
 import com.sevtinge.hyperceiler.about.AboutSettingsFragment;
-import com.sevtinge.hyperceiler.common.utils.shell.IResult;
 import com.sevtinge.hyperceiler.dashboard.base.ActivityCallback;
-import com.sevtinge.hyperceiler.home.IconTitleLoader;
-import com.sevtinge.hyperceiler.home.adapter.HomeContentAdapter;
 import com.sevtinge.hyperceiler.home.manager.PageDecorator;
 import com.sevtinge.hyperceiler.home.safemode.AppCrashStore;
 import com.sevtinge.hyperceiler.home.task.AppInitializer;
-import com.sevtinge.hyperceiler.home.widget.SwitchManager;
 import com.sevtinge.hyperceiler.log.LogManager;
 import com.sevtinge.hyperceiler.log.XposedLogLoader;
 import com.sevtinge.hyperceiler.provision.activity.DefaultActivity;
@@ -52,9 +48,8 @@ import java.util.List;
 import fan.appcompat.app.AlertDialog;
 import fan.preference.PreferenceFragment;
 import fan.provision.OobeUtils;
-import fan.viewpager.widget.ViewPager;
 
-public class HyperCeilerTabActivity extends HomeBaseActivity implements ActivityCallback, IResult,
+public class HyperCeilerTabActivity extends HomeBaseActivity implements ActivityCallback,
     PreferenceFragment.OnPreferenceStartFragmentCallback {
 
     private boolean mIsUnsupportedVersionExiting;
@@ -62,7 +57,7 @@ public class HyperCeilerTabActivity extends HomeBaseActivity implements Activity
     private final Handler mStartupHandler = new Handler(Looper.getMainLooper());
     private Runnable mPostFirstFrameFallback;
     private Runnable mPostFirstFrameDecorTask;
-    private final List<MessageQueue.IdleHandler> mStartupIdleHandlers = new ArrayList<>();
+    private MessageQueue.IdleHandler mStartupIdleHandler;
 
     @Override
     protected void attachBaseContext(Context newBase) {
@@ -91,7 +86,7 @@ public class HyperCeilerTabActivity extends HomeBaseActivity implements Activity
             return;
         }
         // Activity 启动阶段，仅执行首帧前必需的轻量 UI 初始化
-        AppInitializer.initOnActivityCreate(this, this);
+        AppInitializer.initOnActivityCreate(this);
         schedulePostFirstFrameInit();
 
         ProvisionManager.setProvider(context -> {
@@ -112,7 +107,13 @@ public class HyperCeilerTabActivity extends HomeBaseActivity implements Activity
         if (decorView != null) {
             mPostFirstFrameDecorTask = () -> {
                 mPostFirstFrameDecorTask = null;
-                enqueueStartupIdleTask(this::dispatchPostFirstFrameInit);
+                if (mPostFirstFrameDispatched || isFinishing() || isDestroyed()) return;
+                mStartupIdleHandler = () -> {
+                    mStartupIdleHandler = null;
+                    dispatchPostFirstFrameInit();
+                    return false;
+                };
+                Looper.getMainLooper().getQueue().addIdleHandler(mStartupIdleHandler);
             };
             decorView.post(mPostFirstFrameDecorTask);
         } else {
@@ -120,18 +121,10 @@ public class HyperCeilerTabActivity extends HomeBaseActivity implements Activity
         }
     }
 
-    private void enqueueStartupIdleTask(Runnable task) {
-        if (isFinishing() || isDestroyed()) return;
-        MessageQueue.IdleHandler idleHandler = new MessageQueue.IdleHandler() {
-            @Override
-            public boolean queueIdle() {
-                mStartupIdleHandlers.remove(this);
-                if (!isFinishing() && !isDestroyed()) task.run();
-                return false;
-            }
-        };
-        mStartupIdleHandlers.add(idleHandler);
-        Looper.getMainLooper().getQueue().addIdleHandler(idleHandler);
+    private void removeStartupIdleHandler() {
+        if (mStartupIdleHandler == null) return;
+        Looper.getMainLooper().getQueue().removeIdleHandler(mStartupIdleHandler);
+        mStartupIdleHandler = null;
     }
 
     private void dispatchPostFirstFrameInit() {
@@ -143,14 +136,15 @@ public class HyperCeilerTabActivity extends HomeBaseActivity implements Activity
             mStartupHandler.removeCallbacks(mPostFirstFrameFallback);
             mPostFirstFrameFallback = null;
         }
-        // Log health/import belongs to an explicit UI session, not Provider startup.
+        removeStartupIdleHandler();
+        // 只有首页打开后才导入日志，后台读取配置时不执行。
         LogManager.init(this, null, () -> XposedLogLoader.syncLogsToDatabaseSync(this));
-        AppInitializer.initOnActivityPostFirstFrame(this, this);
+        AppInitializer.initOnActivityPostFirstFrame(this);
     }
 
     @Override
     public boolean onPreferenceStartFragment(@NonNull PreferenceFragmentCompat caller, @NonNull Preference pref) {
-        if (caller instanceof SettingsFragment || caller instanceof AboutPageFragment) {
+        if (caller instanceof SettingsFragment || caller instanceof AboutPageFragment || caller instanceof AboutSettingsFragment) {
             onStartSubSettingsForArguments(this, pref, false);
             return true;
         }
@@ -179,11 +173,7 @@ public class HyperCeilerTabActivity extends HomeBaseActivity implements Activity
             getWindow().getDecorView().removeCallbacks(mPostFirstFrameDecorTask);
             mPostFirstFrameDecorTask = null;
         }
-        MessageQueue queue = Looper.getMainLooper().getQueue();
-        for (MessageQueue.IdleHandler handler : mStartupIdleHandlers) {
-            queue.removeIdleHandler(handler);
-        }
-        mStartupIdleHandlers.clear();
+        removeStartupIdleHandler();
         XposedActivateHelper.clear(this);
         super.onDestroy();
     }

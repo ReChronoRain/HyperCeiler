@@ -22,17 +22,24 @@ import com.sevtinge.hyperceiler.libhook.base.BaseHook
 import com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreAndroidVersion
 import io.github.lingqiqi5211.ezhooktool.core.findMethod
 import io.github.lingqiqi5211.ezhooktool.core.loadClass
+import io.github.lingqiqi5211.ezhooktool.core.loadClassOrNull
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createHook
 
 
 object DisableInfinitymodeGesture : BaseHook() {
     override fun init() {
+        // 两个分支的宿主均为版本特定类（MiuiInfinityModeStatus 仅 OS3 在位；
+        // MiuiInfinityModeSizesPolicy 三版皆无）—— 宿主不存在时跳过，不中断。
         if (isMoreAndroidVersion(36)) {
-            loadClass("com.android.wm.shell.multitasking.stubs.infinitymode.MiuiInfinityModeStatus", lpparam.classLoader).findMethod { name("isEnabled") }.createHook {
+            loadClassOrNull("com.android.wm.shell.multitasking.stubs.infinitymode.MiuiInfinityModeStatus", lpparam.classLoader)
+                ?.findMethod { name("isEnabled") }
+                ?.createHook {
                     returnConstant(false)
                 }
         } else {
-            loadClass("com.android.wm.shell.multitasking.miuiinfinitymode.MiuiInfinityModeSizesPolicy", lpparam.classLoader).findMethod { name("isForbiddenWindow") }.createHook {
+            loadClassOrNull("com.android.wm.shell.multitasking.miuiinfinitymode.MiuiInfinityModeSizesPolicy", lpparam.classLoader)
+                ?.findMethod { name("isForbiddenWindow") }
+                ?.createHook {
                     returnConstant(true)
                 }
         }

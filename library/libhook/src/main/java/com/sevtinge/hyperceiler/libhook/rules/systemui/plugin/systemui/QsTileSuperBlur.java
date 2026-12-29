@@ -18,282 +18,273 @@
  */
 package com.sevtinge.hyperceiler.libhook.rules.systemui.plugin.systemui;
 
-import static com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreHyperOSVersion;
-
 import android.content.Context;
+import android.content.res.Configuration;
+import android.content.res.Resources;
+import android.graphics.Point;
 import android.view.View;
 
-import androidx.annotation.NonNull;
+import com.sevtinge.hyperceiler.libhook.BuildConfig;
+import com.sevtinge.hyperceiler.libhook.base.BaseHook;
+import com.sevtinge.hyperceiler.libhook.base.HookDiagnostics;
 
-import java.util.concurrent.ConcurrentHashMap;
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.ref.WeakReference;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
 
-/**
- * 磁贴高级材质
- *
- * @author 焕晨HChen
- */
-public class QsTileSuperBlur{
-    private static int[] listItemsBlendColors = null;
-    private static int[] seekbarFgBlendColors = null;
-    private static int[] ringerIconBlendColors = null;
-    private static int[] seekbarAndRingerBgBlendColors = null;
-    private static Class<?> modeClass;
-    private static Class<?> miBlurCompatClass;
-    private static Object NORMAL;
-    private static Object SORT;
-    private static Object EDIT;
-    private static final ConcurrentHashMap<View, Boolean> standardBtn2StateMap = new ConcurrentHashMap<>();
-    private static final ConcurrentHashMap<View, Boolean> icon2StateMap = new ConcurrentHashMap<>();
-    private static final boolean isOS1 = false;
-    private static final String os2 = "MainPanelController$Mode";
-    private static final String os1 = "MainPanelModeController$MainPanelMode";
+import io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam;
+import io.github.lingqiqi5211.ezhooktool.xposed.java.IMethodHook;
 
-    public static void initQsTileSuperBlur(@NonNull ClassLoader classLoader) {
-        /*isOS1 = !existsClass("miui.systemui.controlcenter.panel.main.MainPanelController$Mode", classLoader);
-        modeClass = findClass("miui.systemui.controlcenter.panel.main." + (isOS1 ? os1 : os2), classLoader);
+/** Apply the plugin's palettes at rest, leaving its animation and material policy in charge. */
+public final class QsTileSuperBlur {
+    private static final String PREFIX = "miui.systemui.controlcenter.qs.tileview.";
 
-        miBlurCompatClass = findClass("miui.systemui.util.MiBlurCompat", classLoader);
-        NORMAL = getStaticField(modeClass, (isOS1 ? "MODE_" : "") + "NORMAL");
-        if (!isMoreHyperOSVersion(3f)) SORT = getStaticField(modeClass, (isOS1 ? "MODE_" : "") + "SORT");
-        EDIT = getStaticField(modeClass, (isOS1 ? "MODE_" : "") + "EDIT");
+    private QsTileSuperBlur() {}
 
-        findAndHookConstructor("miui.systemui.controlcenter.qs.tileview.QSTileItemView", classLoader,
-            Context.class, AttributeSet.class, int.class, int.class,
-            new XC_MethodHook() {
-                @Override
-                protected void after(MethodHookParam param) throws Throwable {
-                    initRes((Context) getArg(0));
-
-                    Object state = getThisField("state");
-                    if (state != null) {
-                        updateBlendColors(
-                            (View) callThisMethod("getBlendTarget"),
-                            state,
-                            false
-                        );
-                    }
-                }
-            }
-        );
-
-        findAndHookMethod("miui.systemui.controlcenter.qs.tileview.QSTileItemView", classLoader,
-            "onModeChanged",
-            "miui.systemui.controlcenter.panel.main." + (isOS1 ? os1 : os2), boolean.class,
-            new XC_MethodHook() {
-                @Override
-                protected void beforeHookedMethod(MethodHookParam param) throws Throwable {
-                    Object mode = getArg(0);
-                    if (mode == null) return;
-
-                    setThisField("mode", mode);
-                    if (mode == EDIT) {
-                        updateBlendColors(
-                            (View) callMethod(
-                                callThisMethod("getIcon"),
-                                "getIcon"
-                            ),
-                            null,
-                            true
-                        );
-                    } else {
-                        Object state = getThisField("state");
-                        if (state != null)
-                            updateBlendColors(
-                                (View) callThisMethod("getBlendTarget"),
-                                state,
-                                false
-                            );
-                    }
-                    callThisMethod("onStateUpdated", false);
-                    callThisMethod("changeExpand");
-                    callThisMethod("showLabel", callThisMethod("getShowLabel"), getArg(1));
-                    callThisMethod("updateMark", getArg(1));
-                    returnNull();
-                }
-            }
-        );
-
-        findAndHookMethod("miui.systemui.controlcenter.panel.main.qs.QSItemViewHolder", classLoader,
-            "updateBlendBlur",
-            new XC_MethodHook() {
-                @Override
-                protected void beforeHookedMethod(MethodHookParam param) throws Throwable {
-                    Object qsItemView = callThisMethod("getQsItemView");
-                    View blendTarget = (View) callMethod(qsItemView, "getBlendTarget");
-                    Object state = getField(qsItemView, "state");
-                    Object mode = getField(qsItemView, "mode");
-                    if (state != null) {
-                        updateBlendColors(
-                            blendTarget,
-                            state,
-                            mode == EDIT
-                        );
-                    } else return;
-                    returnNull();
-                }
-            }
-        );
-
-        findAndHookMethod("miui.systemui.controlcenter.qs.tileview.QSTileItemView", classLoader,
-            "updateState",
-            "com.android.systemui.plugins.qs.QSTile$State", boolean.class, boolean.class,
-            new XC_MethodHook() {
-                @Override
-                protected void beforeHookedMethod(MethodHookParam param) throws Throwable {
-                    setThisField("state", getArg(0));
-                    Object state = getArg(0);
-                    Object mode = getThisField("mode");
-
-                    if (state != null && callThisMethod("getIcon") != null) {
-                        updateBlendColors(
-                            (View) callThisMethod("getBlendTarget"),
-                            state,
-                            mode == EDIT
-                        );
-                    }
-                    if (mode != NORMAL) {
-                        returnNull();
-                        return;
-                    }
-                    callThisMethod("onStateUpdated", getArg(2));
-                    returnNull();
-                }
-            }
-        );
-
-        findAndHookMethod("miui.systemui.controlcenter.panel.main.qs.QSCardViewHolder", classLoader,
-            "updateBlendBlur",
-            new XC_MethodHook() {
-                @Override
-                protected void beforeHookedMethod(MethodHookParam param) throws Throwable {
-                    Object qsItemView = callThisMethod("getQsItemView");
-                    View blendTarget = (View) callMethod(qsItemView, "getBlendTarget");
-                    Object state = getField(qsItemView, "state");
-                    if (state != null) {
-                        updateBlendColors(
-                            blendTarget,
-                            state,
-                            false
-                        );
-                    } else return;
-                    returnNull();
-                }
-            }
-        );
-
-        hookAllMethod("miui.systemui.controlcenter.qs.tileview.QSCardItemView", classLoader,
-            "updateBackground", new XC_MethodHook() {
-                @Override
-                protected void after(MethodHookParam param) throws Throwable {
-                    initRes((Context) callThisMethod("getContext"));
-                    Object state = getThisField("state");
-                    if (state == null) return;
-
-                    callStaticMethod(
-                        miBlurCompatClass,
-                        "setMiBackgroundBlendColors",
-                        thisObject(),
-                        ((int) getField(state, "state")) == 2 ?
-                            seekbarFgBlendColors :
-                            listItemsBlendColors
-                    );
-                }
-            }
-        );
-
-        findAndHookMethod("com.android.systemui.miui.volume.MiuiRingerModeLayout$RingerButtonHelper", classLoader,
-            "updateState",
-            new XC_MethodHook() {
-                @Override
-                protected void beforeHookedMethod(MethodHookParam param) throws Throwable {
-                    ImageView mIcon = (ImageView) getThisField("mIcon");
-                    View mStandardView = (View) getThisField("mStandardView");
-                    boolean state = (boolean) getThisField("mState");
-                    // boolean lastState = (boolean) getThisField("mLastState");
-
-                    standardBtn2StateMap.put(mStandardView, state);
-                    icon2StateMap.put(mIcon, state);
-                }
-            }
-        );
-
-        findAndHookMethod("com.android.systemui.miui.volume.Util", classLoader,
-            "setMiViewBlurAndBlendColor",
-            View.class, boolean.class, Context.class, int.class, int[].class, boolean.class,
-            new XC_MethodHook() {
-                @Override
-                protected void beforeHookedMethod(MethodHookParam param) throws Throwable {
-                    if (getArg(0) instanceof LinearLayout view) {
-                        String name = view.getResources().getResourceEntryName(view.getId());
-                        if (Objects.equals(name, "miui_standard_btn")) {
-                            Boolean state = standardBtn2StateMap.get(view);
-                            if (state == null) return;
-                            if (state) {
-                                initRes(view.getContext());
-                                setArg(4, ringerIconBlendColors);
-                            }
-                        }
-                    }
-                }
-            }
-        );
-
-        findAndHookMethod("com.android.systemui.miui.volume.Util", classLoader,
-            "setMiViewBlurAndBlendColor",
-            View.class, int.class, int[].class,
-            new XC_MethodHook() {
-                @Override
-                protected void beforeHookedMethod(MethodHookParam param) throws Throwable {
-                    if (getArg(0) instanceof ImageView imageView && (int) getArg(1) == 0) {
-                        String name = imageView.getResources().getResourceEntryName(imageView.getId());
-                        if (Objects.equals(name, "icon")) {
-                            Boolean state = icon2StateMap.get(imageView);
-                            if (state == null) return;
-                            if (state) {
-                                initRes(imageView.getContext());
-                                setArg(1, 3);
-                                setArg(2, seekbarAndRingerBgBlendColors);
-                            }
-                        }
-                    }
-                }
-            }
-        );*/
+    public static void initQsTileSuperBlur(ClassLoader loader) {
+        install(loader, false);
+        install(loader, true);
     }
 
-    private static void initRes(Context context) {
-        int listItemsBlendColorsId, seekbarFgBlendColorsId, ringerIconBlendColorsId, seekbarAndRingerBgBlendColorsId;
-        if (listItemsBlendColors == null || seekbarFgBlendColors == null || ringerIconBlendColors == null || seekbarAndRingerBgBlendColors == null) {
-            if (isMoreHyperOSVersion(3f)) {
-                listItemsBlendColorsId = context.getResources().getIdentifier("cc_tile_default_blend_colors", "array", context.getPackageName());
+    private static void install(ClassLoader loader, boolean card) {
+        try {
+            Class<?> owner = loader.loadClass(PREFIX + (card ? "QSCardItemView" : "QSTileItemIconView"));
+            if (!View.class.isAssignableFrom(owner)) return;
+            Blend blend = new Blend(loader, owner, card);
+            if (card) {
+                Method update = owner.getDeclaredMethod("updateBlurBlendBackground", boolean.class);
+                Method animate = owner.getDeclaredMethod("animateMaterialBackground", float.class);
+                BaseHook.hookMethod(update, blend);
+                BaseHook.hookMethod(animate, blend);
             } else {
-                listItemsBlendColorsId = context.getResources().getIdentifier("control_center_list_items_blend_colors", "array", context.getPackageName());
+                BaseHook.hookMethod(owner.getDeclaredMethod("applyTileBackgroundStyle", float.class, float.class), blend);
             }
-            seekbarFgBlendColorsId = context.getResources().getIdentifier("miui_seekbar_fg_blend_colors_collapsed", "array", context.getPackageName());
-            ringerIconBlendColorsId = context.getResources().getIdentifier("miui_ringer_icon_blend_colors_collapsed", "array", context.getPackageName());
-            seekbarAndRingerBgBlendColorsId = context.getResources().getIdentifier("miui_seekbar_and_ringer_bg_blend_colors_collapsed", "array", context.getPackageName());
-            listItemsBlendColors = context.getResources().getIntArray(listItemsBlendColorsId);
-            seekbarFgBlendColors = context.getResources().getIntArray(seekbarFgBlendColorsId);
-            ringerIconBlendColors = context.getResources().getIntArray(ringerIconBlendColorsId);
-            seekbarAndRingerBgBlendColors = context.getResources().getIntArray(seekbarAndRingerBgBlendColorsId);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
+            // Plugin generations expose the two views independently.
         }
     }
 
-    private static void updateBlendColors(View view, Object state, boolean isEditMode) {
-        /*if (isEditMode) {
-            setMiBackgroundBlendColors(view, listItemsBlendColors);
-        } else {
-            setMiBackgroundBlendColors(
-                view,
-                ((int) getField(state, "state")) == 2 ?
-                    seekbarFgBlendColors :
-                    listItemsBlendColors
-            );
-        }*/
+    private static Field field(Class<?> owner, String name) throws NoSuchFieldException {
+        Field f = owner.getDeclaredField(name);
+        f.setAccessible(true);
+        return f;
     }
 
-    private static void setMiBackgroundBlendColors(View view, int[] blendColors) {
-        // callStaticMethod(miBlurCompatClass, "setMiViewBlurModeCompat", view, 1);
-        //callStaticMethod(miBlurCompatClass, "setMiBackgroundBlendColors", view, blendColors);
+    private static MethodHandle method(Class<?> owner, String name, Class<?>... parameters)
+            throws ReflectiveOperationException {
+        Method m = owner.getDeclaredMethod(name, parameters);
+        m.setAccessible(true);
+        return MethodHandles.lookup().unreflect(m);
+    }
+
+    /** Only small tile callbacks reach this debug-only trace. No view, state, values or errors are logged. */
+    private static final class Trace {
+        static final int MODE = 1, DRAWABLE = 2, ACCEPT = 4, FAILURE = 8, GLASS = 16, MISSING = 32;
+        private static volatile int seen;
+
+        static void once(int bit, String code, Object view) {
+            if ((seen & bit) != 0) return;
+            synchronized (Trace.class) {
+                if ((seen & bit) != 0) return;
+                seen |= bit;
+            }
+            if (bit == MODE) {
+                try {
+                    Class<?> style = view.getClass().getClassLoader().loadClass("miui.systemui.util.MiBackgroundStyle");
+                    code = (boolean) method(style, "isBionicsMode").invoke() ? "BLEND BIONICS"
+                        : (boolean) method(style, "isClassicMode").invoke() ? "BLEND CLASSIC" : "BLEND UNKNOWN";
+                } catch (Throwable error) {
+                    if (error instanceof VirtualMachineError fatal) throw fatal;
+                    if (error instanceof ThreadDeath fatal) throw fatal;
+                    code = "BLEND UNKNOWN";
+                }
+            }
+            HookDiagnostics.event("module.tile", "", "", "", code, "");
+        }
+    }
+
+    // Optional vendor endpoint. Do not change material mode or hook the shared setter.
+    private static final class Glass {
+        private final MethodHandle mode, fromColor, toColor, fromGlass, toGlass, style;
+        private final Field lights, source, colors;
+        private Tokens cached;
+
+        // These glass tokens are constants on the plugin singleton. Neither the view nor its
+        // current LightParams or dynamic color values can be retained across frames.
+        private record Tokens(Object normal, Object active, Object colorProvider) {}
+
+        static Glass find(ClassLoader loader, Class<?> owner) {
+            try {
+                return new Glass(loader, owner);
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+                return null;
+            }
+        }
+
+        Glass(ClassLoader loader, Class<?> owner) throws ReflectiveOperationException {
+            Class<?> bg = loader.loadClass("miui.systemui.util.MiBackgroundStyle");
+            Class<?> blend = loader.loadClass("miui.systemui.util.MiuiColorBlendToken");
+            mode = method(bg, "isBionicsMode");
+            source = field(bg, "INSTANCE");
+            colors = field(blend, "INSTANCE");
+            lights = field(owner, "currentLightParams");
+            fromColor = method(blend, "getCC_TILE_DEFAULT_BLEND_COLORS");
+            toColor = method(blend, "getCC_TILE_ON_BLEND_COLORS");
+            fromGlass = method(bg, "getDEFAULT_GLASS_TOKEN");
+            toGlass = method(bg, "getVOLUMPANEL_COLLAPSED_OPEN_GLASS_TOKEN");
+            Class<?> color = fromColor.type().returnType();
+            Class<?> glass = fromGlass.type().returnType();
+            style = method(bg, "setMiBackgroundStyle", View.class, color, color, float.class,
+                    glass, glass, float.class, boolean.class, boolean.class, float.class, lights.getType());
+        }
+
+        private Tokens tokens() throws Throwable {
+            Tokens known = cached;
+            if (known != null) return known;
+            Object bg = source.get(null), provider = colors.get(null);
+            if (bg == null || provider == null) return null;
+            Object normal = fromGlass.invoke(bg), active = toGlass.invoke(bg);
+            if (normal == null || active == null) return null;
+            return cached = new Tokens(normal, active, provider);
+        }
+
+        // Reuse the collapsed slider's glass treatment, just as Classic uses its foreground
+        // palette. The host re-applies its own style before each callback, even on a recycled icon.
+        boolean active(View owner, View target) throws Throwable {
+            Object light = lights.get(owner);
+            if (light == null) return false;
+            Tokens t = tokens();
+            if (t == null) return false;
+            Object off = fromColor.invoke(t.colorProvider()), on = toColor.invoke(t.colorProvider());
+            if (off == null || on == null) return false;
+            style.invoke(target, off, on, 1f, t.normal(), t.active(), 1f, true, true, 0f, light);
+            return true;
+        }
+    }
+
+    private static final class Blend implements IMethodHook {
+        private final Field state, value, disabled, card, detail, icon, pluginContext, activeColor;
+        private final MethodHandle restricted, enabled, material, apply;
+        private final Glass glass;
+        private Palette palette;
+
+        Blend(ClassLoader loader, Class<?> owner, boolean large) throws ReflectiveOperationException {
+            glass = large ? null : Glass.find(loader, owner);
+            state = field(owner, "state");
+            Class<?> type = state.getType();
+            value = field(type, "state");
+            disabled = field(type, "disabledByPolicy");
+            activeColor = large ? null : field(type, "activeBgColor");
+            card = large ? null : field(owner, "card");
+            detail = large ? null : field(owner, "isDetailTile");
+            icon = large ? null : field(owner, "icon");
+            pluginContext = large ? null : field(owner, "pluginContext");
+            restricted = method(owner, "isRestrictedState");
+            enabled = method(owner, large ? "getBackgroundBlendEnabled" : "getApplyBlendStyle");
+            material = method(loader.loadClass("miui.systemui.controlcenter.utils.ControlCenterUtils"),
+                    "getBackgroundMaterialOpenedWithoutSuperPower", Context.class);
+            apply = method(loader.loadClass("miui.systemui.util.MiBlurCompat"),
+                    "setMiBackgroundBlendColorConfig", View.class, ArrayList.class);
+        }
+
+        @Override
+        public void after(HookParam param) {
+            if (param.getThrowable() != null) return;
+            Object[] args = param.getArgs();
+            boolean small = icon != null;
+            if (small) {
+                if (BuildConfig.DEBUG) Trace.once(Trace.MODE, null, param.getThisObject());
+                float progress = (float) args[0];
+                if (progress != 0f && progress != 1f || (float) args[1] != 0f) return;
+            } else if (args[0] instanceof Float progress && progress != 1f) {
+                return;
+            }
+            try {
+                View owner = (View) param.getThisObject();
+                Object current = state.get(owner);
+                if (current == null || disabled.getBoolean(current)) return;
+                int level = value.getInt(current);
+                if (level != 1 && level != 2) return;
+                if (small && (card.getBoolean(owner) || detail.getBoolean(owner)
+                        || activeColor.getInt(current) == 1 || (float) args[0] != level - 1)) return;
+                if ((boolean) restricted.invoke(owner)) return;
+                if (!(boolean) enabled.invoke(owner)) {
+                    if (BuildConfig.DEBUG && small) Trace.once(Trace.DRAWABLE, "BLEND DRAWABLE", null);
+                    return;
+                }
+                if (!(boolean) material.invoke(owner.getContext())) return;
+
+                View target = small ? (View) icon.get(owner) : owner;
+                if (target == null) return;
+                if (glass != null && (boolean) glass.mode.invoke()) {
+                    if (level == 2) {
+                        boolean applied = glass.active(owner, target);
+                        if (BuildConfig.DEBUG) {
+                            if (applied) Trace.once(Trace.GLASS, "BLEND GLASS_RETURN", null);
+                            else Trace.once(Trace.MISSING, "BLEND GLASS_MISSING", null);
+                        }
+                    }
+                    return;
+                }
+                // The icon itself uses the SystemUI context, not the plugin's resources.
+                Context plugin = small ? (Context) pluginContext.get(owner) : owner.getContext();
+                if (plugin == null) return;
+                Resources res = plugin.getResources();
+                if (palette == null || !palette.matches(res)) palette = new Palette(plugin);
+                ArrayList<Point> selected = level == 2 ? palette.active : palette.normal;
+                if (selected == null) {
+                    if (BuildConfig.DEBUG && small) Trace.once(Trace.FAILURE, "BLEND NO_PALETTE", null);
+                    return;
+                }
+                if (BuildConfig.DEBUG && small && apply.type().returnType() == boolean.class) {
+                    if ((boolean) apply.invoke(target, selected)) Trace.once(Trace.ACCEPT, "BLEND ACCEPT", null);
+                    else Trace.once(Trace.FAILURE, "BLEND DECLINE", null);
+                } else {
+                    apply.invoke(target, selected);
+                }
+            } catch (Throwable failure) {
+                if (failure instanceof VirtualMachineError fatal) throw fatal;
+                if (failure instanceof ThreadDeath fatal) throw fatal;
+                if (BuildConfig.DEBUG && small) Trace.once(Trace.FAILURE, "BLEND ERROR", null);
+                // Keep the original frame on unsupported plugin variants.
+            }
+        }
+    }
+
+    /** Same color/mode pairs as MiBlurCompat.setMiBackgroundBlendColors(View,int[]). */
+    private static final class Palette {
+        private final WeakReference<Resources> resources;
+        private final Configuration configuration;
+        final ArrayList<Point> active, normal;
+
+        Palette(Context plugin) {
+            Resources res = plugin.getResources();
+            resources = new WeakReference<>(res);
+            configuration = new Configuration(res.getConfiguration());
+            String pkg = plugin.getPackageName();
+            active = read(res, pkg, "miui_seekbar_fg_blend_colors_collapsed");
+            normal = read(res, pkg, "cc_tile_default_blend_colors");
+        }
+
+        boolean matches(Resources res) {
+            return resources.get() == res && configuration.equals(res.getConfiguration());
+        }
+
+        private static ArrayList<Point> read(Resources res, String pkg, String name) {
+            int id = res.getIdentifier(name, "array", pkg);
+            if (id == 0) return null;
+            try {
+                int[] values = res.getIntArray(id);
+                if (values.length < 2 || values.length % 2 != 0) return null;
+                ArrayList<Point> pairs = new ArrayList<>(values.length / 2);
+                for (int i = 0; i < values.length; i += 2) pairs.add(new Point(values[i], values[i + 1]));
+                return pairs;
+            } catch (Resources.NotFoundException ignored) {
+                return null;
+            }
+        }
     }
 }

@@ -1188,7 +1188,7 @@
     <string name="various_background_color">Warna latar belakang</string>
     <string name="various_dialog_window_blur_title">Mengaburkan</string>
     <string name="various_dialog_gravity">Lokasi jendela popup</string>
-    <string name="various_dialog_margin_horizontal">Jendela popup ke margin vertikal</string>
+    <string name="various_dialog_margin_horizontal">Margin horizontal dialog</string>
     <string name="various_dialog_margin_horizontal_desc">Jarak antara jendela popup dan sisi layar</string>
     <string name="various_dialog_margin_bottom">Jendela popup ke margin bawah</string>
     <string name="various_dialog_margin_bottom_desc">Jarak dari jendela popup ke bagian bawah layar</string>

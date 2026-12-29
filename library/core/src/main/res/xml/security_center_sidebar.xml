@@ -23,6 +23,12 @@
     <PreferenceCategory android:title="@string/various_location_simulation_all_title">
         <SwitchPreference
             android:defaultValue="false"
+            android:key="prefs_key_security_center_unlock_pad_sidebar"
+            android:summary="@string/security_center_unlock_pad_sidebar_summary"
+            android:title="@string/security_center_unlock_pad_sidebar" />
+
+        <SwitchPreference
+            android:defaultValue="false"
             android:key="prefs_key_security_center_hide_sidebar"
             android:title="@string/security_center_hide_sidebar" />
 

@@ -32,7 +32,6 @@ import androidx.preference.SwitchPreference;
 
 import com.sevtinge.hyperceiler.R;
 import com.sevtinge.hyperceiler.common.log.AndroidLog;
-import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
 import com.sevtinge.hyperceiler.dashboard.SettingsPreferenceFragment;
 import com.sevtinge.hyperceiler.home.banner.HomePageBannerManager;
 import com.sevtinge.hyperceiler.libhook.safecrash.CrashScope;
@@ -87,11 +86,11 @@ public class SafeModeFragment extends SettingsPreferenceFragment implements Pref
 
     private void setCheckedState() {
         Set<String> pkgSet = new HashSet<>(CrashScope.getCrashingAliases());
-        setCheckedSilently(mSystemUi, isEnabled("systemui", "system_ui_safe_mode_enable", pkgSet));
-        setCheckedSilently(mSettings, isEnabled("settings", "settings_safe_mode_enable", pkgSet));
-        setCheckedSilently(mHome, isEnabled("home", "home_safe_mode_enable", pkgSet));
-        setCheckedSilently(mSecurityCenter, isEnabled("center", "security_center_safe_mode_enable", pkgSet));
-        setCheckedSilently(mDemo, isEnabled("demo", "demo_safe_mode_enable", pkgSet));
+        setCheckedSilently(mSystemUi, isEnabled("systemui", pkgSet));
+        setCheckedSilently(mSettings, isEnabled("settings", pkgSet));
+        setCheckedSilently(mHome, isEnabled("home", pkgSet));
+        setCheckedSilently(mSecurityCenter, isEnabled("center", pkgSet));
+        setCheckedSilently(mDemo, isEnabled("demo", pkgSet));
     }
 
     /**
@@ -108,8 +107,9 @@ public class SafeModeFragment extends SettingsPreferenceFragment implements Pref
         preference.setPersistent(true);
     }
 
-    private boolean isEnabled(String alias, String configKey, Set<String> pkgSet) {
-        return pkgSet.contains(alias) || PrefsBridge.getBoolean(configKey, false);
+    private boolean isEnabled(String alias, Set<String> pkgSet) {
+        String pkgName = CrashScope.getPackageName(alias);
+        return pkgSet.contains(alias) || (pkgName != null && CrashScope.isPackageInSafeModeConfig(pkgName));
     }
 
     private void setPreference() {
@@ -173,11 +173,6 @@ public class SafeModeFragment extends SettingsPreferenceFragment implements Pref
         return null;
     }
 
-    private String getConfigKey(String alias) {
-        String pkgName = CrashScope.getPackageName(alias);
-        return pkgName == null ? null : CrashScope.getSafeModeConfigKey(pkgName);
-    }
-
     @Override
     public boolean onPreferenceChange(@NonNull Preference preference, Object o) {
         String alias = getAlias(preference);
@@ -204,9 +199,9 @@ public class SafeModeFragment extends SettingsPreferenceFragment implements Pref
 
         if (!enable) {
             // 关闭时同时清掉 prefs 里的开关，避免属性已清除但仍被判为安全模式
-            String configKey = getConfigKey(alias);
-            if (configKey != null) {
-                PrefsBridge.removeByApp(configKey);
+            String pkgName = CrashScope.getPackageName(alias);
+            if (pkgName != null) {
+                CrashScope.clearSafeModeConfigByApp(pkgName);
             }
         }
 

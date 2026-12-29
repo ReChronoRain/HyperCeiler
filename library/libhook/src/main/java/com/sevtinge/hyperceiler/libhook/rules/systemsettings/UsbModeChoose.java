@@ -37,7 +37,6 @@ import io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam;
 public class UsbModeChoose extends BaseHook {
     ArrayMap<String, Integer> mode = new ArrayMap<>();
 
-    ArrayMap<Integer, String> getMode = new ArrayMap<>();
     int mChoose = PrefsBridge.getStringAsInt("system_settings_usb_mode_choose", 0);
 
     boolean modes = PrefsBridge.getBoolean("system_settings_usb_mode");
@@ -80,7 +79,6 @@ public class UsbModeChoose extends BaseHook {
                 "initModesList", long[].class, new IMethodHook() {
                     @Override
                     public void before(HookParam param) {
-                        // XposedLog.e(TAG, "long: " + param.args[0]);
                         long[] jArr = {0, 8, 4, 16, 128};
                         if (addAll || activity == null) return;
                         setLanguage(activity);
@@ -93,7 +91,6 @@ public class UsbModeChoose extends BaseHook {
                                         param.getThisObject(), "getString", getTitle
                                     );
                                     mode.put(get, (int) l);
-                                    // XposedLog.e(TAG, "get: " + get);
                                 }
                             }
                             if (mode.size() == jArr.length) {
@@ -114,17 +111,13 @@ public class UsbModeChoose extends BaseHook {
                     public void before(HookParam param) {
                         if (activity == null) return;
                         String action = activity.getIntent().getAction();
-                        // XposedLog.e(TAG, "ac: " + action);
-                        if (getMode.isEmpty())
-                            setAllMode();
-                        if (action == null) {
-                            Integer choose = mode.get(getMode.get(mChoose));
+                        if (action == null && mChoose > 0 && mChoose < allMode.length) {
+                            String name = allMode[mChoose];
+                            Integer choose = mode.get(name);
                             if (choose == null) return;
-                            // XposedLog.e(TAG, "choose: " + choose);
                             if (choose != -1) {
                                 Object mBackend = getObjectField(param.getThisObject(), "mBackend");
-                                // XposedLog.e(TAG, "cc: " + getMode.get(mChoose));
-                                if (getMode.get(mChoose).equals("反向充电")) {
+                                if ("反向充电".equals(name)) {
                                     if ((boolean) callMethod(param.getThisObject(), "isSupportReverseCharging")) {
                                         callMethod(mBackend, "setCurrentFunctions", (long) choose);
                                     } else {
@@ -132,7 +125,6 @@ public class UsbModeChoose extends BaseHook {
                                     }
                                 } else {
                                     callMethod(mBackend, "setCurrentFunctions", (long) choose);
-                                    // XposedLog.e(TAG, "set: " + choose + " name: " + getMode.get(mChoose));
                                 }
                             } else if (choose == -1) {
                                 Object tethering = activity.getSystemService("tethering");
@@ -143,7 +135,6 @@ public class UsbModeChoose extends BaseHook {
                                 param.setResult(null);
                                 activity.finish();
                             }
-                            // XposedLog.e(TAG, "finish");
                         }
                     }
                 }
@@ -162,13 +153,6 @@ public class UsbModeChoose extends BaseHook {
                     }
                 }
             );
-        }
-    }
-
-    public void setAllMode() {
-        for (int i = 0; i < allMode.length; i++) {
-            String name = allMode[i];
-            getMode.put(i, name);
         }
     }
 

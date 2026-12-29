@@ -27,14 +27,11 @@ public class UnlockAlwaysOnDisplay extends BaseHook {
 
     @Override
     public void init() {
-        // 理论这一句就够了，但是尚在测试。
-        // BaseXposedInit.mXmlTool.setValueReplacement(XmlTool.TAG_BOOL, "is_only_support_keycode_goto", false);
         findAndHookMethod("miui.util.FeatureParser", "getBoolean",
                 String.class, boolean.class,
                 new IMethodHook() {
                     @Override
                     public void before(HookParam param) {
-                        // XposedBridge.log(TAG + " " + " key: " + param.args[0] + " def: " + param.args[1]);
                         String key = (String) param.getArgs()[0];
                         if ("is_only_support_keycode_goto".equals(key)) {
                             param.setResult(false);

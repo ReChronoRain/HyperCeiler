@@ -6,17 +6,14 @@
 #include "weather_card_runtime.h"
 #include "weather_card_lifetime.h"
 #include "weather_snapshot.h"
+#include "weather_transport.h"
 #include "nativehook/got_hook_backend.h"
-#include <android/binder_ibinder.h>
-#include <android/binder_parcel.h>
-#include <android/binder_status.h>
 #include <android/log.h>
 #include <atomic>
 #include <cerrno>
 #include <chrono>
 #include <condition_variable>
 #include <cstring>
-#include <dlfcn.h>
 #include <limits>
 #include <mutex>
 #include <pthread.h>
@@ -29,7 +26,6 @@
 
 namespace weather_runtime {
 namespace {
-constexpr char kDescriptor[] = "android.view.IWindowManager";
 constexpr char kTag[] = "HyperCeiler.Weather";
 enum class Phase : unsigned { Cold, Preparing, Installed, Inactive, Missed, Rejected, Residue };
 std::atomic<Phase> g_phase{Phase::Cold};
@@ -69,55 +65,22 @@ bool read_memory(uintptr_t address, std::span<std::byte> output) {
     return copied >= 0 && static_cast<size_t>(copied) == output.size();
 }
 
-void *on_create(void *) { return nullptr; }
-void on_destroy(void *) {}
-binder_status_t on_transact(AIBinder *, transaction_code_t, const AParcel *, AParcel *) {
-    return STATUS_UNKNOWN_TRANSACTION;
-}
-
-bool query(weather_snapshot::Words &words) {
-    using CheckService = AIBinder *(*)(const char *);
-    const auto service = reinterpret_cast<CheckService>(dlsym(RTLD_DEFAULT, "AServiceManager_checkService"));
-    if (service == nullptr) return false;
-    AIBinder *window = service("window");
-    if (window == nullptr) return false;
-    const AIBinder_Class *clazz = AIBinder_getClass(window);
-    bool associated = false;
-    if (clazz != nullptr) {
-        const char *name = AIBinder_Class_getDescriptor(clazz);
-        associated = name != nullptr && std::strcmp(name, kDescriptor) == 0;
-    } else {
-        static const auto *type = AIBinder_Class_define(kDescriptor, on_create, on_destroy, on_transact);
-        associated = type != nullptr && AIBinder_associateClass(window, type);
-    }
-    AParcel *input = nullptr, *output = nullptr;
-    binder_status_t status = STATUS_BAD_VALUE;
-    if (associated && AIBinder_prepareTransaction(window, &input) == STATUS_OK && input != nullptr)
-        status = AIBinder_transact(window, weather_snapshot::kTransaction, &input, &output, 0);
-    if (input != nullptr) AParcel_delete(input);
-    AIBinder_decStrong(window);
-    bool valid = status == STATUS_OK && output != nullptr
-        && AParcel_getDataSize(output) == weather_snapshot::kByteCount;
-    // Java Parcel primitives align to four bytes, including these three longs.
-    // The actual Java writer corpus is also consumed by the C++ decoder tests.
-    for (auto &word : words) {
-        if (!valid || AParcel_readInt32(output, &word) != STATUS_OK) { valid = false; break; }
-    }
-    if (output != nullptr) AParcel_delete(output);
-    return valid;
-}
-
-// Only a valid unavailable reply can mean that the system worker is filling its cache.
-bool poll() {
+bool poll(bool startup = false) {
     weather_snapshot::Words words{};
     const auto began = now();
-    const bool received = query(words);
+    const auto result = weather_transport::query(words);
     const auto ended = now();
-    const bool timely = received && began > 0 && ended >= began
-        && ended - began < weather_snapshot::kMaxLeaseNanos;
-    bool pending = false;
-    if (!timely || g_stop.load(std::memory_order_acquire)) g_cache.revoke();
-    else pending = g_cache.publish(words, ended) && words[1] == 0;
+    const bool pending = weather_transport::update(g_cache, result, words, began, ended,
+        g_stop.load(std::memory_order_acquire), startup);
+    if (startup && result != weather_transport::Result::Received) {
+        // Only the single HWS worker logs, and only once per process.
+        static bool reported = false;
+        if (!reported) {
+            reported = true;
+            __android_log_print(ANDROID_LOG_WARN, kTag, "HWS1 startup transport stage=%s",
+                weather_transport::stage(result));
+        }
+    }
     // Reuse this one HWS worker. Card maintenance only checks ownership and
     // publishes an absolute lease; it never installs or repairs live Dart code.
     weather_card_runtime::service();
@@ -133,7 +96,7 @@ void poll_running() {
 void *worker(void *) {
     // A stuck Binder call keeps this one worker; there is no replacement worker
     // and no renewal from receipt time. Hook reads independently enforce expiry.
-    while (!g_stop.load(std::memory_order_acquire) && StartupClock::now() < g_initial_deadline && poll()) {
+    while (!g_stop.load(std::memory_order_acquire) && StartupClock::now() < g_initial_deadline && poll(true)) {
         const auto retry = StartupClock::now() + kStartupRetry;
         if (retry >= g_initial_deadline) break;
         std::this_thread::sleep_until(retry);

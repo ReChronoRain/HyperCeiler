@@ -25,9 +25,17 @@ inline DropGeometryFields drop_geometry_fields(const GridFieldOffsets &found) { 
 struct DropGeometryContract {
     uint32_t site[2]{};
     int32_t receiver=0,column=0,row=0,width=0,height=0;
+    bool padding_getter=false;
+    uint32_t padding_target=0;
 };
+inline bool drop_padding_site(const home_dynamic::Body& b,size_t i) {
+    using namespace home_dynamic;
+    return i>=1&&i+5<b.size()&&(b[i-1]&0xfc000000u)==0x94000000u&&ldx(b[i],29,0)
+        &&b[i+1]==0x9e620001u&&ldd(b[i+2],29,2)&&b[i+3]==0x1e620823u
+        &&b[i+4]==0x1e632801u&&std_(b[i+5],29,1)&&imm9(b[i+2])==imm9(b[i+5]);
+}
 inline bool drop_geometry_contract(const home_dynamic::Body& b,uint32_t va,uint32_t config,
-    uint32_t rx,const GridFieldOffsets& fields,DropGeometryContract& out) {
+    uint32_t rx,const GridFieldOffsets& fields,DropGeometryContract& out,uint32_t padding=0) {
     using namespace home_dynamic;DropGeometryContract f;
     if(!fields.usable()||!receiver_slot(b,1,f.receiver)||!receiver_slot(b,2,f.column)
         ||!receiver_slot(b,3,f.row))return false;
@@ -44,7 +52,11 @@ inline bool drop_geometry_contract(const home_dynamic::Body& b,uint32_t va,uint3
     for(unsigned i=0;i<5;++i){if(!frame_slot(b,locals[i]))return false;
         for(unsigned j=0;j<i;++j)if(locals[i]==locals[j])return false;}
     for(size_t i=1;i+9<b.size();++i){uint32_t to=0;
-        if(target(b[i-1],va+(i-1)*4,to)&&to==config&&ldw(b[i],0,1)&&imm9(b[i])==fields.origin
+        if(padding&&drop_padding_site(b,i)&&target(b[i-1],va+(i-1)*4,to)&&to==padding
+            &&imm9(b[i])==f.column&&imm9(b[i+2])==f.width) {
+            f.site[0]=i*4;f.padding_getter=true;f.padding_target=padding;++sites[0];
+        }
+        if(!padding&&target(b[i-1],va+(i-1)*4,to)&&to==config&&ldw(b[i],0,1)&&imm9(b[i])==fields.origin
             &&b[i+1]==0x8b1c8021u&&b[i+2]==0xfc407020u
             &&ldx(b[i+3],29,0)&&imm9(b[i+3])==f.column&&b[i+4]==0x9e620001u
             &&ldd(b[i+5],29,2)&&imm9(b[i+5])==f.width&&b[i+6]==0x1e620823u
@@ -89,11 +101,14 @@ inline bool drop_geometry_body(uintptr_t fp, uint64_t heap, uintptr_t saved,
         workspace_write(saved, 168 + n * 16, uint64_t{0});
     };
     if (kind == 0) {
+        // A cancelled drag may never reach the second site. A later drag
+        // can reuse its frame even if the new X calculation is rejected.
+        if (rendered) (void)rendered->finish_drop(fp, 0);
         const uintptr_t grid = workspace_read<uintptr_t>(saved, 0);
         if (field == nullptr || !field->usable()) return false;
         const uintptr_t origin = workspace_read<uint32_t>(grid, field->origin)
             + (heap << 32);
-        const double raw_x = workspace_read<double>(origin, 7);
+        const double raw_x = f.padding_getter ? workspace_read<double>(saved,160) : workspace_read<double>(origin, 7);
         const double raw_width = workspace_read<double>(fp,f.width);
         const double raw_height = workspace_read<double>(fp,f.height);
         const int64_t column = workspace_read<int64_t>(fp,f.column);
@@ -101,14 +116,20 @@ inline bool drop_geometry_body(uintptr_t fp, uint64_t heap, uintptr_t saved,
         double g[4]{};
         const int64_t columns = workspace_read<int64_t>(grid, field->columns);
         const int64_t rows = workspace_read<int64_t>(grid, field->rows);
-        const bool valid = folder_grid_geometry(grid, top, bottom, side, g, rendered, field)
+        const bool valid = (!f.padding_getter || workspace_read<uintptr_t>(saved,8)==origin)
+            && folder_grid_geometry(grid, top, bottom, side, g, rendered, field)
             && std::isfinite(raw_x) && std::isfinite(raw_width) && std::isfinite(raw_height)
             && raw_width == workspace_read<double>(grid, field->cell_width)
             && raw_height == workspace_read<double>(grid, field->cell_height)
             && columns >= 1 && rows >= 1
             && column >= 0 && column < columns
             && row >= 0 && row < rows;
-        workspace_write(saved, 8, origin);
+        if(f.padding_getter) {
+            // The getter has already returned D0, X0=grid and X1=origin.
+            // Replay LDUR X0 / SCVTF D1 / LDUR D2 / FMUL D3 in caller order.
+            const double width=valid?g[2]:raw_width;
+            d(1,static_cast<double>(column));d(2,width);d(3,static_cast<double>(column)*width);
+        } else workspace_write(saved, 8, origin);
         d(0, raw_x + (valid ? g[0] : 0));
         workspace_write(saved, 0, column);
         if (valid) {

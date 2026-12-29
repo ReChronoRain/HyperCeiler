@@ -54,7 +54,6 @@ public final class StatusBarFollowSystemServer extends StatusBarFollowRuntime {
     @Override public void init() {
         StatusBarBootFuse.Session fuse = null;
         try {
-            if (!com.sevtinge.hyperceiler.common.BuildConfig.STATUS_BAR_FOLLOW_SERVER_AVAILABLE) return;
             if (!StatusBarFollowGate.enabled()) return;
             android.content.Context context = EzXposed.getAppContextOrNull();
             if (context == null)
@@ -116,7 +115,6 @@ public final class StatusBarFollowSystemServer extends StatusBarFollowRuntime {
         throw new UnsupportedOperationException("system_server status-bar port does not own input handoff");
     }
     protected void hookServerBarLifetime(ClassLoader loader, Set<String> present) {
-        if (!com.sevtinge.hyperceiler.common.BuildConfig.STATUS_BAR_FOLLOW_SERVER_AVAILABLE) return;
         if (!StatusBarFollowGate.enabled() || Build.VERSION.SDK_INT != 37) return;
         try {
             Class<?> controller = Class.forName("com.android.server.wm.MiuiStatusBarController", false, loader);

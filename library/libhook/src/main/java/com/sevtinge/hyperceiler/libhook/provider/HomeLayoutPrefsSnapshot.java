@@ -124,6 +124,17 @@ public final class HomeLayoutPrefsSnapshot {
         {"string", "home_dock_add_blur"},
         {"boolean", "home_title_hide_report_text"},
     };
+    // Cache schema names only. Every cursor must still own its column array.
+    private static final String[] COLUMNS = new String[KEYS.length + 1];
+    private static final String[] PREF_KEYS = new String[KEYS.length];
+    static {
+        COLUMNS[0] = "schema";
+        for (int i = 0; i < KEYS.length; ++i) {
+            COLUMNS[i + 1] = KEYS[i][1];
+            PREF_KEYS[i] = "prefs_key_" + KEYS[i][1];
+        }
+    }
+
     private HomeLayoutPrefsSnapshot() {}
     public static String[][] specs() {
         String[][] result = new String[KEYS.length][];
@@ -147,13 +158,11 @@ public final class HomeLayoutPrefsSnapshot {
         if (snapshot == null) return null;
         try {
             Map<String, ?> values = new HashMap<>(snapshot);
-            String[] columns = new String[KEYS.length + 1];
-            columns[0] = "schema";
-            for (int i = 0; i < KEYS.length; i++) columns[i + 1] = KEYS[i][1];
-            MatrixCursor result = new MatrixCursor(columns);
+            MatrixCursor result = new MatrixCursor(COLUMNS.clone());
             MatrixCursor.RowBuilder row = result.newRow().add(SCHEMA);
-            for (String[] spec : KEYS) {
-                Object value = values.get("prefs_key_" + spec[1]);
+            for (int i = 0; i < KEYS.length; ++i) {
+                String[] spec = KEYS[i];
+                Object value = values.get(PREF_KEYS[i]);
                 if (value == null) { row.add(null); continue; }
                 switch (spec[0]) {
                     case "boolean" -> {
@@ -171,7 +180,7 @@ public final class HomeLayoutPrefsSnapshot {
                     }
                     case "stringset" -> {
                         if (!(value instanceof java.util.Set<?> records)) return null;
-                        row.add(encodeTitleRecords(records));
+                        row.add(storedTitlePacket(records));
                     }
                     case "text" -> {
                         if (!(value instanceof String)) return null;
@@ -268,6 +277,24 @@ public final class HomeLayoutPrefsSnapshot {
         } catch (RuntimeException unavailable) { return null; }
     }
 
+    // Older editors accepted arbitrary pasted text. Keep the wire format strict, but
+    // isolate an oversized optional name from unrelated launcher settings.
+    private static String storedTitlePacket(java.util.Set<?> records) {
+        if (records.size() > 1024) return null;
+        final java.util.TreeSet<String> bounded = new java.util.TreeSet<>();
+        for (Object record : records) {
+            if (!(record instanceof String text)) throw new IllegalArgumentException("invalid title record");
+            if (text.length() <= 1024) bounded.add(text);
+        }
+        if (bounded.size() > 1024) return null;
+        try {
+            return encodeSortedTitleRecords(bounded);
+        } catch (IllegalArgumentException tooLarge) {
+            // Do not select an arbitrary subset if the complete packet exceeds the limit.
+            return null;
+        }
+    }
+
     /** Length framing preserves Unicode, newlines and the existing UI's record format. */
     public static String encodeTitleRecords(java.util.Set<?> records) {
         if (records.size() > 1024) throw new IllegalArgumentException("too many title records");
@@ -277,21 +304,37 @@ public final class HomeLayoutPrefsSnapshot {
                 throw new IllegalArgumentException("invalid title record");
             sorted.add(text);
         }
+        return encodeSortedTitleRecords(sorted);
+    }
+
+    private static String encodeSortedTitleRecords(java.util.TreeSet<String> sorted) {
         StringBuilder result = new StringBuilder().append(sorted.size()).append(':');
-        for (String text : sorted) result.append(text.length()).append(':').append(text);
-        if (result.length() > 131072) throw new IllegalArgumentException("title packet too large");
+        for (String text : sorted) {
+            result.append(text.length()).append(':').append(text);
+            if (result.length() > 131072) throw new IllegalArgumentException("title packet too large");
+        }
         return result.toString();
     }
 
+    /** Check the entire frame even when titles are disabled, without copying its records. */
+    public static void validateTitleRecords(String packet) {
+        readTitleRecords(packet, false);
+    }
+
     public static java.util.Set<String> decodeTitleRecords(String packet) {
+        return readTitleRecords(packet, true);
+    }
+
+    private static java.util.Set<String> readTitleRecords(String packet, boolean collect) {
         if (packet == null || packet.length() > 131072) throw new IllegalArgumentException("title packet");
         int[] at = {0};
         int count = readLength(packet, at, 1024);
-        java.util.Set<String> result = new java.util.LinkedHashSet<>();
+        java.util.Set<String> result = collect ? new java.util.LinkedHashSet<>() : null;
         for (int index = 0; index < count; ++index) {
             int length = readLength(packet, at, 1024);
             if (length > packet.length() - at[0]) throw new IllegalArgumentException("short title record");
-            result.add(packet.substring(at[0], at[0] + length)); at[0] += length;
+            if (collect) result.add(packet.substring(at[0], at[0] + length));
+            at[0] += length;
         }
         if (at[0] != packet.length()) throw new IllegalArgumentException("trailing title packet");
         return result;
@@ -320,6 +363,11 @@ public final class HomeLayoutPrefsSnapshot {
         return true;
     }
 
+    private static final class TitlePackage {
+        static final java.util.regex.Pattern NAME =
+            java.util.regex.Pattern.compile("[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)+");
+    }
+
     /** Existing AppEditManager records are package + ฿ + title + ฿ + random suffix. */
     public static String[][] customTitles(String packet) {
         if (packet == null) return new String[0][];
@@ -329,13 +377,13 @@ public final class HomeLayoutPrefsSnapshot {
             int first = record.indexOf('฿'), last = record.lastIndexOf('฿');
             if (first < 1 || last <= first) continue;
             String pkg = record.substring(0, first), label = record.substring(first + 1, last);
-            if (pkg.length() > 255 || !pkg.matches("[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)+")
+            if (pkg.length() > 255 || !TitlePackage.NAME.matcher(pkg).matches()
                 || label.isEmpty() || label.length() > 512 || !validTitle(label)) continue;
             if (names.containsKey(pkg)) continue;
             if (units + pkg.length() + label.length() > 32768) break;
             units += pkg.length() + label.length(); names.put(pkg, label);
         }
-        String[][] result = new String[names.size()][2]; int index = 0;
+        String[][] result = new String[names.size()][]; int index = 0;
         for (var entry : names.entrySet()) result[index++] = new String[]{entry.getKey(), entry.getValue()};
         return result;
     }

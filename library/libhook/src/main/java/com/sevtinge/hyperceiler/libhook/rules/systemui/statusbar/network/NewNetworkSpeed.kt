@@ -36,6 +36,7 @@ import com.sevtinge.hyperceiler.common.utils.PrefsBridge
 import com.sevtinge.hyperceiler.libhook.R
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
 import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.StatusBarRefreshClock
+import com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreHyperOSVersion
 import com.sevtinge.hyperceiler.libhook.utils.api.ThreadPoolManager
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.tool.AppsTool.getModuleRes
 import io.github.lingqiqi5211.ezhooktool.core.findMethod
@@ -76,36 +77,17 @@ object NewNetworkSpeed : BaseHook() {
     private var newRxBytesFixed = 0L
     private val sampleTrafficBuf = LongArray(2)
 
-    //  隐藏慢速
-    private val hideLow by lazy {
-        PrefsBridge.getBoolean("system_ui_statusbar_network_speed_hide")
-    }
-    // 网速均低于设定值隐藏
-    private val allHideLow by lazy {
-        PrefsBridge.getBoolean("system_ui_statusbar_network_speed_hide_all")
-    }
-    //  慢速水平
-    private val lowLevel by lazy {
-        PrefsBridge.getInt("system_ui_statusbar_network_speed_hide_slow", 1) * 1024
-    }
-    // 交换图标与网速位置
-    private val swapPlaces by lazy {
-        PrefsBridge.getBoolean("system_ui_statusbar_network_speed_swap_places")
-    }
-    // 网速图标
-    private val icons by lazy {
-        PrefsBridge.getStringAsInt("system_ui_statusbar_network_speed_icon", 2)
-    }
+    private val options = NetworkSpeedOptions()
+
     // 网速指示器样式
     private val networkStyle by lazy {
         PrefsBridge.getStringAsInt("system_ui_statusbar_network_speed_style", 0)
     }
 
+    // On OS4, NetworkSpeedWidthOS4 owns the outer params, including live changes.
+    private val legacyMeterWidth by lazy { !isMoreHyperOSVersion(4f) }
     private val userFixedWidth by lazy {
         PrefsBridge.getInt("system_ui_statusbar_network_speed_fixedcontent_width", 10)
-    }
-    private val needTotal by lazy {
-        (networkStyle == 1 || networkStyle == 2)
     }
     private val sharedStrArr = arrayOf("", "")
 
@@ -146,9 +128,14 @@ object NewNetworkSpeed : BaseHook() {
 
     @RequiresPermission(Manifest.permission.ACCESS_NETWORK_STATE)
     override fun init() {
+        if (isMoreHyperOSVersion(4f)) {
+            runCatching { options.observe(PrefsBridge.getSharedPreferences()) }
+                .onFailure { XposedLog.e(TAG, lpparam.packageName, "Network speed preferences unavailable", it) }
+        }
         StatusBarRefreshClock.registerVisibilitySyncCallback(visibilitySyncCallback)
         registerHotReloadCleanup {
             StatusBarRefreshClock.unregisterVisibilitySyncCallback(visibilitySyncCallback)
+            options.close()
             dirtyMeters.clear()
             unregisterNetworkCallback()
             preparedSpeedRef.set(null)
@@ -267,61 +254,16 @@ object NewNetworkSpeed : BaseHook() {
             ensureNetworkCallback(mContext)
             updateNetworkSpeed(mContext)
 
-            val txLow = txSpeed < lowLevel
-            val rxLow = rxSpeed < lowLevel
-            val txArrow = when (icons) {
-                2 -> if (txLow) "△" else "▲"
-                3 -> if (txLow) " ▵" else " ▴"
-                4 -> if (txLow) " ☖" else " ☗"
-                5 -> "↑"
-                6 -> "⇧"
-                else -> ""
+            val format = options.current()
+            val text = NetworkSpeedPolicy.render(
+                networkStyle, txSpeed, rxSpeed, format.threshold, format.hideSlow, format.hideTogether,
+                total = { humanReadableByteCount(mContext, it) }
+            ) { speed, upload, slow ->
+                val arrow = NetworkSpeedPolicy.arrow(format.icon, upload, slow)
+                val value = humanReadableByteCount(mContext, speed)
+                if (format.swap) "$arrow$value" else "$value$arrow"
             }
-            val rxArrow = when (icons) {
-                2 -> if (rxLow) "▽" else "▼"
-                3 -> if (rxLow) " ▿" else " ▾"
-                4 -> if (rxLow) " ⛉" else " ⛊"
-                5 -> "↓"
-                6 -> "⇩"
-                else -> ""
-            }
-
-            val txStr = if (hideLow && !allHideLow && txLow) "" else {
-                val v = humanReadableByteCount(mContext, txSpeed)
-                if (swapPlaces) "$txArrow$v" else "$v$txArrow"
-            }
-            val rxStr = if (hideLow && !allHideLow && rxLow) "" else {
-                val v = humanReadableByteCount(mContext, rxSpeed)
-                if (swapPlaces) "$rxArrow$v" else "$v$rxArrow"
-            }
-            val totalStr = if (needTotal) humanReadableByteCount(mContext, txSpeed + rxSpeed) else ""
-
-            val isLowSpeed = hideLow && (txSpeed + rxSpeed) < lowLevel
-            val isAllLowSpeed = hideLow && allHideLow && txLow && rxLow
-
-            var out0 = ""
-            val out1 = ""
-            var hasCustom = true
-            when (networkStyle) {
-                1, 2 -> {
-                    out0 = if (isLowSpeed) "" else totalStr
-                }
-                3 -> {
-                    out0 = if (isAllLowSpeed) "" else if (rxStr.isNotEmpty()) "$txStr $rxStr" else txStr
-                }
-                4 -> {
-                    out0 = if (isAllLowSpeed) "" else "$txStr\n$rxStr"
-                }
-                else -> {
-                    if (isLowSpeed) {
-                        out0 = ""
-                    } else {
-                        hasCustom = false
-                    }
-                }
-            }
-
-            preparedSpeedRef.set(PreparedSpeed(out0, out1, hasCustom, SystemClock.elapsedRealtime()))
+            preparedSpeedRef.set(PreparedSpeed(text.orEmpty(), "", text != null, SystemClock.elapsedRealtime()))
         }
     }
 
@@ -379,7 +321,7 @@ object NewNetworkSpeed : BaseHook() {
         val fixedW = userFixedWidth
         if (fixedW <= 10) {
             val mLp = meter.layoutParams
-            if (mLp != null && mLp.width != ViewGroup.LayoutParams.WRAP_CONTENT) {
+            if (legacyMeterWidth && mLp != null && mLp.width != ViewGroup.LayoutParams.WRAP_CONTENT) {
                 mLp.width = ViewGroup.LayoutParams.WRAP_CONTENT
                 meter.layoutParams = mLp
             }

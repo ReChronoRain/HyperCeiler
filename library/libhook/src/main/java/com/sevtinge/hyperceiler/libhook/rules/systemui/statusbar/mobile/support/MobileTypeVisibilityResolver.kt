@@ -46,22 +46,32 @@ internal class MobileTypeVisibilityResolver(
                 if (useDualMode) {
                     when (isWifiDefaultConnection) {
                         true -> false
-                        false -> true
+                        false -> dataConnected ?: true
                         null -> baseVisible
                     }
                 } else {
-                    mobileTypeSingleVisible ?: (isWifiDefaultConnection?.not() ?: true)
+                    when {
+                        isWifiDefaultConnection == true -> false
+                        dataConnected != null -> dataConnected
+                        mobileTypeSingleVisible != null -> mobileTypeSingleVisible
+                        else -> true
+                    }
                 }
             }
             0 -> {
                 if (useDualMode) {
                     when (isWifiDefaultConnection) {
                         true -> false
-                        false -> true
+                        false -> dataConnected ?: true
                         null -> baseVisible
                     }
                 } else {
-                    mobileTypeSingleVisible ?: (isWifiDefaultConnection?.not() ?: baseVisible)
+                    when {
+                        isWifiDefaultConnection == true -> false
+                        dataConnected != null -> dataConnected
+                        mobileTypeSingleVisible != null -> mobileTypeSingleVisible
+                        else -> baseVisible
+                    }
                 }
             }
             4 -> {
@@ -85,7 +95,12 @@ internal class MobileTypeVisibilityResolver(
         val baseVisible = mobileTypeVisible ?: fallbackVisible
         if (showMobileType) return false
         return when (mobileNetworkType) {
-            2 -> wifiConnected?.not() ?: baseVisible
+            2 -> when {
+                wifiConnected == true -> false
+                dataConnected != null -> dataConnected
+                mobileTypeVisible != null -> mobileTypeVisible
+                else -> baseVisible
+            }
             4 -> {
                 when {
                     mobileTypeVisible != null -> mobileTypeVisible

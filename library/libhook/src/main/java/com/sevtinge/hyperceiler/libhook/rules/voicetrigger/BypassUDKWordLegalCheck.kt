@@ -18,7 +18,6 @@
  */
 package com.sevtinge.hyperceiler.libhook.rules.voicetrigger
 
-import android.annotation.SuppressLint
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createHook
@@ -99,7 +98,6 @@ object BypassUDKWordLegalCheck : BaseHook() {
         return true
     }
 
-    @SuppressLint("DefaultLocale")
     override fun init() {
         runCatching {
             // Pangaea 引擎录入时的联网检查
@@ -120,14 +118,12 @@ object BypassUDKWordLegalCheck : BaseHook() {
             }
         }
         // 根据对应的唤醒词得到其精度，并返回其是否可用
-        val accUser = PrefsBridge.getInt("voicetrigger_accuracy_percent", 70).toFloat() / 100
+        // 滑杆每档相差百分之一。按浮点值直接输出小数，避免一位小数合并相邻档位及地区小数逗号。
+        val accUser = PrefsBridge.getInt("voicetrigger_accuracy_percent", 70).coerceIn(0, 100) / 100f
         runCatching {
             bypassOnlineAccuracyResult?.createHook {
                 returnConstant(
-                    "{\"data\":{\"status\":0,\"msg\":\"\",\"accuracy\":\"" + String.format(
-                        "%.1f",
-                        accUser
-                    ) + "\"}}"
+                    "{\"data\":{\"status\":0,\"msg\":\"\",\"accuracy\":\"$accUser\"}}"
                 )
             }
         }

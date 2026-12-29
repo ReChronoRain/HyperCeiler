@@ -22,6 +22,7 @@ import com.sevtinge.hyperceiler.libhook.base.BaseHook;
 import io.github.lingqiqi5211.ezhooktool.xposed.java.IMethodHook;
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.dexkit.IDexKit;
 
+import com.sevtinge.hyperceiler.libhook.utils.hookapi.tool.AppsTool;
 import org.luckypray.dexkit.DexKitBridge;
 import org.luckypray.dexkit.query.FindMethod;
 import org.luckypray.dexkit.query.matchers.MethodMatcher;
@@ -29,16 +30,20 @@ import org.luckypray.dexkit.result.MethodData;
 import org.luckypray.dexkit.result.base.BaseData;
 
 import java.lang.reflect.Method;
-import java.util.Objects;
 
 import io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam;
 
 public class EnableLabOptions extends BaseHook {
     private Method mLabOptionsMethod;
+    private LabOptionsTarget target;
 
     @Override
     protected boolean useDexKit() {
-        return true;
+        // Install before the other camera rules start parallel DexKit work.
+        target = LabOptionsTarget.resolve(AppsTool.getPackageVersionCode(getLpparam()), getClassLoader());
+        if (target == null) return true;
+        mLabOptionsMethod = target.property;
+        return false;
     }
 
     @Override
@@ -61,8 +66,23 @@ public class EnableLabOptions extends BaseHook {
         hookMethod(mLabOptionsMethod, new IMethodHook() {
             @Override
             public void before(HookParam param) {
-                String mStr = (String) param.getArgs()[0];
-                if (Objects.equals(mStr, "camera.lab.options")) param.setResult(true);
+                if ("camera.lab.options".equals(param.getArgs()[0])) param.setResult(true);
+            }
+        });
+
+        if (target == null) return;
+        // Preloaded camera processes may already have cached the old value. The
+        // flag belongs to the camera process and is never written to system properties.
+        hookMethod(target.buildTabs, new IMethodHook() {
+            @Override
+            public void before(HookParam param) {
+                try {
+                    if (!target.labFlag.getBoolean(null)) {
+                        setStaticBooleanField(target.labFlag.getDeclaringClass(), target.labFlag.getName(), true);
+                    }
+                } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
+                    // Leave the original settings activity and the property hook intact.
+                }
             }
         });
     }

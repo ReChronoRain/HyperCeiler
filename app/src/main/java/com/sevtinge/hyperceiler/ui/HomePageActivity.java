@@ -30,10 +30,8 @@ import androidx.viewpager.widget.ViewPagerCompat;
 import com.sevtinge.hyperceiler.R;
 import com.sevtinge.hyperceiler.about.AboutPageFragment;
 import com.sevtinge.hyperceiler.about.AboutSettingsFragment;
-import com.sevtinge.hyperceiler.common.log.AndroidLog;
 import com.sevtinge.hyperceiler.common.utils.AppSettingsStore;
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
-import com.sevtinge.hyperceiler.common.utils.shell.IResult;
 import com.sevtinge.hyperceiler.dashboard.base.ActivityCallback;
 import com.sevtinge.hyperceiler.home.HomePageFragment;
 import com.sevtinge.hyperceiler.home.safemode.AppCrashStore;
@@ -47,7 +45,6 @@ import com.sevtinge.hyperceiler.home.widget.NavigationStyle;
 import com.sevtinge.hyperceiler.home.widget.SwitchManager;
 import com.sevtinge.hyperceiler.home.widget.SwitchMediator;
 import com.sevtinge.hyperceiler.provision.activity.DefaultActivity;
-import com.sevtinge.hyperceiler.provision.utils.NoticeProvider;
 import com.sevtinge.hyperceiler.provision.utils.ProvisionManager;
 import com.sevtinge.hyperceiler.settings.SettingsFragment;
 import com.sevtinge.hyperceiler.settings.SettingsPageFragment;
@@ -64,10 +61,9 @@ import fan.preference.PreferenceFragment;
 import fan.provider.Settings;
 import fan.provision.OobeUtils;
 import fan.viewpager.widget.ViewPager;
-import fan.viewpager2.widget.ViewPager2;
 
 public class HomePageActivity extends AppCompatActivity
-    implements ActivityCallback, IResult,
+    implements ActivityCallback,
     PreferenceFragment.OnPreferenceStartFragmentCallback {
 
     private static final String STATE_CURRENT_PAGE = "home_current_page";
@@ -81,10 +77,9 @@ public class HomePageActivity extends AppCompatActivity
     private boolean mLastFloatNavState;
     private final Handler mStartupHandler = new Handler(Looper.getMainLooper());
     private Runnable mPostFirstFrameFallback;
-    private Runnable mPrewarmSettingsTask;
-    private Runnable mPrewarmAboutTask;
     private Runnable mPostFirstFrameDecorTask;
-    private final List<MessageQueue.IdleHandler> mStartupIdleHandlers = new ArrayList<>();
+    private MessageQueue.IdleHandler mStartupIdleHandler;
+    private boolean mScrolling;
 
     @Override
     protected void attachBaseContext(Context newBase) {
@@ -112,7 +107,7 @@ public class HomePageActivity extends AppCompatActivity
             return;
         }
         // Activity 启动阶段，仅执行首帧前必需的轻量 UI 初始化
-        AppInitializer.initOnActivityCreate(this, this);
+        AppInitializer.initOnActivityCreate(this);
         setContentView(R.layout.activity_home);
         setupNavigation();
         restoreCurrentPage(savedInstanceState);
@@ -159,16 +154,17 @@ public class HomePageActivity extends AppCompatActivity
         mViewPager = findViewById(R.id.vp_fragments);
         rebuildContentPages();
         mViewPager.addOnPageChangeListener(new ViewPagerCompat.OnPageChangeListener() {
+            private int prepared = -1;
+
             @Override
             public void onPageScrolled(int position, float positionOffset, int positionOffsetPixels) {
                 if (positionOffset > 0.02f && positionOffset < 0.98f) {
                     int target = position + 1;
-                    if (target < mContentAdapter.getItemCount()) {
-                        ensurePageContentLoaded(target);
-                    }
-                    if (position == 1) {
-                        updateAboutTabVisibility(true);
-                    }
+                    // 一次滑动中，同一目标只需准备一次，避免每帧查找子页面。
+                    if (target == prepared || target >= mContentAdapter.getItemCount()) return;
+                    prepared = target;
+                    ensurePageContentLoaded(target);
+                    if (position == 1) updateAboutTabVisibility(true);
                 }
             }
 
@@ -180,7 +176,9 @@ public class HomePageActivity extends AppCompatActivity
 
             @Override
             public void onPageScrollStateChanged(int state) {
-                if (state == ViewPagerCompat.SCROLL_STATE_IDLE && mViewPager != null) {
+                mScrolling = state != ViewPagerCompat.SCROLL_STATE_IDLE;
+                if (!mScrolling && mViewPager != null) {
+                    prepared = -1;
                     updateAboutTabVisibility(mViewPager.getCurrentItem() == 2);
                 }
             }
@@ -195,7 +193,7 @@ public class HomePageActivity extends AppCompatActivity
         mContentAdapter.addFragment(new AboutPageFragment());
 
         mViewPager.setAdapter(mContentAdapter);
-        // 冷启动仅保留相邻 1 页空壳，切页后再提升到 2 以保留已加载页面，避免首帧同步构建全部 Tab。
+        // 首帧仅保留相邻页外壳，滑动、选页及状态恢复仍可以立即请求内容。
         mViewPager.setOffscreenPageLimit(1);
     }
 
@@ -230,31 +228,6 @@ public class HomePageActivity extends AppCompatActivity
         }
     }
 
-    private void scheduleSecondaryTabsPrewarm() {
-        mPrewarmSettingsTask = () -> {
-            mPrewarmSettingsTask = null;
-            if (isFinishing() || isDestroyed()) {
-                return;
-            }
-            enqueueStartupIdleTask(() -> ensurePageContentLoaded(1));
-        };
-        mStartupHandler.postDelayed(mPrewarmSettingsTask, 250L);
-
-        mPrewarmAboutTask = () -> {
-            mPrewarmAboutTask = null;
-            if (isFinishing() || isDestroyed()) {
-                return;
-            }
-            enqueueStartupIdleTask(() -> {
-                ensurePageContentLoaded(2);
-                if (mViewPager != null) {
-                    updateAboutTabVisibility(mViewPager.getCurrentItem() == 2);
-                }
-            });
-        };
-        mStartupHandler.postDelayed(mPrewarmAboutTask, 550L);
-    }
-
     private void schedulePostFirstFrameInit() {
         mPostFirstFrameFallback = this::dispatchPostFirstFrameInit;
         mStartupHandler.postDelayed(mPostFirstFrameFallback, 350L);
@@ -262,26 +235,18 @@ public class HomePageActivity extends AppCompatActivity
         if (decorView != null) {
             mPostFirstFrameDecorTask = () -> {
                 mPostFirstFrameDecorTask = null;
-                enqueueStartupIdleTask(this::dispatchPostFirstFrameInit);
+                if (mPostFirstFrameDispatched || isFinishing() || isDestroyed()) return;
+                mStartupIdleHandler = () -> {
+                    mStartupIdleHandler = null;
+                    dispatchPostFirstFrameInit();
+                    return false;
+                };
+                Looper.getMainLooper().getQueue().addIdleHandler(mStartupIdleHandler);
             };
             decorView.post(mPostFirstFrameDecorTask);
         } else {
             dispatchPostFirstFrameInit();
         }
-    }
-
-    private void enqueueStartupIdleTask(Runnable task) {
-        if (isFinishing() || isDestroyed()) return;
-        MessageQueue.IdleHandler idleHandler = new MessageQueue.IdleHandler() {
-            @Override
-            public boolean queueIdle() {
-                mStartupIdleHandlers.remove(this);
-                if (!isFinishing() && !isDestroyed()) task.run();
-                return false;
-            }
-        };
-        mStartupIdleHandlers.add(idleHandler);
-        Looper.getMainLooper().getQueue().addIdleHandler(idleHandler);
     }
 
     private void dispatchPostFirstFrameInit() {
@@ -293,18 +258,32 @@ public class HomePageActivity extends AppCompatActivity
             mStartupHandler.removeCallbacks(mPostFirstFrameFallback);
             mPostFirstFrameFallback = null;
         }
-        if (mPrewarmSettingsTask != null) {
-            mStartupHandler.removeCallbacks(mPrewarmSettingsTask);
-            mPrewarmSettingsTask = null;
-        }
-        if (mPrewarmAboutTask != null) {
-            mStartupHandler.removeCallbacks(mPrewarmAboutTask);
-            mPrewarmAboutTask = null;
-        }
-        // Log health/import belongs to an explicit UI session, not Provider startup.
+        removeStartupIdleHandler();
+        // 仅用户打开首页后导入日志，后台读取配置时不执行。
         LogManager.init(this, null, () -> XposedLogLoader.syncLogsToDatabaseSync(this));
-        AppInitializer.initOnActivityPostFirstFrame(this, this);
-        scheduleSecondaryTabsPrewarm();
+        AppInitializer.initOnActivityPostFirstFrame(this);
+        schedulePageWarmup(1);
+    }
+
+    // 完全推迟到首次切页会阻塞动画。空闲时一次只准备一页，滑动、离开或后台不抢占主线程。
+    private void schedulePageWarmup(int page) {
+        mStartupHandler.postDelayed(() -> {
+            if (!canWarmUp()) return;
+            mStartupIdleHandler = () -> {
+                mStartupIdleHandler = null;
+                if (canWarmUp()) {
+                    ensurePageContentLoaded(page);
+                    if (page == 1) schedulePageWarmup(2);
+                }
+                return false;
+            };
+            Looper.getMainLooper().getQueue().addIdleHandler(mStartupIdleHandler);
+        }, 250L);
+    }
+
+    private boolean canWarmUp() {
+        return !isFinishing() && !isDestroyed() && hasWindowFocus() && !mScrolling
+            && mViewPager != null && mViewPager.getCurrentItem() == 0;
     }
 
     public void reloadPagesForLanguageChange() {
@@ -329,11 +308,6 @@ public class HomePageActivity extends AppCompatActivity
         }
     }
 
-    @Override
-    protected void onNewIntent(Intent intent) {
-        super.onNewIntent(intent);
-    }
-
     public SwitchManager getSwitchManager() {
         return mSwitchManager;
     }
@@ -345,14 +319,6 @@ public class HomePageActivity extends AppCompatActivity
             return true;
         }
         return false;
-    }
-
-    public class ViewPagerChangeListener extends ViewPager2.OnPageChangeCallback {
-        @Override
-        public void onPageSelected(int position) {
-            super.onPageSelected(position);
-            mSwitchManager.setSelectedPosition(position, true);
-        }
     }
 
     @Override
@@ -381,19 +347,19 @@ public class HomePageActivity extends AppCompatActivity
     public void onDestroy() {
         mStartupHandler.removeCallbacksAndMessages(null);
         mPostFirstFrameFallback = null;
-        mPrewarmSettingsTask = null;
-        mPrewarmAboutTask = null;
         if (mPostFirstFrameDecorTask != null && getWindow() != null) {
             getWindow().getDecorView().removeCallbacks(mPostFirstFrameDecorTask);
             mPostFirstFrameDecorTask = null;
         }
-        MessageQueue queue = Looper.getMainLooper().getQueue();
-        for (MessageQueue.IdleHandler handler : mStartupIdleHandlers) {
-            queue.removeIdleHandler(handler);
-        }
-        mStartupIdleHandlers.clear();
+        removeStartupIdleHandler();
         XposedActivateHelper.clear(this);
         super.onDestroy();
+    }
+
+    private void removeStartupIdleHandler() {
+        if (mStartupIdleHandler == null) return;
+        Looper.getMainLooper().getQueue().removeIdleHandler(mStartupIdleHandler);
+        mStartupIdleHandler = null;
     }
 
     private void showUnsupportedVersionDialog() {

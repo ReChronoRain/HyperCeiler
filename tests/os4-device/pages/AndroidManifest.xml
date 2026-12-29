@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.hyperceiler.tests.pages">
+    <uses-sdk android:minSdkVersion="35" android:targetSdkVersion="37" />
+    <instrumentation android:name=".Pages" android:targetPackage="com.sevtinge.hyperceiler" />
+    <application android:label="HyperCeiler preferences test" android:allowBackup="false" />
+</manifest>

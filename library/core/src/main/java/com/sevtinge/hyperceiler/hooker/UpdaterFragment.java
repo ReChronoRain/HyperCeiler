@@ -18,21 +18,17 @@
 */
 package com.sevtinge.hyperceiler.hooker;
 
-import androidx.annotation.NonNull;
 import androidx.preference.EditTextPreference;
-import androidx.preference.Preference;
+import androidx.preference.SwitchPreference;
 
 import com.sevtinge.hyperceiler.core.R;
 import com.sevtinge.hyperceiler.dashboard.DashboardFragment;
-import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
 
 import fan.preference.DropDownPreference;
 
-public class UpdaterFragment extends DashboardFragment
-    implements Preference.OnPreferenceChangeListener {
-
-    DropDownPreference mUpdateMode;
-    EditTextPreference mBigVersion;
+public class UpdaterFragment extends DashboardFragment {
+    private EditTextPreference mBigVersion;
+    private EditTextPreference mXmsVersion;
 
     @Override
     public int getPreferenceScreenResId() {
@@ -41,23 +37,30 @@ public class UpdaterFragment extends DashboardFragment
 
     @Override
     public void initPrefs() {
-        int mMode = PrefsBridge.getStringAsInt("prefs_key_updater_version_mode", 1);
-        mUpdateMode = findPreference("prefs_key_updater_version_mode");
+        SwitchPreference enabled = findPreference("prefs_key_updater_enable_miui_version");
+        DropDownPreference mode = findPreference("prefs_key_updater_version_mode");
         mBigVersion = findPreference("prefs_key_various_updater_big_version");
+        mXmsVersion = findPreference("prefs_key_various_updater_xms_version");
 
-        setMode(mMode);
-        mUpdateMode.setOnPreferenceChangeListener(this);
+        // The default dependency can make a row visible again when the switch
+        // changes. These two rows also depend on the selected version type.
+        mBigVersion.setDependency(null);
+        mXmsVersion.setDependency(null);
+        updateVersionFields(enabled.isChecked(), mode.getValue());
+        enabled.setOnPreferenceChangeListener((preference, value) -> {
+            updateVersionFields(Boolean.TRUE.equals(value), mode.getValue());
+            return true;
+        });
+        mode.setOnPreferenceChangeListener((preference, value) -> {
+            if (!"1".equals(value) && !"2".equals(value)) return false;
+            updateVersionFields(enabled.isChecked(), (String) value);
+            return true;
+        });
     }
 
-    @Override
-    public boolean onPreferenceChange(@NonNull Preference preference, Object o) {
-        if (preference == mUpdateMode) {
-            setMode(Integer.parseInt((String) o));
-        }
-        return true;
-    }
-
-    private void setMode(int mode) {
-        mBigVersion.setVisible(mode == 2);
+    private void updateVersionFields(boolean enabled, String mode) {
+        boolean show = enabled && "2".equals(mode);
+        mBigVersion.setVisible(show);
+        mXmsVersion.setVisible(show);
     }
 }

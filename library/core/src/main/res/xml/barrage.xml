@@ -42,6 +42,7 @@
             android:title="@string/barrage_custom_barrage_length"
             android:summary="@string/barrage_custom_barrage_length_desc"
             android:defaultValue="36"
+            app:defaultValue="36"
             app:format="%s"
             app:defaultValueTitle="@string/array_default"
             app:maxValue="108"

@@ -14,7 +14,6 @@
 #include <cerrno>
 #include <limits>
 #include <array>
-#include <sstream>
 #include <set>
 #include <string_view>
 
@@ -43,21 +42,31 @@ bool ReadMaps(std::string& text, ImageDiscoveryDiagnostic* diagnostic) {
 bool MapSnapshot(std::vector<MapRow>& rows, ImageDiscoveryDiagnostic* diagnostic = nullptr) {
     const auto fail=[&](const char* why){if(diagnostic)diagnostic->reason=why;return false;};
     std::string text;if(!ReadMaps(text,diagnostic))return false;
-    std::istringstream stream(text);std::string line;size_t count=0;
-    while(std::getline(stream,line)){
+    // ReadMaps owns a complete newline-terminated snapshot. Split it in
+    // place so sscanf sees the same NUL-terminated row without a stream
+    // copy. Keep every row, its bounds and the original permission checks.
+    size_t count=0;
+    char* next=text.data();
+    char* const end=next+text.size();
+    while(next<end){
+        char* const start=next;
+        char* const nl=static_cast<char*>(memchr(start,'\n',size_t(end-start)));
+        if(!nl)return fail("maps-incomplete");
+        *nl='\0';next=nl+1;
+        const std::string_view line(start,size_t(nl-start));
         ++count;
         if(diagnostic)diagnostic->inventoryRows=count;
         if(count>nhk::kMaxFileInventoryLines)return fail("maps-line-budget");
         if(line.find('\0')!=std::string::npos)return fail("maps-malformed");
         unsigned long long b=0,e=0,off=0,ino=0;unsigned maj=0,min=0;char perms[5]{};int at=0;
-        if(sscanf(line.c_str(),"%llx-%llx %4s %llx %x:%x %llu %n",&b,&e,perms,&off,&maj,&min,&ino,&at)!=7
+        if(sscanf(line.data(),"%llx-%llx %4s %llx %x:%x %llu %n",&b,&e,perms,&off,&maj,&min,&ino,&at)!=7
             ||at<=0||size_t(at)>line.size())return fail("maps-malformed");
         if(b>=e||e>UINTPTR_MAX||strlen(perms)!=4
             ||(perms[0]!='r'&&perms[0]!='-')||(perms[1]!='w'&&perms[1]!='-')
             ||(perms[2]!='x'&&perms[2]!='-')||(perms[3]!='p'&&perms[3]!='s'))return fail("maps-permissions");
-        std::string path=line.substr(size_t(at));
+        const auto path=line.substr(size_t(at));
         if(path.empty()||path[0]!='/')continue;
-        rows.push_back({{uintptr_t(b),uintptr_t(e),off,maj,min,ino,perms[2]=='x',perms[1]=='w',path},perms[0]=='r'});
+        rows.push_back({{uintptr_t(b),uintptr_t(e),off,maj,min,ino,perms[2]=='x',perms[1]=='w',std::string(path)},perms[0]=='r'});
     }
     if(diagnostic)diagnostic->inventoryRows=count;
     return !rows.empty()||fail("maps-no-files");

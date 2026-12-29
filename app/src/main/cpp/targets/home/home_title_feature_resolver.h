@@ -20,6 +20,18 @@ inline bool dock_scope_bool(const home_dynamic::Body& b,uint32_t va,const Code& 
         &&b[4]==0x6b16001fu&&b[5]==0x910082d0u&&b[6]==0x9100c2d1u&&b[7]==0x9a911201u
         &&b[8]==0xaa0103e0u&&b[9]==0xaa1d03efu&&b[10]==0xa8c179fdu&&b[11]==0xd65f03c0u;
 }
+// 8.01.03.343's drag-overlay marker returns the nullable ancestor's boolean
+// field or false. Verify the entire helper, not just a second call near DockScope.
+inline bool dock_drag_overlay_bool(const Code& code,uint32_t va) {
+    using namespace home_dynamic;
+    Body b,callee;uint32_t ancestor=0;
+    return code.body(va,b)&&b.size()==18&&b[0]==0xa9bf79fdu&&b[1]==0xaa0f03fdu
+        &&b[2]==0xaa0103e0u&&target(b[3],va+12,ancestor)&&code.body(ancestor,callee)
+        &&b[4]==0x6b16001fu&&b[5]==0x54000061u&&b[6]==0xaa1603e1u&&b[7]==0x14000003u
+        &&ldw(b[8],0,1)&&field(imm9(b[8]))&&b[9]==0x8b1c8021u&&b[10]==0x6b16003fu
+        &&b[11]==0x54000061u&&b[12]==0x9100c2c0u&&b[13]==0x14000002u
+        &&b[14]==0xaa0103e0u&&b[15]==0xaa1d03efu&&b[16]==0xa8c179fdu&&b[17]==0xd65f03c0u;
+}
 inline std::optional<DockTitleFeature> dock_title_feature(const Code& code) {
     using namespace home_dynamic;
     std::vector<DockTitleBuilderFeature> builders;uint32_t common_scope=0;
@@ -37,6 +49,9 @@ inline std::optional<DockTitleFeature> dock_title_feature(const Code& code) {
             if(!plan||plan->gates.size()!=2||!code.prefix(plan->hotseat_getter,20,getter)
                 ||!dock_title_hotseat_getter(getter)||!code.body(scope,scope_body)||!dock_scope_bool(scope_body,scope,code))continue;
             if(common_scope&&scope!=common_scope)return {};
+            if(plan->drag_overlay&&(!frame_slot(b,imm9(b[plan->gates[1].offset/4+1]))
+                ||!dock_drag_overlay_bool(code,plan->drag_overlay)))continue;
+            if(!builders.empty()&&builders.front().plan.drag_overlay!=plan->drag_overlay)return {};
             DockTitleBuilderFeature next;next.va=f.va;next.plan=*plan;
             std::copy(plan->alpha_fields.begin(),plan->alpha_fields.end(),next.fields.begin());
             next.fields[6]=zimm(getter[0]);next.fields[7]=imm9(getter[3]);

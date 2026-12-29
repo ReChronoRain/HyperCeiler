@@ -27,7 +27,7 @@
 
     <PreferenceCategory android:dependency="prefs_key_system_ui_statusbar_network_icon_enable">
         <fan.preference.DropDownPreference
-            android:defaultValue="0"
+            android:defaultValue=""
             android:key="prefs_key_system_ui_status_mobile_network_icon_style"
             android:title="@string/system_ui_statusbar_iconmanage_mobile_network_icon_style"
             app:entries="@array/system_ui_status_bar_network_icon_style"

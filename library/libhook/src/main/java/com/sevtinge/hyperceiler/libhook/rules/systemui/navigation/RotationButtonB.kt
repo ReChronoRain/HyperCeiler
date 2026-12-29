@@ -1,12 +1,10 @@
 package com.sevtinge.hyperceiler.libhook.rules.systemui.navigation
 
 import android.content.Context
-import android.content.pm.ActivityInfo
 import android.database.ContentObserver
 import android.net.Uri
 import android.os.Handler
 import android.provider.Settings
-import android.view.Surface
 import android.view.View
 import com.sevtinge.hyperceiler.common.log.XposedLog
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge
@@ -78,8 +76,8 @@ object RotationButtonB : BaseHook() {
         if (navigationBarClass != null) {
             hookAllConstructors(navigationBarClass, object : IMethodHook {
                 override fun after(param: HookParam) {
-                    if (!enable) return
-                    ensureRotationObserver(param.thisObject, resolveContext(param.thisObject))
+                    if (isListen || !enable) return
+                    ensureRotationObserver(param.thisObject, findContextByFieldType(param.thisObject))
                 }
             })
         }
@@ -119,7 +117,7 @@ object RotationButtonB : BaseHook() {
                 if (isInlinedRotationSupplier(method)) {
                     hookMethod(method, object : IMethodHook {
                         override fun before(param: HookParam) {
-                            forceOrientation(param, param.thisObject)
+                            if (enable) forceOrientation(param, param.thisObject)
                         }
                     })
                     hooked = true
@@ -167,20 +165,10 @@ object RotationButtonB : BaseHook() {
     }
 
     private fun forceOrientation(param: HookParam, owner: Any) {
-        // 把 Supplier 提供的当前方向改写为"翻转后的方向"（保持与原实现相同的取值映射）
-        if (!enable) return
-        val lightContext = resolveContext(owner, "mLightContext") ?: return
-        val intValue = when (getScreenOrientation(lightContext)) {
-            0 -> 1
-            1 -> 0
-            else -> -1
-        }
-        if (intValue == -1) {
-            XposedLog.e(TAG, lpparam.packageName, "Unknown parameters, unable to continue execution, execute the original method!")
-            return
-        }
-        // setResult 会替换被挂方法(get/内联 lambda)的返回值
-        param.result = intValue
+        // 宿主比较的是屏幕旋转角度。不能把反向竖屏、反向横屏压成正向的两个取值。
+        val view = owner as? View ?: return
+        val rotation = RotationProposal.current(view)
+        if (rotation >= 0) param.result = rotation
     }
 
     private fun hookRotateSuggestionClick() {
@@ -319,24 +307,6 @@ object RotationButtonB : BaseHook() {
         }
     }
 
-    private fun resolveContext(host: Any?, vararg prefer: String): Context? {
-        // 按"类型"而不是"字段名"拿 Context：名字改成什么都不影响。
-        // 先试 prefer 里的名字（语义更准，例如主题化的 mLightContext），
-        // 再按声明顺序扫实例字段找第一个 Context。都拿不到就返回 null，由调用方跳过本次改写。
-        host ?: return null
-        for (name in prefer) {
-            try {
-                val value = getObjectField(host, name)
-                if (value is Context) {
-                    return value
-                }
-            } catch (ignored: Throwable) {
-                // 字段不存在时反射层会抛异常，按"没有这个字段"处理
-            }
-        }
-        return findContextByFieldType(host)
-    }
-
     private fun findContextByFieldType(host: Any): Context? {
         // 沿类层级自下而上找第一个 Context 类型的实例字段；只按类型，字段名改成什么都不影响
         var clazz: Class<*>? = host.javaClass
@@ -384,15 +354,16 @@ object RotationButtonB : BaseHook() {
     private fun ensureRotationObserver(navigationBar: Any, context: Context?) {
         if (isListen) return
         if (context == null) {
-            XposedLog.e(TAG, lpparam.packageName, "context can't is null!")
+            XposedLog.e(TAG, lpparam.packageName, "找不到导航栏上下文，跳过旋转监听")
             return
         }
+        val readSetting = Supplier { Settings.System.getString(context.contentResolver, "rotation_button_data") }
         val contentObserver: ContentObserver =
             object : ContentObserver(Handler(context.mainLooper)) {
                 override fun onChange(selfChange: Boolean, uri: Uri?) {
-                    val isShow = getBoolean(context)
-                    val rotation = getInt(context)
-                    navigationBar.callMethod("onRotationProposal", rotation, isShow)
+                    // 同一次通知只读取一次。方向与显示标志必须来自同一份设置快照。
+                    val proposal = RotationProposal.read(readSetting)
+                    navigationBar.callMethod("onRotationProposal", proposal.rotation, proposal.show)
                 }
             }
 
@@ -403,32 +374,5 @@ object RotationButtonB : BaseHook() {
         BaseHook.registerContentObserverHotReloadCleanup(context.contentResolver, contentObserver)
         BaseHook.putHotReloadRuntimeState(STATE_NAVIGATION_BAR, navigationBar)
         BaseHook.putHotReloadRuntimeState(STATE_CONTEXT, context)
-    }
-
-    fun getScreenOrientation(context: Context): Int {
-        val display = context.display
-        val rotation = display.rotation
-        // 获取屏幕方向
-        return when (rotation) {
-            Surface.ROTATION_0, Surface.ROTATION_180 -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-            Surface.ROTATION_90, Surface.ROTATION_270 -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-            else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        }
-    }
-
-    private fun getData(context: Context): String? {
-        return Settings.System.getString(context.contentResolver, "rotation_button_data")
-    }
-
-    private fun getBoolean(context: Context): Boolean {
-        val data = getData(context) ?: return false
-        val sp = data.split(",")
-        return sp.getOrNull(1).orEmpty().contains("true")
-    }
-
-    private fun getInt(context: Context): Int {
-        val data = getData(context) ?: return -1
-        val sp = data.split(",")
-        return sp.getOrNull(0)?.trim()?.toIntOrNull() ?: -1
     }
 }

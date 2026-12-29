@@ -2,6 +2,11 @@ package com.sevtinge.hyperceiler.hooker.home;
 
 import static com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isHyperOSVersion;
 
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
+
 import androidx.preference.Preference;
 import androidx.preference.PreferenceGroup;
 
@@ -40,6 +45,7 @@ public final class HomeOS4AdaptationGate {
         "prefs_key_home_recent_vertical_task_view_card_size", "prefs_key_home_recent_text_size",
         "prefs_key_home_recent_text_color", "prefs_key_home_recent_freeform_background_color");
     private static final Set<String> ADAPTED_OTHER_KEYS = Set.of(
+        "prefs_key_home_other_portrait_reverse",
         "prefs_key_home_folder_auto_close", "prefs_key_home_other_home_mode", "prefs_key_home_widget_allow_moved_to_minus_one_screen",
         "prefs_key_home_other_all_hide_app_activity",
         "prefs_key_home_other_shortcut_remove_restrictions", "prefs_key_home_other_allow_share_apk", "prefs_key_home_other_tasks_shortcut_menu", "prefs_key_home_other_freeform_shortcut_menu",
@@ -57,6 +63,22 @@ public final class HomeOS4AdaptationGate {
 
     private HomeOS4AdaptationGate() {}
 
+    /**
+     * 四代手机和平板都注册了反向竖屏，但只处理原厂桌面的指定活动。
+     * 已确认方向请求可清除，实际旋转还取决于传感器和系统策略，不能据此认定已通过。
+     * 仅进入该页或搜索命中该项时查询一个组件，不扫描应用列表，也不读取旋转设置。
+     */
+    public static boolean hasPortraitReverseTarget(Context context) {
+        try {
+            ComponentName launcher = new ComponentName("com.miui.home", "com.miui.home.launcher.Launcher");
+            var info = context.getPackageManager().getActivityInfo(launcher, 0);
+            return info.enabled && info.applicationInfo != null && info.applicationInfo.enabled
+                && (info.applicationInfo.flags & ApplicationInfo.FLAG_SUSPENDED) == 0;
+        } catch (PackageManager.NameNotFoundException | SecurityException ignored) {
+            return false;
+        }
+    }
+
     public static void apply(PreferenceGroup screen, int xml) {
         if (!isHyperOSVersion(4f)) return;
         HomeOS4FrameworkLabel.apply(screen);
@@ -65,6 +87,8 @@ public final class HomeOS4AdaptationGate {
         } else if (xml == R.xml.home_recent) {
             disableLeaves(screen, ADAPTED_RECENT_KEYS);
         } else if (xml == R.xml.home_other_new) {
+            Preference reverse = screen.findPreference(HomeOS4EntryVisibility.PORTRAIT_REVERSE);
+            if (reverse != null) reverse.setVisible(hasPortraitReverseTarget(screen.getContext()));
             disableLeaves(screen, ADAPTED_OTHER_KEYS);
         } else if (xml == R.xml.home_gesture) {
             disableLeaves(screen, ADAPTED_GESTURE_KEYS);

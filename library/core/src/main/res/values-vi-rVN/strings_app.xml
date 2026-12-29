@@ -1556,7 +1556,7 @@
     <string name="various_background_color">Màu nền</string>
     <string name="various_dialog_window_blur_title">Độ mờ</string>
     <string name="various_dialog_gravity">Mở trong một cửa sổ bật lên</string>
-    <string name="various_dialog_margin_horizontal">Cửa sổ bật lên lề dọc</string>
+    <string name="various_dialog_margin_horizontal">Lề trái và phải của hộp thoại</string>
     <string name="various_dialog_margin_horizontal_desc">Khoảng cách giữa cửa sổ bật lên và các cạnh của màn hình</string>
     <string name="various_dialog_margin_bottom">Cửa sổ bật lên lề dưới</string>
     <string name="various_dialog_margin_bottom_desc">Khoảng cách từ cửa sổ bật lên đến cuối màn hình</string>

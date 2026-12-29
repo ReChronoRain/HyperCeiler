@@ -30,6 +30,7 @@ import androidx.preference.SwitchPreference;
 import com.sevtinge.hyperceiler.core.R;
 import com.sevtinge.hyperceiler.dashboard.DashboardFragment;
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
+import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbarfollow.StatusBarFollowPreferences;
 import com.sevtinge.hyperceiler.prefs.RecommendPreference;
 import java.util.UUID;
 
@@ -48,17 +49,14 @@ public class StatusBarSettings extends DashboardFragment {
     public void initPrefs() {
 
         mHideStatusBarOnLockScreen = findPreference("prefs_key_system_ui_status_bar_hide_icon");
+        configureFollowPreference(findPreference("prefs_key_system_ui_status_bar_follow_enable"));
         Preference bootFuseReset = findPreference("prefs_key_system_ui_status_bar_boot_fuse_reset_request");
-        if (bootFuseReset != null) {
-            bootFuseReset.setVisible(com.sevtinge.hyperceiler.common.BuildConfig.STATUS_BAR_FOLLOW_AVAILABLE);
+        configureFollowPreference(bootFuseReset);
+        if (bootFuseReset != null && StatusBarFollowPreferences.BUILD_READY) {
             bootFuseReset.setOnPreferenceClickListener(preference -> {
                 PrefsBridge.putString("system_ui_status_bar_boot_fuse_reset_request", UUID.randomUUID().toString());
                 return true;
             });
-        }
-        SwitchPreference statusBarFollow = findPreference("prefs_key_system_ui_status_bar_follow_enable");
-        if (statusBarFollow != null) {
-            statusBarFollow.setVisible(com.sevtinge.hyperceiler.common.BuildConfig.STATUS_BAR_FOLLOW_AVAILABLE);
         }
         if (isMoreSmallVersion(200, 2f)) {
             mHideStatusBarOnLockScreen.setSummary(R.string.system_ui_status_bar_hide_icon_desc);
@@ -83,5 +81,14 @@ public class StatusBarSettings extends DashboardFragment {
                 R.string.system_ui_lockscreen_title
         );
 
+    }
+
+    private static void configureFollowPreference(Preference pref) {
+        if (pref == null) return;
+        pref.setVisible(StatusBarFollowPreferences.SHOW_SETTINGS);
+        if (!StatusBarFollowPreferences.BUILD_READY) {
+            pref.setEnabled(false);
+            pref.setSummary(R.string.system_ui_status_bar_follow_server_missing);
+        }
     }
 }

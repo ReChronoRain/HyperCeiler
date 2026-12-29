@@ -23,7 +23,6 @@ import static com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.get
 import static com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.getHyperOSVersion;
 
 import com.sevtinge.hyperceiler.common.log.XposedLog;
-import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
 import com.sevtinge.hyperceiler.libhook.safecrash.CrashScope;
 import com.sevtinge.hyperceiler.libhook.utils.pkg.CheckModifyUtils;
 import com.sevtinge.hyperceiler.libhook.utils.pkg.DebugModeUtils;
@@ -93,7 +92,7 @@ public class ModuleMatcher {
     }
 
     private boolean isInSafeMode(String packageName) {
-        if (isInSafeModeByConfig(packageName)) {
+        if (CrashScope.isPackageInSafeModeConfig(packageName)) {
             XposedLog.d(TAG, packageName + " is in safe mode (config), skip all hooks");
             return true;
         }
@@ -104,12 +103,6 @@ public class ModuleMatcher {
         }
 
         return false;
-    }
-
-    private boolean isInSafeModeByConfig(String packageName) {
-        String configKey = CrashScope.getSafeModeConfigKey(packageName);
-        if (configKey == null) return false;
-        return PrefsBridge.getBoolean(configKey);
     }
 
     private boolean isInSafeModeByProp(String packageName) {

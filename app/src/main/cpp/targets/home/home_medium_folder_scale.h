@@ -14,6 +14,8 @@ inline std::optional<MediumFolderFeature> medium_folder_feature(const Code& code
     std::optional<MediumFolderFeature> result;
     for(const auto& function:code.functions()) {
         const auto& b=function.words;if(!frame(b))continue;
+        // The unique span producer below always contains this ADD.
+        if(std::find(b.begin(),b.end(),0x910082c3u)==b.end())continue;
         SmallFolderScaleSite common;unsigned backgrounds=0,span_count=0,base_count=0;
         uint32_t base=0,span_site=0;
         for(size_t i=0;i+10<b.size();++i) {
@@ -36,8 +38,9 @@ inline std::optional<MediumFolderFeature> medium_folder_feature(const Code& code
                 if(first&&second&&imm9(b[i+5])!=imm9(b[i+8])){span_site=uint32_t(i*4);++span_count;}
             }
         }
+        if(backgrounds!=1||span_count!=1)continue;
         for(size_t i=0;i+4<b.size();++i)if(tail(b,i)&&target(b[i],function.va+uint32_t(i*4),base))++base_count;
-        if(backgrounds!=1||span_count!=1||base_count!=1)continue;
+        if(base_count!=1)continue;
         Body padding;
         if(!code.body(base,padding)||!frame(padding)||!frame_size(padding)
             ||!stx(padding[3],29,1)||!frame_slot(padding,imm9(padding[3])))continue;

@@ -19,7 +19,6 @@
 package com.sevtinge.hyperceiler.libhook.rules.contentextension;
 
 import android.content.Context;
-import android.content.SharedPreferences;
 import android.database.ContentObserver;
 import android.net.Uri;
 import android.os.Bundle;
@@ -93,10 +92,15 @@ public class Taplus extends BaseHook {
                 public void before(HookParam param) {
                     Context mContext = (Context) param.getArgs()[0];
                     boolean z = (boolean) param.getArgs()[1];
-                    Settings.System.putInt(
-                        mContext.getContentResolver(),
-                        "key_enable_taplus", z ? 1 : 0);
-                    // XposedLog.e(TAG, "con: " + param.getArgs()[0] + " boo: " + param.getArgs()[1]);
+                    if (mContext == null) return;
+                    try {
+                        int desired = z ? 1 : 0;
+                        if (Settings.System.getInt(mContext.getContentResolver(), "key_enable_taplus", -1) != desired) {
+                            Settings.System.putInt(mContext.getContentResolver(), "key_enable_taplus", desired);
+                        }
+                    } catch (SecurityException error) {
+                        XposedLog.e(TAG, "Cannot sync Taplus switch", error);
+                    }
                 }
             }
         );
@@ -107,41 +111,30 @@ public class Taplus extends BaseHook {
                 @Override
                 public void before(HookParam param) {
                     Context mContext = (Context) param.getArgs()[0];
-                    SharedPreferences sharedPreferences = mContext.getSharedPreferences("pref_com_miui_contentextension", 0);
-                    boolean system = false;
-                    boolean prefer = false;
+                    if (mContext == null) return;
                     try {
-                        if (mContext != null) {
-                            try {
-                                system = Settings.System.getInt(
-                                    mContext.getContentResolver(),
-                                    "key_enable_taplus", 0) == 1;
-                                prefer = sharedPreferences.getBoolean("key_enable_taplus", false);
-                            } catch (Throwable e) {
-                                system = false;
-                                prefer = false;
-                                XposedLog.e(TAG, "key_enable_taplus: " + e);
-                            }
-                        }
-                    } catch (Throwable e) {
-                        XposedLog.e(TAG, "isTaplusEnable: " + e);
+                        int setting = Settings.System.getInt(mContext.getContentResolver(), "key_enable_taplus", -1);
+                        if (!mListening) setListening(mContext.getApplicationContext());
+                        // On first load use the OEM getter. Missing is not a request to turn Taplus off.
+                        if (setting != 0 && setting != 1) return;
+                        param.setResult(setting == 1);
+                    } catch (SecurityException error) {
+                        XposedLog.e(TAG, "Cannot query Taplus switch", error);
                     }
-                    if ((system && !prefer) || (!system && prefer)) {
-                        try {
-                            sharedPreferences.edit().putBoolean("key_enable_taplus", system).apply();
-                        } catch (Throwable e) {
-                            XposedLog.e(TAG, "putBoolean: " + e);
-                        }
-                    }
-                    if (!mListening) setListening(mContext);
-                    param.setResult(system);
-                    // XposedLog.e(TAG, "coo: " + param.getArgs()[0]);
                 }
 
-                /*@Override
-                protected void after(MethodHookParam param) throws Throwable {
-                    XposedLog.e(TAG, "after: " + param.getResult());
-                }*/
+                @Override
+                public void after(HookParam param) {
+                    Context context = (Context) param.getArgs()[0];
+                    if (context == null || !(param.getResult() instanceof Boolean enabled)) return;
+                    try {
+                        if (Settings.System.getInt(context.getContentResolver(), "key_enable_taplus", -1) == -1) {
+                            Settings.System.putInt(context.getContentResolver(), "key_enable_taplus", enabled ? 1 : 0);
+                        }
+                    } catch (SecurityException error) {
+                        XposedLog.e(TAG, "Cannot initialize Taplus tile", error);
+                    }
+                }
             }
         );
     }

@@ -450,6 +450,7 @@
     <string name="system_framework_disable_freeform_blacklist">Enable small freeform</string>
     <string name="system_framework_disable_freeform_blacklist_desc">Ignore the system blacklist and software ban freeform</string>
     <string name="system_framework_freeform_sticky">Remember state and position</string>
+    <string name="system_framework_freeform_sticky_desc">Try to restore the floating window when reopening an app. Switching to full screen clears its saved state. System restrictions still apply.</string>
     <string name="system_framework_freeform_bubble">Bubble freeform</string>
     <string name="system_framework_freeform_jump">Open with freeform when jump to another app</string>
     <string name="system_framework_freeform_foreground_pin">Welt windows force the front desk</string>
@@ -698,6 +699,7 @@
     <string name="system_ui_statusbar_music_title">Focus lyrics</string>
     <string name="system_ui_status_bar_double_tap_to_sleep">Double-tap status bar to sleep</string>
     <string name="system_ui_statusbar_iconmanage_mobile_network_title">Double row signal bar</string>
+    <string name="system_ui_mobile_signal_override">The selected mobile signal display rule takes priority. Your previous choice is retained.</string>
     <string name="system_ui_statusbar_iconmanage_nosupport_mobile_network">This feature is disabled because the mobile network signal card icon is currently hidden</string>
     <string name="system_ui_statusbar_iconmanage_mobile_network_icon_theme">Icon themes</string>
     <string name="system_ui_statusbar_iconmanage_mobile_network_icon_theme_classic">Classic</string>
@@ -906,6 +908,7 @@
     <string name="system_control_center_qs_columns_horizontal">Columns (Horizontal)</string>
     <string name="system_ui_control_center_notification_disable_transparent">Disable transparent mode</string>
     <string name="system_ui_control_center_notification_disable_transparent_desc">Disable set notification background to transparent</string>
+    <string name="system_ui_control_center_hide_clear_all">Hide notification clear button</string>
     <string name="system_ui_control_center_media_control_progress">Progress bar</string>
     <string name="system_ui_control_center_media_control_progress_color_from_media">Use media color</string>
     <string name="system_ui_control_center_media_control_unlock_custom_actions">Remove custom action restrictions of some music app</string>
@@ -1147,6 +1150,8 @@
     <string name="aod_unlock_always_on_display">Unlock the display time limit of the Always-on display</string>
     <string name="aod_unlock_always_on_display_more">Restart the System UI to fully enable the feature</string>
     <string name="aod_unlock_aon">Unlock Aod Aon</string>
+    <string name="aod_unlimited_lockscreen_sets">Remove lock screen set limit</string>
+    <string name="aod_unlimited_lockscreen_sets_summary">Keep older sets when saving new ones. Turning this off may delete excess sets the next time you save.</string>
     <!--Taplus-->
     <string name="content_extension">Taplus</string>
     <string name="content_extension_browser">Use third-party browser</string>
@@ -1648,6 +1653,8 @@
     <string name="security_center_remove_vb_temp_limit">Remove image enhancement temperature limit</string>
     <string name="security_center_remove_vb_temp_limit_summary">When the temperature is too high, features such as “Ultra HD Playback” and “Video Quality Enhancement” will no longer be automatically disabled. Continuing to use these features when the temperature is too high may cause the device to overheat severely.</string>
     <string name="security_center_hide_sidebar">Hide sidebar</string>
+    <string name="security_center_unlock_pad_sidebar">Unlock tablet app sidebar</string>
+    <string name="security_center_unlock_pad_sidebar_summary">Remove tablet restrictions on the global app sidebar</string>
     <string name="security_center_leave_open">Leave the slide unfolded</string>
     <string name="security_center_sidebar_show_suggest">Disable show suggest apps</string>
     <string name="security_center_unlock_new_vb">Unlock new Video toolbox</string>
@@ -1685,6 +1692,7 @@
     <string name="trustservice_disable_mrm_desc">Experimental feature. You may not use this feature in violation of local or national laws.</string>
     <!--Weather-->
     <string name="weather">Weather</string>
+    <string name="weather_runtime_tips">Restart Weather after making changes. Device performance can still affect the animation level. Only some Weather versions support card styles and advanced materials.</string>
     <string name="weather_device_level_title">Animation level</string>
     <string name="weather_device_level_title_low">Low</string>
     <string name="weather_device_level_title_middle">Middle</string>
@@ -1861,7 +1869,7 @@
     <string name="various_background_color">Background color</string>
     <string name="various_dialog_window_blur_title">Blur</string>
     <string name="various_dialog_gravity">Pop-up window location</string>
-    <string name="various_dialog_margin_horizontal">Pop-up window to vertical margin</string>
+    <string name="various_dialog_margin_horizontal">Dialog side margins</string>
     <string name="various_dialog_margin_horizontal_desc">The distance between the pop-up window and the sides of the screen</string>
     <string name="various_dialog_margin_bottom">Pop-up window to bottom margin</string>
     <string name="various_dialog_margin_bottom_desc">The distance from the pop-up window to the bottom of the screen</string>
@@ -1930,7 +1938,7 @@
     <string name="home_layout_fold_major_title">Foldable long side</string>
     <string name="home_layout_fold_minor_title">Foldable short side</string>
     <string name="home_layout_icon_scale_title">App icon scale</string>
-    <string name="home_layout_icon_scale_desc">Icon size levels: 70 is the system default size, drag right to enlarge and left to shrink</string>
+    <string name="home_layout_icon_scale_desc">If the icon size stays the same, restart the launcher. 100% keeps the system icon size. Older versions may round to the nearest supported size.</string>
     <string name="home_layout_recents_hide_clear_title">Hide the recents clear button</string>
     <string name="home_layout_recents_hide_clear_desc">Hides the button but keeps its function</string>
     <string name="home_layout_recents_no_clear_title">Disable the recents clear button</string>
@@ -1948,6 +1956,7 @@
     <string name="home_layout_hotseats_margin_horizontal_desc">Adjust the horizontal spacing of dock icons, larger values bring icons closer to the center, restart the launcher to apply</string>
     <string name="system_ui_status_bar_follow_title">Status bar following (experimental)</string>
     <string name="system_ui_status_bar_follow_summary">Experimental: restart SystemUI and the system process to apply. May affect system stability.</string>
+    <string name="system_ui_status_bar_follow_server_missing">This build lacks the system component required for status bar following. Your settings are saved.</string>
     <string name="system_ui_status_bar_boot_fuse_reset_title">Reset status-bar boot fuse</string>
     <string name="system_ui_status_bar_boot_fuse_reset_summary">Explicitly clear a tripped boot fuse. Restart the target process after resetting.</string>
     <string name="home_layout_medium_folder_horizontal_scale_title">Horizontal 3×1 medium folder scale</string>

@@ -12,6 +12,7 @@ import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
 import androidx.preference.Preference;
 
+import com.sevtinge.hyperceiler.common.utils.Os4FeatureStatus;
 import com.sevtinge.hyperceiler.common.utils.PrefsConfigurator;
 
 import fan.preference.PreferenceFragment;
@@ -30,12 +31,20 @@ public abstract class BasePreferenceFragment extends PreferenceFragment {
         onCreatePreferencesAfter(savedInstanceState, rootKey);
     }
 
+    @Override
+    public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
+        // 等各页面完成动态标题和依赖设置，在列表绑定前统一处理。
+        Os4FeatureStatus.apply(getPreferenceScreen());
+        super.onViewCreated(view, savedInstanceState);
+    }
+
     public void initPrefs() {}
 
     public void onCreatePreferencesBefore(Bundle savedInstanceState, String rootKey) {
         PrefsConfigurator.setup(this);
-        if (getPreferenceScreenResId() != 0) {
-            setPreferencesFromResource(getPreferenceScreenResId(), rootKey);
+        int xmlResId = getPreferenceScreenResId();
+        if (xmlResId != 0) {
+            setPreferencesFromResource(xmlResId, rootKey);
             initPrefs();
         }
     }

@@ -3,11 +3,13 @@
 #include "home_title_feature_resolver.h"
 #include "home_title_custom.h"
 #include "home_runtime_layout_contracts.h"
+#include "home_folder_geometry.h"
 namespace home_layout::features {
 struct CustomTitleSite {
     uint32_t owner=0,patch=0,resume=0;
     int32_t source_frame=0,label_field=0,label_frame=0,aux_frame=0,model_frame=0;
     int32_t model_field=0;
+    bool label_in_x5=false;
 };
 struct CustomTitleFeature {
     std::array<CustomTitleSite,2> sites{};
@@ -15,6 +17,63 @@ struct CustomTitleFeature {
     home_dynamic::ModelLayout model;
     home_title::StringLayout strings;
 };
+// Only the two verified register banks may enter this replay. Reproduce the
+// original frame loads, place the result in the same register and root it in
+// the same Dart stack slot before returning to the launcher.
+template<class Registers,class Resolve>
+inline void replay_shortcut_label(const CustomTitleSite& s,Registers& x,Resolve resolve) {
+    const unsigned source=s.label_in_x5?4:2;
+    std::memcpy(&x[source],reinterpret_cast<const void*>(x[29]+s.source_frame),8);
+    const auto model=home_title::dart_field(x[source],s.model_field,x[28]);
+    const auto original=home_title::dart_field(x[source],s.label_field,x[28]);
+    if(s.aux_frame)std::memcpy(&x[source+2],reinterpret_cast<const void*>(x[29]+s.aux_frame),8);
+    x[source+1]=resolve(original,model);
+    std::memcpy(reinterpret_cast<void*>(x[29]+s.label_frame),&x[source+1],8);
+}
+// 8.01.03.343 roots the label in x5 rather than x3. Prove both consumers:
+// the fresh text object's data and the same controller field passed to its
+// shadow builder together with that object. Never infer text from a nearby
+// load alone; the animation builder loads another field on this controller.
+inline bool title_x5_window(const Code& code,uint32_t va,const home_dynamic::Body& b,
+    size_t i,int32_t root) {
+    using namespace home_dynamic;
+    if(i+8>=b.size()||!ldx(b[i],29,4)||imm9(b[i])!=root
+        ||!ldw(b[i+1],4,5)||!field(imm9(b[i+1]))||b[i+2]!=0x8b1c80a5u
+        ||!ldx(b[i+3],29,6)||!frame_slot(b,imm9(b[i+3]))
+        ||!stx(b[i+4],29,5)||!frame_slot(b,imm9(b[i+4]))
+        ||imm9(b[i+3])==root||imm9(b[i+4])==root||imm9(b[i+3])==imm9(b[i+4]))return false;
+    const auto label=imm9(b[i+4]);
+    for(size_t j=0;j<b.size();++j) {
+        int32_t delta=0;uint32_t mask=0;
+        if(folder_relative_branch(b[j],delta,mask)&&int64_t(j)+delta>int64_t(i)
+            &&int64_t(j)+delta<int64_t(i+5))return false;
+    }
+    unsigned uses=0;
+    for(size_t j=i+5;j+3<b.size();++j) {
+        if(stx(b[j],29,rd(b[j]))&&imm9(b[j])==label)break;
+        uint32_t allocator=0,header=0;Body stub;
+        if(!target(b[j],va+uint32_t(j*4),allocator)||!ldx(b[j+1],29,2)||imm9(b[j+1])!=label
+            ||!stx(b[j+2],29,0)||!frame_slot(b,imm9(b[j+2]))
+            ||!mem(b[j+3],0xb8000000u,0,2)||imm9(b[j+3])!=11
+            ||!code.prefix(allocator,3,stub)||!tag(stub,header)
+            ||((header>>8)&15)*16<64||(stub[2]&0xfc000000u)!=0x14000000u)continue;
+        const auto widget=imm9(b[j+2]);
+        for(size_t k=j+4;k+3<b.size();++k) {
+            if(!ldx(b[k],29,1)||imm9(b[k])!=root||!ldw(b[k+1],1,0)
+                ||imm9(b[k+1])!=imm9(b[i+1])||b[k+2]!=0x8b1c8000u
+                ||!stx(b[k+3],29,0)||!frame_slot(b,imm9(b[k+3])))continue;
+            const auto shadow=imm9(b[k+3]);
+            if(shadow==widget||widget==root||shadow==root)return false;
+            for(size_t m=k+4;m+4<b.size();++m) {
+                if(stx(b[m],29,rd(b[m]))&&(imm9(b[m])==widget||imm9(b[m])==shadow))break;
+                if(ldx(b[m],29,1)&&imm9(b[m])==shadow&&ldx(b[m+1],29,2)
+                    &&ldx(b[m+2],29,3)&&imm9(b[m+2])==widget&&ldd(b[m+3],29,1)
+                    &&(b[m+4]&0xfc000000u)==0x94000000u)++uses;
+            }
+        }
+    }
+    return uses==1;
+}
 inline bool string_allocator(const home_dynamic::Body& b,uint32_t& tag,int32_t& top,int32_t& end,int32_t& length,bool& one) {
     using namespace home_dynamic;
     // Verified ARM64 Dart string allocation ABI, including Smi length and the
@@ -93,6 +152,12 @@ inline std::optional<CustomTitleFeature> custom_title_feature(const Code& code,c
     }
     if(model_paths!=1)continue;
     for(size_t i=0;i+5<text.size();++i){
+        if(candidate.plan.drag_overlay&&title_x5_window(code,shortcut,text,i,root)) {
+            f.sites[0]={shortcut,uint32_t(i*4),uint32_t((i+5)*4),root,imm9(text[i+1]),
+                imm9(text[i+4]),imm9(text[i+3]),root,int32_t(model_field),true};
+            ++titles;
+            continue;
+        }
         if(!ldx(text[i],29,2)||imm9(text[i])!=root||!ldw(text[i+1],2,3)||!field(imm9(text[i+1]))
             ||text[i+2]!=0x8b1c8063u)continue;
         const bool aux=ldx(text[i+3],29,4)&&frame_slot(text,imm9(text[i+3]));

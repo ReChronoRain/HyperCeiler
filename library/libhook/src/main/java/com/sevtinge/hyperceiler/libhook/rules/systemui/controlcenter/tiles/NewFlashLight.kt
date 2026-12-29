@@ -41,6 +41,8 @@ import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
+import java.lang.reflect.Method
+import java.lang.reflect.Modifier
 import kotlin.math.roundToInt
 
 /**
@@ -313,6 +315,19 @@ object NewFlashLight : TileUtils() {
         return brightness
     }
 
+    // 两版澎湃 OS 4 的第二个参数是来源滑杆。传空值时系统会同步全部滑杆。
+    private val sourceSliderSetter = object : ClassValue<Method?>() {
+        override fun computeValue(type: Class<*>): Method? = runCatching {
+            val source = Class.forName(
+                "com.android.systemui.plugins.miui.controlcenter.ToggleSliderBase",
+                false, type.classLoader
+            )
+            type.getMethod("setValue", Integer.TYPE, source).takeIf {
+                source.isInterface && it.returnType == Void.TYPE && !Modifier.isStatic(it.modifiers)
+            }
+        }.getOrNull()
+    }
+
     /**
      * 动画设置滑块位置
      */
@@ -325,40 +340,49 @@ object NewFlashLight : TileUtils() {
                 val initialized = getObjectField(controller, "mControlValueInitialized") as? Boolean ?: false
 
                 if (!initialized) {
-                    // 尝试设置值
                     runCatching {
-                        callMethod(sliderController, "setValue", targetValue, false)
+                        val setter = sourceSliderSetter.get(sliderController.javaClass)
+                        val synced = setter != null && runCatching {
+                            setter.invoke(sliderController, targetValue, null)
+                        }.isSuccess
+                        if (!synced) {
+                            callMethod(sliderController, "setValue", targetValue, false)
+                        }
                     }.recoverCatching {
                         callMethod(sliderController, "setValue", targetValue)
                     }.recoverCatching {
                         setObjectField(sliderController, "sliderValue", targetValue)
-                        refreshSliders(sliderController, targetValue)
+                        check(refreshSliders(sliderController, targetValue)) { "未能同步全部滑杆" }
                     }.onSuccess {
-                        XposedLog.d(TAG, "Set slider value successfully")
+                        setObjectField(controller, "mControlValueInitialized", true)
+                        XposedLog.d(TAG, "滑杆值已同步")
                     }.onFailure {
-                        XposedLog.e(TAG, "Failed to set slider value", it)
+                        XposedLog.e(TAG, "滑杆值同步失败", it)
                     }
-
-                    setObjectField(controller, "mControlValueInitialized", true)
                 }
             }
         }.onFailure {
-            XposedLog.e(TAG, "Error in setSliderValue", it)
+            XposedLog.e(TAG, "设置滑杆值时发生异常", it)
         }
     }
 
-    private fun refreshSliders(sliderController: Any, value: Int) {
-        runCatching {
-            val toggleSliders = getObjectField(sliderController, "toggleSliders") ?: return
-            val iterator = callMethod(toggleSliders, "iterator") as? Iterator<*> ?: return
-            iterator.forEach { slider ->
-                runCatching {
-                    slider?.let {
-                        callMethod(it, "setValue", value)
-                    }
-                }
+    private fun refreshSliders(sliderController: Any, value: Int): Boolean {
+        val sliders = getObjectField(sliderController, "toggleSliders") ?: return false
+        val iterator = if (sliders is Iterable<*>) {
+            sliders.iterator()
+        } else {
+            callMethod(sliders, "iterator") as? Iterator<*> ?: return false
+        }
+        if (!iterator.hasNext()) return false
+
+        // 某一条失败时继续同步其余滑杆，保留下一次重试机会。
+        var complete = true
+        iterator.forEach { slider ->
+            if (slider == null || runCatching { callMethod(slider, "setValue", value) }.isFailure) {
+                complete = false
             }
         }
+        return complete
     }
 
     /**

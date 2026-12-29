@@ -1274,7 +1274,7 @@
     <string name="various_background_color">Arka plan rengi</string>
     <string name="various_dialog_window_blur_title">Bulanıklık</string>
     <string name="various_dialog_gravity">Açılır pencere konumu</string>
-    <string name="various_dialog_margin_horizontal">Dikey kenar boşluğuna açılır pencere</string>
+    <string name="various_dialog_margin_horizontal">İletişim kutusunun yatay kenar boşlukları</string>
     <string name="various_dialog_margin_horizontal_desc">Açılır pencere ile ekranın kenarları arasındaki mesafe</string>
     <string name="various_dialog_margin_bottom">Alt kenar boşluğuna açılır pencere</string>
     <string name="various_dialog_margin_bottom_desc">Açılır pencereden ekranın alt kısmına olan mesafe</string>

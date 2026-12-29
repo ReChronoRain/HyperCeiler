@@ -43,7 +43,8 @@ public class NotificationIconColumns extends BaseHook {
 
     @Override
     public void init() {
-        int maxIconsNum = PrefsBridge.getInt("system_ui_status_bar_notification_icon_maximum", 1);
+        // The slider's default is not persisted until the user moves it.
+        int maxIconsNum = PrefsBridge.getInt("system_ui_status_bar_notification_icon_maximum", 3);
         initHooks(maxIconsNum);
 
         mContext = getHotReloadRuntimeState(STATE_CONTEXT, Context.class);

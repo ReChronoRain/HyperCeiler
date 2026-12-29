@@ -60,7 +60,7 @@
             android:key="prefs_key_various_dialog_window_blur_radius"
             android:title="@string/various_dialog_window_blur_radius"
             app:defaultValue="60"
-            app:format="%s dp"
+            app:format="%s px"
             app:maxValue="300"
             app:showSeekBarValue="true"
             app:stepValue="1" />

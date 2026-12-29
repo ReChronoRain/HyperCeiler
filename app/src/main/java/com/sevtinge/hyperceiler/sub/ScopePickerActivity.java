@@ -237,7 +237,7 @@ public class ScopePickerActivity extends AppCompatActivity
         mAppListAdapter.setSelectedPackages(mInitialSelectedPackages);
         mSearchInputView.setHint(String.format(
             getString(com.sevtinge.hyperceiler.core.R.string.search_apps_hint),
-            mAppListAdapter.getData().size()
+            mAppListAdapter.getItemCount()
         ));
         mProgressBar.setVisibility(View.GONE);
         mSearchBar.setClickable(!mIsApplyingScope);
@@ -581,7 +581,7 @@ public class ScopePickerActivity extends AppCompatActivity
         mAppListAdapter.setData(mCurrentAppDataList);
         mSearchInputView.setHint(String.format(
             getString(com.sevtinge.hyperceiler.core.R.string.search_apps_hint),
-            mAppListAdapter.getData().size()
+            mAppListAdapter.getItemCount()
         ));
         mAppListRecyclerView.scrollToPosition(0);
     }

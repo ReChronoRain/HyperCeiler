@@ -4,7 +4,8 @@
     <item name="accessibilityActionPageRight" type="id" />
     <item name="accessibilityActionPageUp" type="id" />
     <item name="accessibilityActionPageDown" type="id" />
-
-
     <item name="about_header_binding_tag" type="id" />
+    <!-- 关于页已移除空列表，保留标识以免后续动态资源编号整体偏移。 -->
+    <item name="description_grid" type="id" />
+    <item name="device_params" type="id" />
 </resources>

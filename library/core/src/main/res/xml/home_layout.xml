@@ -71,6 +71,7 @@
 
         <fan.preference.SeekBarPreferenceCompat
             android:defaultValue="30"
+            app:defaultValue="30"
             android:dependency="prefs_key_home_layout_workspace_padding_top_enable"
             android:key="prefs_key_home_layout_workspace_padding_top"
             android:layout="@layout/miuix_preference_widget_seekbar_compat_no_title"
@@ -87,6 +88,7 @@
 
         <fan.preference.SeekBarPreferenceCompat
             android:defaultValue="120"
+            app:defaultValue="120"
             android:dependency="prefs_key_home_layout_workspace_padding_bottom_enable"
             android:key="prefs_key_home_layout_workspace_padding_bottom"
             android:layout="@layout/miuix_preference_widget_seekbar_compat_no_title"
@@ -103,6 +105,7 @@
 
         <fan.preference.SeekBarPreferenceCompat
             android:defaultValue="20"
+            app:defaultValue="20"
             android:dependency="prefs_key_home_layout_workspace_padding_horizontal_enable"
             android:key="prefs_key_home_layout_workspace_padding_horizontal"
             android:layout="@layout/miuix_preference_widget_seekbar_compat_no_title"
@@ -160,6 +163,7 @@
 
         <fan.preference.SeekBarPreferenceCompat
             android:defaultValue="70"
+            app:defaultValue="70"
             android:dependency="prefs_key_home_layout_hotseats_margin_bottom_enable"
             android:key="prefs_key_home_layout_hotseats_margin_bottom"
             android:layout="@layout/miuix_preference_widget_seekbar_compat_no_title"
@@ -180,6 +184,7 @@
 
         <fan.preference.SeekBarPreferenceCompat
             android:defaultValue="30"
+            app:defaultValue="30"
             android:dependency="prefs_key_home_layout_searchbar_width_enable"
             android:key="prefs_key_home_layout_searchbar_width"
             android:layout="@layout/miuix_preference_widget_seekbar_compat_no_title"
@@ -196,6 +201,7 @@
 
         <fan.preference.SeekBarPreferenceCompat
             android:defaultValue="30"
+            app:defaultValue="30"
             android:dependency="prefs_key_home_layout_searchbar_margin_bottom_enable"
             android:key="prefs_key_home_layout_searchbar_margin_bottom"
             android:layout="@layout/miuix_preference_widget_seekbar_compat_no_title"
@@ -295,6 +301,7 @@
 
         <fan.preference.SeekBarPreferenceCompat
             android:defaultValue="8"
+            app:defaultValue="8"
             android:dependency="prefs_key_home_layout_pad_grid_enable"
             android:key="prefs_key_home_layout_pad_major"
             android:layout="@layout/miuix_preference_widget_seekbar_compat_no_title"
@@ -307,6 +314,7 @@
 
         <fan.preference.SeekBarPreferenceCompat
             android:defaultValue="5"
+            app:defaultValue="5"
             android:dependency="prefs_key_home_layout_pad_grid_enable"
             android:key="prefs_key_home_layout_pad_minor"
             android:layout="@layout/miuix_preference_widget_seekbar_compat_no_title"
@@ -325,6 +333,7 @@
 
         <fan.preference.SeekBarPreferenceCompat
             android:defaultValue="8"
+            app:defaultValue="8"
             android:dependency="prefs_key_home_layout_fold_grid_enable"
             android:key="prefs_key_home_layout_fold_major"
             android:layout="@layout/miuix_preference_widget_seekbar_compat_no_title"
@@ -337,6 +346,7 @@
 
         <fan.preference.SeekBarPreferenceCompat
             android:defaultValue="5"
+            app:defaultValue="5"
             android:dependency="prefs_key_home_layout_fold_grid_enable"
             android:key="prefs_key_home_layout_fold_minor"
             android:layout="@layout/miuix_preference_widget_seekbar_compat_no_title"
@@ -354,7 +364,8 @@
             android:title="@string/home_layout_icon_scale_title" />
 
         <fan.preference.SeekBarPreferenceCompat
-            android:defaultValue="70"
+            android:defaultValue="100"
+            app:defaultValue="100"
             android:dependency="prefs_key_home_layout_icon_scale_enable"
             android:key="prefs_key_home_layout_icon_scale"
             android:layout="@layout/miuix_preference_widget_seekbar_compat_no_title"

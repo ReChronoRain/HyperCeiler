@@ -1500,7 +1500,7 @@
     <string name="various_background_color">Hintergrundfarbe</string>
     <string name="various_dialog_window_blur_title">Unschärfe</string>
     <string name="various_dialog_gravity">Pop-up-Fenster Position</string>
-    <string name="various_dialog_margin_horizontal">Pop-up-Fenster zu vertikalem Rand</string>
+    <string name="various_dialog_margin_horizontal">Seitliche Dialogränder</string>
     <string name="various_dialog_margin_horizontal_desc">Der Abstand zwischen dem Pop-up-Fenster und den Seiten des Bildschirms</string>
     <string name="various_dialog_margin_bottom">Pop-up-Fenster zu unterem Rand</string>
     <string name="various_dialog_margin_bottom_desc">Der Abstand vom Pop-up-Fenster zum unteren Bildschirmrand</string>

@@ -93,10 +93,11 @@ public class DevelopmentDebugModeFragment extends SettingsPreferenceFragment {
 
         mHomeVersion.setOnPreferenceChangeListener((preference, newValue) -> {
             int newVal = parseIntSafe(newValue);
-            mEditHomeVersion.setVisible(newVal == 1);
-            if (newVal != 1) {
-                DebugModeUtils.INSTANCE.setChooseResult("com.miui.home", newVal);
-            }
+            boolean custom = newVal == 1;
+            mEditHomeVersion.setVisible(custom);
+            // The editor keeps its value when hidden. Re-selecting it does not fire its listener.
+            int selected = custom ? Math.max(0, parseIntSafe(mEditHomeVersion.getText())) : newVal;
+            DebugModeUtils.INSTANCE.setChooseResult("com.miui.home", selected);
             return true;
         });
 
@@ -105,6 +106,7 @@ public class DevelopmentDebugModeFragment extends SettingsPreferenceFragment {
 
         mEditHomeVersion.setOnPreferenceChangeListener((preference, newValue) -> {
             int newVal = parseIntSafe(newValue);
+            if (newVal <= 0) return false;
             DebugModeUtils.INSTANCE.setChooseResult("com.miui.home", newVal);
             return true;
         });

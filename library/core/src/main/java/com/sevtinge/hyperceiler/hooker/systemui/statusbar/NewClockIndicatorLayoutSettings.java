@@ -25,6 +25,8 @@ import androidx.preference.SwitchPreference;
 import com.sevtinge.hyperceiler.core.R;
 import com.sevtinge.hyperceiler.dashboard.DashboardFragment;
 
+import fan.preference.SeekBarPreferenceCompat;
+
 public class NewClockIndicatorLayoutSettings extends DashboardFragment {
 
     @Override
@@ -35,8 +37,21 @@ public class NewClockIndicatorLayoutSettings extends DashboardFragment {
     @Override
     public void initPrefs() {
         SwitchPreference avoidIsland = findPreference("prefs_key_system_ui_statusbar_clock_avoid_island");
-        if (avoidIsland != null && !isMoreHyperOSVersion(3f)) {
+        if (avoidIsland == null) return;
+        if (!isMoreHyperOSVersion(3f)) {
             setPreVisible(avoidIsland, false);
+            return;
         }
+
+        // Fixed width takes precedence in StatusBarClockNew. Keep the saved
+        // switch value so it takes effect again when the user resets the width.
+        SeekBarPreferenceCompat width = findPreference("prefs_key_system_ui_statusbar_clock_fixedcontent_width_1");
+        if (width == null) return;
+        int automatic = width.getMinValue();
+        avoidIsland.setEnabled(width.getCurrentValue() <= automatic);
+        width.setOnPreferenceChangeListener((preference, value) -> {
+            if (value instanceof Integer size) avoidIsland.setEnabled(size <= automatic);
+            return true;
+        });
     }
 }

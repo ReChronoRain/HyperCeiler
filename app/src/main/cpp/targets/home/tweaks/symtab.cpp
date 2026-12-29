@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "symtab.h"
 #include "../home_hotseat_capacity.h"
+#include "../home_big_folder_size.h"
 #include "htcache.h"
 #include "../home_workspace_gesture.h"
 
@@ -334,6 +335,7 @@ const TargetFunction kTargets[] = {
         {"BigFolderCommonStrategy.setPreviewItemInfos", "BigFolderCommonStrategy.setPreviewItemInfos", "大文件夹缩放几何消费校验"},
         {"FolderIconGetxController.folderIconSize", "FolderIconGetxController.folderIconSize", "大文件夹工作区尺寸原逻辑"},
         {"FolderIconGetxController.checkOrUpdateStrategy", "FolderIconGetxController.checkOrUpdateStrategy", "大文件夹工作区尺寸原逻辑"},
+        {"FolderIconGetxController.isInHotseat", "FolderIconGetxController.isInHotseat", "大文件夹底栏容器判定校验"},
         {"FolderClingGetxController._calcFolderPaddingTop", "FolderClingGetxController._calcFolderPaddingTop", "文件夹原逻辑布局"},
         {"FolderHeaderWidget.build", "FolderHeaderWidget.build", "文件夹标题容器原逻辑"},
         {"AndroidAttributeUtils.convertGravity", "AndroidAttributeUtils.convertGravity", "文件夹 Stack Alignment 语义"},
@@ -440,6 +442,16 @@ bool VaInExecSegment(const Image& image, uint32_t va, size_t bytes = 4) {
 bool LooksLikeDartFunction(const Image& image, uint32_t va, const char *name, uint32_t size) {
     if (!name || va < 8 || (va & 3) || size < 8 || size > kMaxFunctionBytes
         || (size & 3) || !VaInExecSegment(image, va, size)) return false;
+    if (NameEquals(name, "FolderIconGetxController.isInHotseat")) {
+        if (size != 27 * sizeof(uint32_t)) return false;
+        home_dynamic::Body body(27);
+        int info=0, type=0;
+        uint32_t error=0;
+        return CodeView(image).ReadWords(va, body.data(), body.size())
+            && home_layout::big_folder_hotseat_leaf(body, info, type)
+            && home_dynamic::target(body.back(), va + size - 4, error)
+            && (error < va || error >= uint64_t(va) + size) && VaInExecSegment(image, error);
+    }
     const bool text_align = NameEquals(name, "AndroidAttributeUtils.convertTextAlignment");
     const bool grid_width = NameEquals(name, "FolderClingGetxController.gridContainerWidth");
     // Copy just the dispatch prefix, never dereference an execution mapping directly.

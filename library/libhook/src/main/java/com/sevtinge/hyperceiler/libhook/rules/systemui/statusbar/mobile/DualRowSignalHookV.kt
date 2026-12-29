@@ -76,7 +76,11 @@ class DualRowSignalHookV : MobileSignalHook() {
     }
 
     private val selectedIconStyle by lazy {
-        PrefsBridge.getString("system_ui_status_mobile_network_icon_style", "")
+        // Older installations may store "0" for the default (no resource suffix).
+        when (val style = PrefsBridge.getString("system_ui_status_mobile_network_icon_style", "")) {
+            "classic", "thick", "theme" -> style
+            else -> ""
+        }
     }
 
     private val dualSignalResMap = ConcurrentHashMap<String, Bitmap>(16)
@@ -151,6 +155,11 @@ class DualRowSignalHookV : MobileSignalHook() {
 
     // ==================== 视图创建 ====================
 
+    private fun offsetPx(dp: Float, density: Float): Int {
+        val pixels = dp * density
+        return if (pixels < 0) -Math.round(-pixels) else Math.round(pixels)
+    }
+
     private fun onViewCreated(rootView: ViewGroup, subId: Int) {
         val mobileGroup = rootView.findById<LinearLayout>("mobile_group") ?: return
         val signalContainer: ViewGroup = rootView.findById("mobile_signal_container") ?: return
@@ -174,9 +183,10 @@ class DualRowSignalHookV : MobileSignalHook() {
             cachedModuleRes = getModuleRes(rootView.context.applicationContext ?: rootView.context)
         }
 
+        val density = rootView.resources.displayMetrics.density
         mobileGroup.setPadding(
-            DisplayUtils.dp2px(leftMargin * 0.5f), 0,
-            DisplayUtils.dp2px(rightMargin * 0.5f), 0
+            offsetPx(leftMargin * 0.5f, density), 0,
+            offsetPx(rightMargin * 0.5f, density), 0
         )
 
         // 检查是否已有双排容器
@@ -212,7 +222,7 @@ class DualRowSignalHookV : MobileSignalHook() {
 
         val signalLp = ViewGroup.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT,
-            if (iconScale != 100) DisplayUtils.dp2px(iconScale / 10 * 2.0f) else ViewGroup.LayoutParams.MATCH_PARENT
+            if (iconScale != 100) offsetPx(iconScale / 5f, density) else ViewGroup.LayoutParams.MATCH_PARENT
         )
         dualContainer.addView(slot1, ViewGroup.LayoutParams(signalLp))
         dualContainer.addView(slot2, ViewGroup.LayoutParams(signalLp))
@@ -255,7 +265,7 @@ class DualRowSignalHookV : MobileSignalHook() {
         }
 
         if (verticalOffset != 40) {
-            dualContainer.translationY = DisplayUtils.dp2px((verticalOffset - 40) * 0.1f).toFloat()
+            dualContainer.translationY = offsetPx((verticalOffset - 40) * 0.1f, density).toFloat()
         }
 
         cacheView(subId, rootView)

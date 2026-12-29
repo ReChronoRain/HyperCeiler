@@ -20,6 +20,7 @@ package com.sevtinge.hyperceiler.utils;
 
 import android.app.Activity;
 import android.content.DialogInterface;
+import android.view.LayoutInflater;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
@@ -85,9 +86,11 @@ public final class HotReloadDialogHelper {
             selected[i] = app.isPreferred();
         }
 
-        AlertDialog picker = new AlertDialog.Builder(activity)
-            .setTitle(R.string.settings_hot_reload_pick_apps)
-            .setMessage(R.string.settings_hot_reload_pick_apps_subtitle)
+        // The dialog library removes its message panel when it attaches a choice list.
+        AlertDialog.Builder builder = new AlertDialog.Builder(activity);
+        AlertDialog picker = builder
+            .setCustomTitle(LayoutInflater.from(builder.getContext())
+                .inflate(R.layout.hot_reload_picker_heading, null, false))
             .setMultiChoiceItems(labels, selected, (dialog, which, checked) -> selected[which] = checked)
             .setPositiveButton(R.string.settings_hot_reload_action, null)
             .setNegativeButton(android.R.string.cancel, null)

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+
+    <TextView
+        style="?android:attr/windowTitleStyle"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:accessibilityHeading="true"
+        android:gravity="center_horizontal"
+        android:singleLine="false"
+        android:text="@string/settings_hot_reload_pick_apps"
+        android:textDirection="locale" />
+
+    <TextView
+        style="?attr/dialogCommentTextAppearance"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:gravity="center_horizontal"
+        android:singleLine="false"
+        android:text="@string/settings_hot_reload_pick_apps_subtitle"
+        android:textDirection="locale" />
+</LinearLayout>

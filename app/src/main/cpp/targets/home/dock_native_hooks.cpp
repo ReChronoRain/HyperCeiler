@@ -3,6 +3,7 @@
 #include "dock_native_layout.h"
 #include "dock_native_resolver.h"
 #include "dock_native_runtime.h"
+#include "home_first_render.h"
 #include "nativehook/got_hook_backend.h"
 #include "home_runtime_guard_image.h"
 #include "nativehook/hook_bank.h"
@@ -1195,7 +1196,7 @@ std::atomic<uint32_t> madvise_guard_attempts{0};
 // The health and layout workers may both ask for protection. This mutex spans
 // that check and the protected-page table publication; without it, guard
 // maintenance could revoke state 1 after the check but before registration.
-std::mutex madvise_guard_mutex;
+std::timed_mutex madvise_guard_mutex;
 // Published before the GOT slot can reach the replacement; the hook reads it
 // with acquire semantics. Never cleared while a replacement may still be
 // reachable - clearing it would turn the runtime's own madvise into a failure.
@@ -2055,11 +2056,21 @@ void start_dock_native_motion(Hook hook, Unhook unhook) {
 }
 // The Dart image is now mapped, after a worker may have sampled an incomplete
 // Flutter image. Give first layout one validated attempt without inheriting
-// that pending deadline or waiting on the worker.
-bool home_madvise_prepare_first_render() {
-    if (madvise_guard_state.load(std::memory_order_acquire) == 1U) return true;
+// that pending deadline. Loader calls remain strictly nonblocking.
+bool home_madvise_prepare_first_render(bool worker) {
+    if (!worker && madvise_guard_state.load(std::memory_order_acquire) == 1U) return true;
     std::unique_lock guard(madvise_guard_mutex, std::try_to_lock);
-    if (!guard.owns_lock()) return false;
+    if (!guard.owns_lock()) {
+        // An installer can be finishing on the motion thread while the
+        // layout worker reaches the first frame. Only observe its result.
+        return home_layout::await_existing_guard(worker, [&] {
+            using Status = home_layout::GuardStatus;
+            const auto state = madvise_guard_state.load(std::memory_order_acquire);
+            if (state == 3U) return Status::installing;
+            return state == 1U ? Status::published : Status::blocked;
+        }, [&](auto budget) { return guard.try_lock_for(budget); });
+    }
+    if (madvise_guard_state.load(std::memory_order_acquire) == 1U) return true;
     maybe_install_madvise_guard_locked(true);
     return madvise_guard_state.load(std::memory_order_acquire) == 1U;
 }

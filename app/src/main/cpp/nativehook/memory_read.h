@@ -4,8 +4,9 @@
 #include <algorithm>
 #include <charconv>
 #include <cstdint>
-#include <sstream>
+#include <locale>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace nhk {
@@ -23,17 +24,33 @@ inline bool ParseReadableRanges(const std::string& text, uintptr_t address, size
     std::vector<ReadRegion>& out) {
     if (!size || address > UINTPTR_MAX-size || text.empty() || text.size()>kMaxFileInventoryBytes
         || text.back()!='\n' || text.find('\0')!=std::string::npos) return false;
-    const auto number = [](const std::string& s, int base, uint64_t& n) {
+    const auto number = [](std::string_view s, int base, uint64_t& n) {
         if (s.empty()) return false;
         const auto r = std::from_chars(s.data(),s.data()+s.size(),n,base);
         return r.ec==std::errc{} && r.ptr==s.data()+s.size();
     };
-    std::istringstream lines(text); std::string line; uintptr_t previous=0,cursor=address;
+    // Keep the stream's whitespace rules. Walking the immutable snapshot in
+    // place avoids building thousands of streams per cold launcher start.
+    // Validate the entire inventory even after the requested range is covered.
+    const std::locale locale;
+    const auto& facet=std::use_facet<std::ctype<char>>(locale);
+    std::string_view lines(text);
+    uintptr_t previous=0,cursor=address;
     const uintptr_t limit=address+size; size_t count=0; std::vector<ReadRegion> candidate;
-    while (std::getline(lines,line)) {
+    while (!lines.empty()) {
         if (++count>kMaxFileInventoryLines) return false;
-        std::istringstream fields(line); std::string range,perms,offset,device,inode;
-        if (!(fields>>range>>perms>>offset>>device>>inode)) return false;
+        const auto newline=lines.find('\n');
+        if (newline==std::string_view::npos) return false;
+        const char* pos=lines.data();
+        const char* stop=pos+newline;
+        lines.remove_prefix(newline+1);
+        const auto token=[&]() {
+            const char* start=facet.scan_not(std::ctype_base::space,pos,stop);
+            pos=facet.scan_is(std::ctype_base::space,start,stop);
+            return std::string_view(start,size_t(pos-start));
+        };
+        const auto range=token(),perms=token(),offset=token(),device=token(),inode=token();
+        if (inode.empty()) return false;
         const auto dash=range.find('-'),colon=device.find(':');
         uint64_t begin=0,end=0,off=0,ino=0,major=0,minor=0;
         if (dash==std::string::npos || colon==std::string::npos
@@ -48,7 +65,7 @@ inline bool ParseReadableRanges(const std::string& text, uintptr_t address, size
         if (end<=address || begin>=limit) continue;
         if (begin>cursor || end<=cursor || perms[0]!='r'
             || off>UINT64_MAX-(std::min<uint64_t>(end,limit)-begin)) return false;
-        candidate.push_back({uintptr_t(begin),uintptr_t(end),off,ino,uint32_t(major),uint32_t(minor),perms});
+        candidate.push_back({uintptr_t(begin),uintptr_t(end),off,ino,uint32_t(major),uint32_t(minor),std::string(perms)});
         cursor=std::min<uintptr_t>(uintptr_t(end),limit);
     }
     if (cursor!=limit || candidate.empty()) return false;

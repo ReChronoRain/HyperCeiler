@@ -45,7 +45,7 @@ template <typename T> inline void workspace_write(uintptr_t p, intptr_t off, T v
 inline bool inset_workspace_frame(uintptr_t fp, uint64_t heap, bool occupied,
     const GridFieldOffsets *field, double top, double bottom, double side, double *out,
     WorkspaceRenderSnapshot *rendered = nullptr, const home_dynamic::GeometryFrame *layout = nullptr,
-    double base_height = 0) {
+    double *resting_height_out = nullptr) {
     if (!layout || !layout->usable() || field == nullptr || field->columns <= 0 || field->rows <= 0) return false;
     uintptr_t grid = workspace_read<uintptr_t>(fp, layout->grid);
     if (occupied) {
@@ -59,17 +59,21 @@ inline bool inset_workspace_frame(uintptr_t fp, uint64_t heap, bool occupied,
     if (occupied && (field->cell_width <= 0 || field->cell_height <= 0)) return false;
     const double cell_width = occupied ? workspace_read<double>(grid, field->cell_width)
                                        : workspace_read<double>(fp, layout->width);
-    double cell_height = occupied ? workspace_read<double>(grid, field->cell_height)
-                                  : workspace_read<double>(fp, layout->height);
+    const double raw_height = occupied ? workspace_read<double>(grid, field->cell_height)
+                                       : workspace_read<double>(fp, layout->height);
     /*
      * The launcher hands the workspace a shorter box while the long-press sheet owns the bottom
      * of the screen. Subtracting the configured bottom inset from that temporary height shrinks
      * every cell and lifts the whole grid, then the sheet closes and it drops back. The inset was
      * calibrated against the resting height, so keep using it while the box is temporarily
-     * shorter; a real box change (rotation) also changes the width and refreshes the baseline.
+     * shorter. Only reuse a baseline of the same shape. Both workspace delegates
+     * must then use the same stride and publish it under the original grid size.
      */
-    if (!occupied && base_height > 1 && cell_height > 1 && cell_height < base_height * 0.9)
-        cell_height = base_height;
+    const bool same_shape = rendered && rendered->resting.columns == columns
+        && rendered->resting.rows == rows && std::abs(rendered->resting.width - cell_width) <= 1.0;
+    const double base_height = same_shape ? rendered->resting.height : 0;
+    const bool temporary = base_height > 1 && raw_height > 1 && raw_height < base_height * 0.9;
+    const double cell_height = temporary ? base_height : raw_height;
     double g[] = {
         workspace_read<double>(fp, layout->x),
         occupied ? 0 : workspace_read<double>(fp, layout->y),
@@ -95,8 +99,15 @@ inline bool inset_workspace_frame(uintptr_t fp, uint64_t heap, bool occupied,
     }
     // Publish only the geometry this original layout actually used, including
     // zero insets when disabled. Latest settings alone are not a rendered frame.
-    if (rendered) rendered->rendered(grid, columns, rows,
-        cell_width, cell_height, side, top, g[2], g[3]);
+    if (resting_height_out) *resting_height_out = base_height;
+    if (rendered) {
+        if (!occupied && !temporary && cell_width > 1 && raw_height > 1
+            && cell_width <= 4096 && raw_height <= 4096) {
+            rendered->resting = {columns, rows, cell_width, raw_height};
+        }
+        rendered->rendered(grid, columns, rows,
+            cell_width, raw_height, side, top, g[2], g[3]);
+    }
     if (out) std::memcpy(out, g, sizeof(g));
     return true;
 }

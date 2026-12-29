@@ -1152,7 +1152,7 @@
     <string name="various_background_color">Colore dello sfondo</string>
     <string name="various_dialog_window_blur_title">Sfocatura</string>
     <string name="various_dialog_gravity">Posizione della finestra popup</string>
-    <string name="various_dialog_margin_horizontal">Finestra popup al margine verticale</string>
+    <string name="various_dialog_margin_horizontal">Margini laterali della finestra di dialogo</string>
     <string name="various_dialog_margin_horizontal_desc">La distanza tra la finestra popup e i lati dello schermo</string>
     <string name="various_dialog_margin_bottom">Finestra popup al margine inferiore</string>
     <string name="various_dialog_margin_bottom_desc">Distanza dalla finestra popup alla parte inferiore dello schermo</string>

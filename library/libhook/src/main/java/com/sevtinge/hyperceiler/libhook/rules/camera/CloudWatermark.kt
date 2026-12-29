@@ -28,28 +28,28 @@ import org.luckypray.dexkit.query.enums.StringMatchType
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 
-// thank HolyBear
+// 感谢 HolyBear
 object CloudWatermark : BaseHook() {
 
-    val is63Camera by lazy {
-        getPackageVersionCode(lpparam) >= 630040000
-    }
+    private var cloudCheck: Method? = null
 
     override fun useDexKit() = true
 
     override fun initDexKit(): Boolean {
-        if (is63Camera) {
-            cloudMethod
+        // 仅在预解析阶段允许查找方法。优先按版本选用特征，未匹配时再查另一套，避免重复扫描。
+        cloudCheck = if (getPackageVersionCode(lpparam) >= 630040000) {
+            cloudMethod ?: cloudOld
         } else {
-            cloudOld
+            cloudOld ?: cloudMethod
         }
+        // 旧版清理入口可能不存在，不能因此跳过独立的本地水印元数据解析。
         cloudDelete
         return true
     }
 
-    private val cloudOld by lazy {
-        // 仅支持 6.2 版本，用于强制获取云下发的新水印内容
-        requiredMember("cloud") {
+    private val cloudOld by lazy<Method?> {
+        // 6.2 版判断入口。与新版使用不同的缓存键，避免交叉复用。
+        optionalMember("cloudLegacy") {
             it.findMethod {
                 searchPackages("com.xiaomi.camera")
                 matcher {
@@ -61,11 +61,11 @@ object CloudWatermark : BaseHook() {
                     returnType = "boolean"
                 }
             }.single()
-        } as Method?
+        }
     }
-    private val cloudMethod by lazy {
-        // 仅支持 6.3 及以上版本，用于强制获取云下发的新水印内容
-        requiredMember("cloud") {
+    private val cloudMethod by lazy<Method?> {
+        // 6.3 起的机型判断入口。6.6、6.7 上实际匹配到滤镜判断，不能据此认定完整水印效果。
+        optionalMember("cloudDevice") {
             it.findMethod {
                 searchPackages("com.xiaomi.camera")
                 matcher {
@@ -74,12 +74,12 @@ object CloudWatermark : BaseHook() {
                     modifiers = Modifier.FINAL
                 }
             }.single()
-        } as Method?
+        }
     }
 
-    private val cloudDelete by lazy {
-        // 仅支持 6.2 及以上版本，用于阻止删除已有的水印内容
-        requiredMember("deleteCloud") {
+    private val cloudDelete by lazy<Method?> {
+        // 6.2 起部分版本具有清理入口，保留已有水印时才需要该匹配。
+        optionalMember("deleteCloud") {
             it.findClass {
                 matcher {
                     addUsingString("watermark_enable", StringMatchType.Equals)
@@ -91,20 +91,19 @@ object CloudWatermark : BaseHook() {
                     returnType = "void"
                 }
             }.single()
-        } as Method?
+        }
     }
 
     override fun init() {
-        runCatching {
-            cloudMethod?.createHook {
-                returnConstant(true)
+        val check = cloudCheck
+        if (check != null) {
+            runCatching {
+                check.createHook {
+                    returnConstant(true)
+                }
+            }.onFailure {
+                XposedLog.w(TAG, packageName, "相机水印判断入口注册失败", it)
             }
-        }.recoverCatching {
-            cloudOld?.createHook {
-                returnConstant(true)
-            }
-        }.onFailure {
-            XposedLog.d(TAG, packageName, "maybe not support this version")
         }
 
         runCatching {
@@ -114,17 +113,15 @@ object CloudWatermark : BaseHook() {
                 }
             }
         }.onFailure {
-            XposedLog.w(TAG, packageName, "hook deleteCloud failed, maybe not support this version")
+            XposedLog.w(TAG, packageName, "相机水印清理入口注册失败", it)
         }
 
         JSONObject::class.java.findMethod {
             name("optJSONObject")
         }.createHook {
             before {
-                // 忽略时间和机型限制
-                val limitation = it.args[0] as String
-                if (limitation.contains("limitation")) {
-                    XposedLog.d(TAG, packageName, "block limitation optJSONObject")
+                // 6.6 与 6.7 相机按完整键名读取水印限制。近似名称可能属于其他配置，须原样保留。
+                if ("limitation" == it.args.firstOrNull()) {
                     it.result = null
                 }
             }

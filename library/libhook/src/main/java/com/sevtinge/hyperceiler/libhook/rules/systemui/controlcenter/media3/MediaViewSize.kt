@@ -130,7 +130,9 @@ object MediaViewSize : BaseHook() {
                         .map { requiredField(holder, it, TextView::class.java) },
                     floatArrayOf(readSize(prefix + "_title_size", 180, 120..360),
                         readSize(prefix + "_artist_size", 120, 80..240), time, time))
-                val update = requiredVoidMethod(owner, if (island) "resetPlayerHolder" else "updateLayout\$1")
+                val update = checkNotNull(MediaLayoutTargetsOS4.holderUpdate(owner, island)) {
+                    "Missing or ambiguous media layout update for ${owner.name}"
+                }.apply { isAccessible = true }
                 val configuration = requiredClass(owner.name + "\$configurationCallback\$1")
                 val controller = requiredField(configuration, "this\$0", owner)
                 val fontScale = requiredVoidMethod(configuration, "onDensityOrFontScaleChanged")

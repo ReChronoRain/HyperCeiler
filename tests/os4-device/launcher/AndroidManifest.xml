@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.hyperceiler.tests.launcher">
+    <uses-sdk android:minSdkVersion="35" android:targetSdkVersion="37" />
+    <instrumentation android:name=".Inspect" android:targetPackage="org.hyperceiler.tests.launcher"/>
+    <application android:label="HyperCeiler workspace measurement" android:allowBackup="false" />
+</manifest>

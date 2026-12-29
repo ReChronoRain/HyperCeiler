@@ -31,10 +31,6 @@ import java.lang.reflect.Field
 
 // from YunZiA
 object CCGridForHyperOSKt {
-    private val radius by lazy {
-        PrefsBridge.getInt("system_ui_control_center_rounded_rect_radius", 72).toFloat()
-    }
-
     private fun applyCornerRadius(drawable: Drawable?, cornerRadius: Float): Drawable? {
         if (drawable == null) return null
         var current: Drawable? = drawable
@@ -53,8 +49,10 @@ object CCGridForHyperOSKt {
 
     fun initCCGridForHyperOS(classLoader: ClassLoader?) {
         val loader = classLoader ?: return
-        val targetRadius = radius
+        val targetRadius = PrefsBridge.getInt("system_ui_control_center_rounded_rect_radius", 72).toFloat()
         val iconViewClass = loadClass("miui.systemui.controlcenter.qs.tileview.QSTileItemIconView", loader)
+        // OS4's blended background skips both drawable setters and the corner radius.
+        QSPluginColors.installShape(iconViewClass)
         val stateClass = runCatching {
             loadClass("com.android.systemui.plugins.qs.QSTile\$State", loader)
         }.getOrNull()

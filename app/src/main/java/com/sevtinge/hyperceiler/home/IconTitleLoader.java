@@ -47,7 +47,11 @@ public class IconTitleLoader {
      * 图标缓存按包名和尺寸区分，避免不同列表互相串尺寸。
      */
     public static AppInfo getCached(Context context, String pkg, int iconSizePx) {
-        CharSequence label = sLabelCache.get(buildLabelCacheKey(pkg, getLocaleTag(context)));
+        return getCached(context, pkg, iconSizePx, getLocaleTag(context));
+    }
+
+    private static AppInfo getCached(Context context, String pkg, int iconSizePx, String localeTag) {
+        CharSequence label = sLabelCache.get(buildLabelCacheKey(pkg, localeTag));
         Drawable icon = AppIconCache.getCached(context, pkg, iconSizePx);
         Boolean runtime = sRuntimeCache.get(pkg);
         if (label == null || icon == null || runtime == null) {
@@ -62,7 +66,8 @@ public class IconTitleLoader {
         Locale locale = getLocaleSnapshot(labelContext);
         String localeTag = locale.toLanguageTag();
         int generation = sLabelCacheGeneration.get();
-        AppInfo cached = getCached(labelContext, pkg, iconSizePx);
+        // 同一次加载使用同一份语言快照，后续请求仍重新读取应用语言。
+        AppInfo cached = getCached(labelContext, pkg, iconSizePx, localeTag);
         if (cached != null) {
             callback.onReady(cached);
             return;

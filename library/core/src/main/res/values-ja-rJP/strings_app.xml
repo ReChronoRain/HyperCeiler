@@ -1550,7 +1550,7 @@
     <string name="various_background_color">背景の色</string>
     <string name="various_dialog_window_blur_title">ぼかし</string>
     <string name="various_dialog_gravity">ポップアップウィンドウの位置</string>
-    <string name="various_dialog_margin_horizontal">ウィンドウを縦方向の余白にポップアップ</string>
+    <string name="various_dialog_margin_horizontal">ダイアログの左右の余白</string>
     <string name="various_dialog_margin_horizontal_desc">ポップアップウィンドウから画面の側面までの距離</string>
     <string name="various_dialog_margin_bottom">ウィンドウを下部の余白にポップアップ</string>
     <string name="various_dialog_margin_bottom_desc">ポップアップウィンドウから画面下部までの距離</string>

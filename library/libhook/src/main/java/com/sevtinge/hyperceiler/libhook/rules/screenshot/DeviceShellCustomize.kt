@@ -19,30 +19,50 @@
 package com.sevtinge.hyperceiler.libhook.rules.screenshot
 
 import android.os.Build
+import com.sevtinge.hyperceiler.common.log.XposedLog
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
-import io.github.lingqiqi5211.ezhooktool.core.findMethod
+import com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreHyperOSVersion
 import io.github.lingqiqi5211.ezhooktool.core.java.Fields
+import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createAfterHook
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createHook
+import java.lang.reflect.Modifier
 
 object DeviceShellCustomize : BaseHook() {
-     private lateinit var device: String
-     private val deviceS by lazy {
-         PrefsBridge.getString("screenshot_device_customize", "")
-     }
+    private const val FETCHER = "com.miui.gallery.editor.photo.screen.shell.res.ShellResourceFetcher"
 
-     override fun init() {
-         findClass("com.miui.gallery.editor.photo.screen.shell.res.ShellResourceFetcher").findMethod { name("getResId") }.createHook {
-                 before {
-                     if (!this@DeviceShellCustomize::device.isInitialized) {
-                         device = Build.DEVICE
-                     }
-                     Fields.setStaticObjectField(findClass("android.os.Build"), "DEVICE", deviceS)
-                 }
+    override fun init() {
+        val owner = findClassIfExists(FETCHER) ?: return
+        // OS4 has both getResId() and getResId(String). Only the former is the
+        // public entry point shared by preview, download and material lookup.
+        val target = owner.getDeclaredMethod("getResId")
+        if (!Modifier.isStatic(target.modifiers) || target.returnType != Long::class.javaPrimitiveType) return
+        if (isMoreHyperOSVersion(4f)) {
+            val resources = try {
+                owner.getDeclaredField("sResIdMap").apply { isAccessible = true }
+            } catch (failure: ReflectiveOperationException) {
+                XposedLog.w(TAG, "No screenshot shell map, retaining stock shell", failure)
+                return
+            }
+            if (!Modifier.isStatic(resources.modifiers) || !Map::class.java.isAssignableFrom(resources.type)) return
+            target.createAfterHook { param ->
+                if (param.hasThrowable || param.isSkipped) return@createAfterHook
+                val key = PrefsBridge.getString("screenshot_device_customize", "").trim()
+                if (key.isEmpty()) return@createAfterHook
+                // The String overload prefers a cloud ID for the physical device
+                // even when given a different key. Use the ROM's exact color key.
+                val shells = resources.get(null) as? Map<*, *> ?: return@createAfterHook
+                val id = shells[key] as? Long ?: return@createAfterHook
+                if (id > 0) param.result = id
+            }
+            return
+        }
 
-                 after {
-                     Fields.setStaticObjectField(findClass("android.os.Build"), "DEVICE", device)
-                 }
-             }
-     }
+        val device = Build.DEVICE
+        val selected = PrefsBridge.getString("screenshot_device_customize", "")
+        target.createHook {
+            before { Fields.setStaticObjectField(findClass("android.os.Build"), "DEVICE", selected) }
+            after { Fields.setStaticObjectField(findClass("android.os.Build"), "DEVICE", device) }
+        }
+    }
 }

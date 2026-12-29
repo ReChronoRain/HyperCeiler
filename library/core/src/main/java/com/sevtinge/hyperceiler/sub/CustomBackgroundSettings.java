@@ -34,6 +34,9 @@ import fan.preference.SeekBarPreferenceCompat;
 
 public class CustomBackgroundSettings extends SettingsPreferenceFragment implements Preference.OnPreferenceChangeListener {
 
+    // Match BlurUtils.setKey when no background color has been saved yet.
+    private static final int DEFAULT_BACKGROUND_COLOR = 0x7DFFFFFF;
+
     private String mCustomBackgroundEnabledKey;
     private String mColorKey;
     private String mCornerRadiusKey;
@@ -58,19 +61,17 @@ public class CustomBackgroundSettings extends SettingsPreferenceFragment impleme
     public void initPrefs() {
         Bundle args = getArguments();
 
-        if (args != null) {
-            String mKey = args.getString("key");
-
-            mCustomBackgroundEnabledKey = mKey + "_custom_enable";
-
-            mColorKey = mKey + "_color";
-            mCornerRadiusKey = mKey + "_corner_radius";
-
-            mBlurEnabledKey = mKey + "_blur_enabled";
-            mBlurRadiusKey = mKey + "_blur_radius";
-        } else {
+        String key = args == null ? null : args.getString("key");
+        if (key == null || key.trim().isEmpty()) {
             finish();
+            return;
         }
+
+        mCustomBackgroundEnabledKey = key + "_custom_enable";
+        mColorKey = key + "_color";
+        mCornerRadiusKey = key + "_corner_radius";
+        mBlurEnabledKey = key + "_blur_enabled";
+        mBlurRadiusKey = key + "_blur_radius";
 
         mCustomEnabledPreference = findPreference("prefs_key_custom_background_enabled");
 
@@ -94,7 +95,8 @@ public class CustomBackgroundSettings extends SettingsPreferenceFragment impleme
 
     private void loadData() {
         mCustomEnabledPreference.setChecked(isCustomEnabled());
-        mColorPickerPreference.setColor(getColor(-1));
+        mColorPickerPreference.setColor(hasKey(mColorKey)
+            ? PrefsBridge.getInt(mColorKey, DEFAULT_BACKGROUND_COLOR) : DEFAULT_BACKGROUND_COLOR);
         mCornerRadiusPreference.setCurrentValue(getSeekBarValue(mCornerRadiusKey, 18));
         mBlurEnabledPreference.setChecked(isBackgroundBlurEnabled());
         mBlurRadiusPreference.setCurrentValue(getSeekBarValue(mBlurRadiusKey, 60));
@@ -102,14 +104,6 @@ public class CustomBackgroundSettings extends SettingsPreferenceFragment impleme
 
     private boolean isCustomEnabled() {
         return hasKey(mCustomBackgroundEnabledKey) && PrefsBridge.getBoolean(mCustomBackgroundEnabledKey, false);
-    }
-
-    private void setColor() {
-        mColorPickerPreference.setColor(getColor(2113929215));
-    }
-
-    private int getColor(int defValue) {
-        return hasKey(mColorKey) ? PrefsBridge.getInt(mColorKey, defValue) : defValue;
     }
 
     private boolean isBackgroundBlurEnabled() {

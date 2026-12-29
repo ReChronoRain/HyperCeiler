@@ -129,14 +129,20 @@ public class WidgetBlurOpt extends BaseHook {
         if (cached != null && cached.nightMode == nightMode) {
             return cached;
         }
-        Resources modRes = AppsTool.getModuleRes(context);
-        if (modRes == null) return null;
-        CachedColors resolved = new CachedColors(
-                nightMode,
-                modRes.getColor(R.color.pa_widget_blur_color_linear_light, null),
-                modRes.getColor(R.color.pa_widget_blur_color_lab, null),
-                modRes.getColor(R.color.pa_widget_blur_color_src_over, null)
-        );
+        CachedColors resolved;
+        try {
+            Resources modRes = AppsTool.getModuleRes(context);
+            if (modRes == null) return null;
+            resolved = new CachedColors(
+                    nightMode,
+                    modRes.getColor(R.color.pa_widget_blur_color_linear_light, null),
+                    modRes.getColor(R.color.pa_widget_blur_color_lab, null),
+                    modRes.getColor(R.color.pa_widget_blur_color_src_over, null)
+            );
+        } catch (Resources.NotFoundException ignored) {
+            // 模块颜色暂不可用时保留宿主配色，下一次绘制再尝试读取。
+            return null;
+        }
         mCachedColors = resolved;
         return resolved;
     }

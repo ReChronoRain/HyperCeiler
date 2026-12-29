@@ -55,8 +55,59 @@ inline bool big_folder_late_error(const std::vector<uint32_t>& b,int64_t at){
     return size_t(at)+2<b.size()&&(b[at]&0xffc003ff)==0x91400369
         &&(b[at+1]&0xffc003ff)==0xf9400129&&dart_is_bl(b[at+2]);
 }
+// Some launchers put the five hotseat comparisons in a separate getter.
+// The check, the subsequent write and the size consumer must agree about
+// the strategy's flag and the controller's FolderInfo and container fields.
+struct BigFolderDockGetter {
+    uint32_t check_va=0, getter_va=0;
+    home_dynamic::Body words;
+};
+// A read-only symbol root, never a splice. Unlike a normal Dart function,
+// only the late-initialization failure path establishes a frame. Validate the
+// complete leaf in both the symbol registry and the field/call-site proof.
+inline bool big_folder_hotseat_leaf(const home_dynamic::Body& g,int& info,int& type) {
+    using namespace home_dynamic;
+    if(g.size()!=27||!dart_ldur_w(g[0],1,2,&info)||!field(info)||info<7
+        ||g[1]!=0x8b1c8042u||g[2]!=0xf9402370u||g[3]!=0x6b10005fu
+        ||big_folder_cond_target(g[4],4,0)!=22||!dart_ldur_x(g[5],2,1,&type)||!field(type)||type<7
+        ||g[22]!=0xa9bf79fdu||g[23]!=0xaa0f03fdu||(g[24]&0xffc003ffu)!=0x91400369u
+        ||(g[25]&0xffc003ffu)!=0xf9400129u||!dart_is_bl(g[26]))return false;
+    constexpr uint32_t classify[]={0xb101943f,0x540000e0,0xb101983f,0x540000a0,
+        0xb1019c3f,0x54000060,0xb101a43f,0x54000061,0x910082c0,0x14000006,
+        0xb101a83f,0x910082d0,0x9100c2d1,0x9a910202,0xaa0203e0,0xd65f03c0};
+    return std::equal(std::begin(classify),std::end(classify),g.begin()+6);
+}
+inline bool big_folder_dock_getter(const home_dynamic::Body& check,const home_dynamic::Body& size,
+    const BigFolderDockGetter& source,int& flag,int& info) {
+    using namespace home_dynamic;
+    int32_t type=0,size_type=0,receiver=0;
+    if(!source.check_va||!source.getter_va||check.size()<92||size.size()<10
+        ||!receiver_slot(check,1,receiver)||!big_folder_hotseat_leaf(source.words,info,type)
+        ||!dart_ldur_x(size[9],0,2,&size_type)||size_type!=type)return false;
+    unsigned calls=0;
+    for(size_t i=0;i<check.size();++i)
+        if(dart_call_to(check[i],source.check_va+uint32_t(i*4),source.getter_va)){
+            if(i!=15&&i!=37&&i!=58)return false;
+            ++calls;
+        }
+    const auto& b=check;
+    if(calls!=3||b[3]!=0xaa0103e0u||!stx(b[4],29,1)||imm9(b[4])!=receiver
+        ||!movz(b[5],17)||!field(zimm(b[5]))||b[6]!=0xb8716801u||b[7]!=0x8b1c8021u
+        ||b[8]!=0xf9402370u||b[9]!=0x6b10003fu||big_folder_cond_target(b[10],10,0)!=89
+        ||!big_folder_late_error(b,89)||!dart_ldur_w(b[11],1,2,&flag)||!field(flag)
+        ||b[12]!=0x8b1c8042u||b[13]!=0xaa0003e1u||!stx(b[14],29,2)
+        ||!frame_slot(b,imm9(b[14]))||imm9(b[14])==receiver||b[16]!=0xaa0003e1u
+        ||!ldx(b[17],29,0)||imm9(b[17])!=imm9(b[14])||b[18]!=0x6b01001fu
+        ||big_folder_cond_target(b[19],19,0)!=85||b[85]!=0xaa1603e0u
+        ||b[86]!=0xaa1d03efu||b[87]!=0xa8c179fdu||b[88]!=0xd65f03c0u)return false;
+    return ldx(b[36],29,1)&&imm9(b[36])==receiver&&ldx(b[52],29,0)&&imm9(b[52])==receiver
+        &&b[53]==b[5]&&b[54]==0xb8716802u&&b[55]==0x8b1c8042u&&b[56]==0xaa0003e1u
+        &&b[57]==b[14]&&b[59]==b[16]&&b[60]==b[17]&&mem(b[61],0xb8000000u,0,1)
+        &&imm9(b[61])==flag&&b[62]==b[52]&&b[63]==b[5]&&b[64]==b[6]&&b[65]==b[7];
+}
 inline bool big_folder_size_sites(const std::array<std::vector<uint32_t>,5>& b,
-    const std::vector<uint32_t>& check, const GridFieldOffsets& f, BigFolderSizeSites& out) {
+    const std::vector<uint32_t>& check, const GridFieldOffsets& f, BigFolderSizeSites& out,
+    const BigFolderDockGetter* getter=nullptr) {
     out={}; if(!f.usable())return false;
     // Producer, padding consumer, close-animation size consumer, currentConfig, Rx.value.
     using namespace home_dynamic;
@@ -159,6 +210,12 @@ inline bool big_folder_size_sites(const std::array<std::vector<uint32_t>,5>& b,
             &&check[done+2]==0xa8c179fd&&check[done+3]==0xd65f03c0;
         if(match){out.hotseat=hotseat;compare_info=info;++dock_hits;}
     }
+    if(getter) {
+        int flag=0,info=0;
+        if(big_folder_dock_getter(check,b[2],*getter,flag,info)){
+            out.hotseat=flag;compare_info=info;++dock_hits;
+        }
+    }
     if(dock_hits!=1||out.hotseat<=0)return false;
     // FolderInfo and spans are read by this SAME size consumer.
     n=0;
@@ -175,6 +232,55 @@ inline bool big_folder_size_sites(const std::array<std::vector<uint32_t>,5>& b,
     const unsigned owners[]={0,1,1,2,2};
     for(unsigned i=0;i<5;++i)if(!big_folder_window(b[owners[i]],out.site[i]))return false;
     return true;
+}
+// The newer folderIconSize inlines currentConfig. Match its complete cached
+// and uncached controller lookup, including relocated init/find calls. Both
+// axes must select the same Rx field and invoke the original value getter.
+inline bool big_folder_inline_config(const std::array<home_dynamic::Body,5>& b,
+    const uint32_t va[5],const BigFolderSizeSites& f,unsigned axis) {
+    using namespace home_dynamic;
+    const auto& size=b[2];const auto& root=b[3];
+    if(axis>1||root.size()!=25||root[5]!=0x6b16001fu||root[6]!=0x540001a1u
+        ||!dart_call_to(root[21],va[3]+84,va[4])||f.site[3+axis]%4)return false;
+    const size_t at=f.site[3+axis]/4;
+    if(at<25+axis||at+9>=size.size())return false;
+    const auto start=at-25-axis;
+    for(unsigned i=0;i<16;++i) {
+        if(i==3) {if(size[start+i]!=0x540001e1u)return false;continue;}
+        uint32_t expected=0;
+        if(target(root[3+i],va[3]+(3+i)*4,expected)){
+            if(!dart_call_to(size[start+i],va[2]+uint32_t((start+i)*4),expected))return false;
+        }else if(root[3+i]!=size[start+i])return false;
+    }
+    const auto width=f.site[3]/4;
+    if(width+9>=size.size()||!std_(size[width+9],29,3)
+        ||!frame_slot(size,imm9(size[width+9])))return false;
+    return size[start+16]==0xaa0003e1u&&size[start+17]==0x14000002u&&size[start+18]==0xaa0003e1u
+        &&ldx(size[start+19],29,0)&&imm9(size[start+19])==f.receiver[2]
+        &&ldd(size[start+20],29,0)&&imm9(size[start+20])==f.size_edit
+        &&(!axis||(ldd(size[start+21],29,1)&&imm9(size[start+21])==imm9(size[width+9])))
+        &&ldw(size[at-4],1,2)&&imm9(size[at-4])==f.config_rx
+        &&size[at-3]==0x8b1c8042u&&size[at-2]==0xaa0203e1u
+        &&dart_call_to(size[at-1],va[2]+uint32_t((at-1)*4),va[4])
+        &&ldw(size[at+4],0,1)&&imm9(size[at+4])==f.folder_info&&size[at+5]==0x8b1c8021u
+        &&ldx(size[at+6],1,axis?0:2)&&imm9(size[at+6])==(axis?f.span_y:f.span_x);
+}
+inline bool big_folder_callers(const std::array<home_dynamic::Body,5>& b,
+    const uint32_t va[5],const BigFolderSizeSites& f) {
+    unsigned inlined=0;
+    for(unsigned i=1;i<5;++i) {
+        const unsigned owner=i<=2?1:2;
+        const uint32_t off=f.site[i];
+        if(off<4||off%4||off/4>=b[owner].size())return false;
+        if(dart_call_to(b[owner][off/4-1],va[owner]+off-4,va[3]))continue;
+        if(owner!=2||!big_folder_inline_config(b,va,f,i-3))return false;
+        ++inlined;
+    }
+    unsigned rx_calls=0,base_calls=0;
+    for(size_t i=0;i<b[3].size();++i)rx_calls+=dart_call_to(b[3][i],va[3]+uint32_t(i*4),va[4]);
+    for(size_t i=0;i<b[0].size();++i)base_calls+=dart_call_to(b[0][i],va[0]+uint32_t(i*4),va[1]);
+    return (inlined==0||inlined==2)&&rx_calls==1&&base_calls==1&&f.base_return>=4
+        &&f.base_return/4<=b[0].size()&&dart_call_to(b[0][f.base_return/4-1],va[0]+f.base_return-4,va[1]);
 }
 // The background producer deliberately keeps its original boxed width immutable.
 // Both preview helpers still unbox that root, so scale their local arithmetic too.

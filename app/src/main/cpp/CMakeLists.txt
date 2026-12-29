@@ -65,6 +65,13 @@ target_sources(HyperCeilerNative PRIVATE targets/home/home_layout_config.cpp
     targets/home/home_layout_dart_arm64.S
     targets/home/home_back_gesture_arm64.S)
 
+# The first workspace layout needs both executable discovery and the
+# runtime mapping checks. Optimize both cold paths and retain debug symbols.
+if(NOT HYPERCEILER_HYOS_BACKEND)
+    set_property(SOURCE targets/home/home_layout_hooks.cpp targets/home/dock_native_hooks.cpp APPEND PROPERTY
+        COMPILE_OPTIONS "$<$<CONFIG:Debug>:-O2>")
+endif()
+
 # Launcher tweaks: the sign- and symbol-table-driven plan/apply path for the grid,
 # icon-size and recents-clear features. Its files are third-party (Apache-2.0) and keep
 # their own headers; the resolver locates every site from the image's own symbol table or
@@ -98,6 +105,13 @@ file(GLOB HYPERCEILER_TWEAKS_SOURCES
 set_source_files_properties(${HYPERCEILER_TWEAKS_SOURCES} PROPERTIES
     COMPILE_OPTIONS "-Wno-everything;-Wnon-pod-varargs;-Wformat;-Werror=format-security")
 
+# Both desktop inventories validate every mapping before the first layout.
+# Append after the third-party warning list so its options remain in force.
+if(NOT HYPERCEILER_HYOS_BACKEND)
+    set_property(SOURCE ${HYPERCEILER_TWEAKS_DIR}/image.cpp APPEND PROPERTY
+        COMPILE_OPTIONS "$<$<CONFIG:Debug>:-O2>")
+endif()
+
 option(HYPERCEILER_DOCK_NATIVE_MOTION "Dynamically resolve OS4 native recents animation" ON)
 if(HYPERCEILER_DOCK_NATIVE_MOTION)
     target_sources(HyperCeilerNative PRIVATE
@@ -127,4 +141,12 @@ if(NOT HYPERCEILER_HYOS_BACKEND)
     target_compile_features(HyperCeilerAmbientOS4 PRIVATE cxx_std_20)
     target_compile_options(HyperCeilerAmbientOS4 PRIVATE -Wall -Wextra -Werror -fvisibility=hidden)
     target_link_libraries(HyperCeilerAmbientOS4 PRIVATE dl log)
+
+    # 仅压缩应用内的两份调试库。保留汇编、独立后端和发布版的参数，单独指定的热点优化仍优先。
+    if(ANDROID AND ANDROID_ABI STREQUAL "arm64-v8a" AND ANDROID_NATIVE_API_LEVEL GREATER_EQUAL 35)
+        foreach(target IN ITEMS HyperCeilerNative HyperCeilerAmbientOS4)
+            target_compile_options(${target} PRIVATE "$<$<AND:$<CONFIG:Debug>,$<COMPILE_LANGUAGE:CXX>>:-Os>")
+            target_link_options(${target} PRIVATE "$<$<CONFIG:Debug>:-Wl,--pack-dyn-relocs=android+relr>")
+        endforeach()
+    endif()
 endif()

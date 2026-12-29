@@ -49,7 +49,9 @@ public class VariousSystemApps extends BaseLoad {
     }
 
     private boolean isMiuiDialogCustom() {
-        return PrefsBridge.getStringAsInt("various_dialog_gravity", 0) != 0 && isMiuiApps;
+        return isMiuiApps && (PrefsBridge.getStringAsInt("various_dialog_gravity", 0) != 0
+            || PrefsBridge.getBoolean("various_dialog_window_blur")
+            || DialogCustom.hasCustomBackground());
     }
 
     private boolean isCollapseMiuiTitleApps() {

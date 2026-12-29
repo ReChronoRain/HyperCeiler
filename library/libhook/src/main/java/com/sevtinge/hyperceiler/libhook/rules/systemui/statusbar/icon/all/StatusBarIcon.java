@@ -20,22 +20,44 @@ package com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.icon.all;
 
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
 import com.sevtinge.hyperceiler.libhook.base.BaseHook;
+import com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper;
 
+import java.util.ArrayList;
+import java.util.LinkedList;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 public class StatusBarIcon extends BaseHook {
 
     @Override
     public void init() {
-        // from XiaomiHelper with GPL3
-        Class<?> mMiuiIconManagerUtils = findClassIfExists("com.android.systemui.statusbar.phone.MiuiIconManagerUtils");
-        List<String> statusBarList = (List<String>) com.sevtinge.hyperceiler.libhook.base.BaseHook.getStaticObjectField(mMiuiIconManagerUtils, "RIGHT_BLOCK_LIST");
-        List<String> ctrlCenterList = (List<String>) com.sevtinge.hyperceiler.libhook.base.BaseHook.getStaticObjectField(mMiuiIconManagerUtils, "CONTROL_CENTER_BLOCK_LIST");
-
-        hyperIconShowManager(statusBarList, ctrlCenterList, mMiuiIconManagerUtils);
+        Class<?> manager = findClassIfExists("com.android.systemui.statusbar.phone.MiuiIconManagerUtils");
+        if (manager == null) return;
+        boolean os4 = DeviceHelper.System.isMoreHyperOSVersion(4f);
+        List<String> status = blockList(manager, "RIGHT_BLOCK_LIST", os4);
+        List<String> control = blockList(manager, "CONTROL_CENTER_BLOCK_LIST", os4);
+        if (status == null || control == null || status == control) return;
+        hyperIconShowManager(status, control, os4);
     }
 
-    private void hyperIconShowManager(List<String> statusBarList, List<String> ctrlCenterList, Class<?> mMiuiIconManagerUtils) {
+    @SuppressWarnings("unchecked")
+    private static List<String> blockList(Class<?> manager, String name, boolean os4) {
+        Object value;
+        try {
+            value = getStaticObjectField(manager, name);
+        } catch (NoSuchFieldError | RuntimeException unavailable) {
+            return null;
+        }
+        if (!(value instanceof List<?> slots)) return null;
+        // Validate both mutable OS4 lists before changing either one. Some views
+        // expose read-only wrappers over the manager's actual lists.
+        if (os4 && !(slots instanceof ArrayList<?> || slots instanceof LinkedList<?>
+            || slots instanceof CopyOnWriteArrayList<?>)) return null;
+        for (Object slot : slots) if (!(slot instanceof String)) return null;
+        return (List<String>) slots;
+    }
+
+    private void hyperIconShowManager(List<String> statusBarList, List<String> ctrlCenterList, boolean os4) {
         setIcon(PrefsBridge.getStringAsInt("system_ui_status_bar_icon_vpn", 0), "vpn", statusBarList, ctrlCenterList);
         setIcon(PrefsBridge.getStringAsInt("system_ui_status_bar_icon_alarm_clock", 0), "alarm_clock", statusBarList, ctrlCenterList);
         setIcon(PrefsBridge.getStringAsInt("system_ui_status_bar_icon_nfc", 0), "nfc", statusBarList, ctrlCenterList);
@@ -45,7 +67,16 @@ public class StatusBarIcon extends BaseHook {
         setIcon(PrefsBridge.getStringAsInt("system_ui_status_bar_icon_wifi", 0), "demo_wifi", statusBarList, ctrlCenterList);
         setIcon(PrefsBridge.getStringAsInt("system_ui_status_bar_icon_airplane", 0), "airplane", statusBarList, ctrlCenterList);
         setIcon(PrefsBridge.getStringAsInt("system_ui_status_bar_icon_location", 0), "location", statusBarList, ctrlCenterList);
-        setIcon(PrefsBridge.getStringAsInt("system_ui_status_bar_icon_mic", 0), "speakerphone", statusBarList, ctrlCenterList);
+        int microphoneMode = PrefsBridge.getStringAsInt("system_ui_status_bar_icon_mic", 0);
+        if (microphoneMode != 0) {
+            // MiuiPhoneStatusBarPolicy uses "micphone" for an external microphone plug.
+            // This slot is independent of the speakerphone and sensor privacy indicators.
+            if (!os4) {
+                setIcon(microphoneMode, "speakerphone", statusBarList, ctrlCenterList);
+            } else if (statusBarList.contains("micphone") || ctrlCenterList.contains("micphone")) {
+                setIcon(microphoneMode, "micphone", statusBarList, ctrlCenterList);
+            }
+        }
         setIcon(PrefsBridge.getStringAsInt("system_ui_status_bar_icon_hotspot", 0), "hotspot", statusBarList, ctrlCenterList);
         setIcon(PrefsBridge.getStringAsInt("system_ui_status_bar_icon_headset", 0), "headset", statusBarList, ctrlCenterList);
         setIcon(PrefsBridge.getStringAsInt("system_ui_status_bar_icon_bluetooth", 0), "bluetooth", statusBarList, ctrlCenterList);

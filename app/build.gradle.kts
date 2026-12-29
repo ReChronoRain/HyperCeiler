@@ -91,7 +91,11 @@ android {
     }
 
     androidResources {
-        additionalParameters += listOf("--allow-reserved-package-id", "--package-id", "0x36")
+        // 最低系统版本为 Android 15，可使用稀疏索引与紧凑条目。保留动态查找所需的名称和资源编号。
+        additionalParameters += listOf(
+            "--allow-reserved-package-id", "--package-id", "0x36",
+            "--enable-sparse-encoding", "--enable-compact-entries"
+        )
     }
 
     packaging {
@@ -217,7 +221,7 @@ kotlin.jvmToolchain(25)
 dependencies {
     implementation(libs.libsu.service)
     implementation(libs.viewpager2)
-    implementation(libs.expansion)
+    // 扩展库已由基础模块公开提供，重复引入会重新打包其未使用的归档库。
     implementation(projects.library.core)
     implementation(projects.library.common)
 

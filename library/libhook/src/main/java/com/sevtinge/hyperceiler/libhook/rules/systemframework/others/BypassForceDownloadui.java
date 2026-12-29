@@ -19,7 +19,6 @@
 package com.sevtinge.hyperceiler.libhook.rules.systemframework.others;
 
 import android.content.Intent;
-import android.util.Log;
 
 import com.sevtinge.hyperceiler.common.log.XposedLog;
 import com.sevtinge.hyperceiler.libhook.base.BaseHook;
@@ -41,56 +40,29 @@ public class BypassForceDownloadui extends BaseHook {
 
     @Override
     public void init() {
-
-        try {
-            Class<?> ascClass = findClassIfExists("com.android.server.wm.ActivityStartController");
-            if (ascClass == null) {
-                XposedLog.w(TAG, getPackageName(), "Class not found: com.android.server.wm.ActivityStartController");
-                return;
-            }
-
-            List<XposedInterface.HookHandle> handles = hookAllMethods(ascClass, "startActivityInPackage", new IMethodHook() {
-                @Override
-                public void before(HookParam param) {
-                    try {
-                        Object[] args = param.getArgs();
-                        int intentIndex = findIntentArgIndex(args);
-                        if (intentIndex < 0) return;
-
-                        Intent intent = (Intent) args[intentIndex];
-                        if (intent == null) return;
-
-                        // 注意：该 hook 同样处于系统层 startActivity 拦截链路，范围较大，必须严格限制到 VIEW_DOWNLOADS 场景。
-                        // 这样可以降低与应用商店相关 hook 在同一调用链上互相影响的概率。
-                        if (Intent.ACTION_CHOOSER.equals(intent.getAction())) return;
-                        if (!ACTION_VIEW_DOWNLOADS.equals(intent.getAction())) return;
-
-                        intent.setPackage(null); // 移除指定包名，如果不移除 documentsui 也会强制跳到 downloads.ui
-                        args[intentIndex] = Intent.createChooser(intent, null);
-                        XposedLog.d(TAG, getPackageName(), "Forced chooser for android.intent.action.VIEW_DOWNLOADS");
-                    } catch (Throwable t) {
-                        XposedLog.w(TAG, getPackageName(), "Error - " + Log.getStackTraceString(t));
+        Class<?> controller = findClassIfExists("com.android.server.wm.ActivityStartController");
+        if (controller == null) return;
+        List<XposedInterface.HookHandle> handles = hookAllMethods(controller, "startActivityInPackage", new IMethodHook() {
+            @Override
+            public void before(HookParam param) {
+                Object[] args = param.getArgs();
+                for (int i = 0; i < args.length; i++) {
+                    if (args[i] instanceof Intent input) {
+                        if (!ACTION_VIEW_DOWNLOADS.equals(input.getAction())) return;
+                        try {
+                            // 只解除下载选择器内部副本的包名限制。原请求及其显式组件仍归调用方所有。
+                            Intent target = new Intent(input).setPackage(null);
+                            args[i] = Intent.createChooser(target, null);
+                        } catch (RuntimeException ignored) {
+                            // 无法复制请求时保留原下载入口。
+                        }
+                        return;
                     }
                 }
-            });
-            if (handles == null || handles.isEmpty()) {
-                XposedLog.w(TAG, getPackageName(), "No startActivityInPackage overload hooked");
-            } else {
-                XposedLog.d(TAG, getPackageName(), "Hooked startActivityInPackage overloads: " + handles.size());
             }
-
-        } catch (Throwable t) {
-            XposedLog.w(TAG, getPackageName(), "Failed to hook -  " + Log.getStackTraceString(t));
-
+        });
+        if (handles == null || handles.isEmpty()) {
+            XposedLog.w(TAG, getPackageName(), "未找到下载选择入口");
         }
-
-    }
-
-    private static int findIntentArgIndex(Object[] args) {
-        if (args == null) return -1;
-        for (int i = 0; i < args.length; i++) {
-            if (args[i] instanceof Intent) return i;
-        }
-        return -1;
     }
 }

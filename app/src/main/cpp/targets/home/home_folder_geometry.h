@@ -36,7 +36,8 @@ inline constexpr FolderGeometrySite kFolderGeometrySites[] = {
 // lifetimes must agree. Heap fields and pool immediates are decoded below.
 enum FolderCall : uint32_t {
     kFolderConfigCall=0xffff0000u, kFolderFindCall, kFolderTransformCall,
-    kFolderRxCall, kFolderRtlCall, kFolderOffsetCall, kFolderInitCall, kFolderThrowCall
+    kFolderRxCall, kFolderRtlCall, kFolderOffsetCall, kFolderInitCall, kFolderThrowCall,
+    kFolderPaddingCall
 };
 inline constexpr uint32_t kFolderPositionProfile[] = {
     0xa9bf79fd, 0xaa0f03fd, 0xd100c1ef, 0xaa0103e0, 0xf81f83a1, 0xaa0303e1,
@@ -94,15 +95,51 @@ inline constexpr uint32_t kFolderPreviewProfile[] = {
     kFolderThrowCall,
 };
 
+// In the extracted-padding variant both owners inline the first two
+// currentConfig calls and delegate the third origin load to the same
+// verified getter as the drag landing. Retain the original tail profiles.
+template<size_t N>
+constexpr auto folder_padding_profile(const uint32_t (&ref)[N]) {
+    std::array<uint32_t,N+27> result{};
+    constexpr uint32_t current[]={
+        0xf9403f40,0xf9538800,0x6b16001f,0x540001a1,0xf9403f40,0xf94e6800,
+        0xf9402370,0x6b10001f,0x54000061,0xf97c0362,kFolderInitCall,0x91402370,
+        0xf947e210,0xf90001f0,0xf9402b64,kFolderFindCall,0xb842f001,0x8b1c8021,kFolderRxCall};
+    size_t out=0;
+    unsigned configs=0;
+    for(size_t i=0;i<N;++i) {
+        if(ref[i]!=kFolderConfigCall) {
+            result[out++]=(configs<2&&ref[i]==0x540001e1u)?0x540001a1u:ref[i];
+        } else if(++configs<=2) {
+            // Remove the now absent MOV/B/MOV join. The cache hit and
+            // original find call now both continue at the inlined lookup.
+            out-=3;
+            for(auto word:current)result[out++]=word;
+        } else {
+            result[out++]=kFolderPaddingCall;
+            i+=3; // Origin field load, decompression and scalar load moved to getter.
+        }
+    }
+    return result;
+}
+inline constexpr auto kFolderPositionPadding=folder_padding_profile(kFolderPositionProfile);
+inline constexpr auto kFolderPreviewPadding=folder_padding_profile(kFolderPreviewProfile);
+inline constexpr uint32_t kFolderHeightSites[2][4]={
+    {0xfc433000,0xfc1d83a0,0xf9403f40,0xf9538800},
+    {0xfc433000,0xfc1e03a0,0xf9403f40,0xf9538800},
+};
 // Read-only binding contract; no callback allocations or movable Dart roots persist here.
 struct FolderGeometryContract {
     uint32_t site[5]{};
     // Semantic local roles from each owning profile; values are current byte offsets.
     std::array<std::array<int32_t,8>,2> frame{};
+    uint32_t table=0,singleton=0;
+    bool padding_getter=false;
 };
 struct FolderGeometryCalls {
     uint32_t config=0,find=0,transform=0,rx=0,rtl=0,offset=0;
     uint32_t table_word=0,singleton_word=0;
+    uint32_t padding=0,config_rx_word=0;
 };
 inline bool folder_relative_branch(uint32_t w, int32_t& delta, uint32_t& mask) {
     if((w&0xfc000000u)==0x14000000u){delta=int32_t(w<<6)>>6;mask=0xfc000000u;return true;}
@@ -149,7 +186,17 @@ inline bool folder_geometry_contract(const std::array<std::vector<uint32_t>,2>& 
     out={};std::map<uint32_t,uint32_t> operands;
     uint32_t init_target=0,throw_target=0;
     std::array<std::vector<size_t>,2> at;
-    const auto refs=std::array<std::span<const uint32_t>,2>{kFolderPositionProfile,kFolderPreviewProfile};
+    using Profiles=std::array<std::span<const uint32_t>,2>;
+    const auto refs=calls.padding?Profiles{kFolderPositionPadding,kFolderPreviewPadding}
+        :Profiles{kFolderPositionProfile,kFolderPreviewProfile};
+    if(calls.padding) {
+        using namespace home_dynamic;
+        if(!ux(calls.table_word,26,0)||!ux(calls.singleton_word,0,0)
+            ||!ldw(calls.config_rx_word,0,1)||!field(imm9(calls.config_rx_word))
+            ||!uoff(calls.table_word)||!uoff(calls.singleton_word))return false;
+        out.table=uoff(calls.table_word);out.singleton=uoff(calls.singleton_word);
+        out.padding_getter=true;
+    }
     for(unsigned owner=0;owner<2;++owner){
         const auto& b=body[owner];const auto ref=refs[owner];auto& map=at[owner];
         if(b.size()<ref.size()||b.size()>4096||b[0]!=ref[0]||b[1]!=ref[1])return false;
@@ -168,6 +215,13 @@ inline bool folder_geometry_contract(const std::array<std::vector<uint32_t>,2>& 
                     previous=target;}
                 continue;
             }
+            if(old==kFolderPaddingCall) {
+                uint32_t target=0;
+                if(!calls.padding||!folder_call_target(w,va[owner]+uint32_t(map[j]*4),target)
+                    ||target!=calls.padding)return false;
+                continue;
+            }
+            if(old==0xb842f001u&&w!=calls.config_rx_word)return false;
             if(j==2) { // SUB DSP's allocation grows with the resolved locals.
                 if((w&0xffc003ffu)!=(old&0xffc003ffu))return false;
                 continue;
@@ -247,8 +301,9 @@ inline bool folder_geometry_contract(const std::array<std::vector<uint32_t>,2>& 
     // Resolve each replay window by semantic instruction identity. NOPs inside a
     // replay are refused; every original branch/GC call was checked against this map.
     for(unsigned i=0;i<5;++i){const unsigned owner=(i<2||i==4)?0:1;const auto ref=refs[owner];
-        const auto& spec=kFolderGeometrySites[i];size_t hits=0,index=0;
-        for(size_t j=0;j+4<=ref.size();++j)if(std::equal(spec.words,spec.words+4,ref.begin()+j)){index=j;++hits;}
+        const auto* words=calls.padding&&(i==0||i==2)?kFolderHeightSites[owner]:kFolderGeometrySites[i].words;
+        size_t hits=0,index=0;
+        for(size_t j=0;j+4<=ref.size();++j)if(std::equal(words,words+4,ref.begin()+j)){index=j;++hits;}
         if(hits!=1)return false;
         for(unsigned j=1;j<4;++j)if(at[owner][index+j]!=at[owner][index]+j)return false;
         out.site[i]=uint32_t(at[owner][index]*4);
@@ -284,7 +339,7 @@ inline bool folder_grid_geometry(uintptr_t grid, double top, double bottom,
 inline bool folder_geometry_body(uintptr_t fp, uint64_t heap,
     uintptr_t saved, unsigned kind, double top, double bottom, double side,
     WorkspaceRenderSnapshot *rendered = nullptr, const GridFieldOffsets *field = nullptr,
-    const FolderGeometryContract* contract=nullptr) {
+    const FolderGeometryContract* contract=nullptr,uintptr_t thread=0) {
     if (!field || !field->usable()||!contract||kind>4) return false;
     const auto& local=contract->frame[(kind<2||kind==4)?0:1];
     const auto at=[&](unsigned role){return fp+local[role];};
@@ -294,7 +349,24 @@ inline bool folder_geometry_body(uintptr_t fp, uint64_t heap,
         if (clear) workspace_write(saved, 168 + n * 16, uint64_t{0});
     };
     bool valid = false;
-    if (kind == 0) {
+    if (contract->padding_getter && (kind==0 || kind==2)) {
+        // LDUR D0,[grid,height]; STUR D0,[FP,height]; LDR X0,[THR,table];
+        // LDR X0,[X0,singleton]. Keep the original D0 and X0 for the Dart
+        // continuation. Only the two unboxed frame strides change.
+        if(!thread || !contract->table || !contract->singleton)return false;
+        const auto table=workspace_read<uintptr_t>(thread,contract->table);
+        if(!table)return false;
+        const unsigned width=kind==0?3:2;
+        const double raw=workspace_read<double>(x0,field->cell_height);
+        double g[4]{};
+        valid=workspace_read<double>(at(width),0)==workspace_read<double>(x0,field->cell_width)
+            && folder_grid_geometry(x0,top,bottom,side,g,rendered,field);
+        if(!rendered || !rendered->hold_folder(fp,kind==2,valid?g[0]:0,valid?g[1]:0))valid=false;
+        d(0,raw);
+        if(valid)workspace_write(at(width),0,g[2]);
+        workspace_write(at(width+1),0,valid?g[3]:raw);
+        workspace_write(saved,0,workspace_read<uintptr_t>(table,contract->singleton));
+    } else if (kind == 0) {
         // +128: origin pointer, decompression, origin.x, saved column.
         const uintptr_t origin = workspace_read<uint32_t>(x0, field->origin) + (heap << 32);
         double g[4];
@@ -322,14 +394,17 @@ inline bool folder_geometry_body(uintptr_t fp, uint64_t heap,
     } else if (kind == 4) {
         // +140: original column*stride and x-origin sum, MOV V0,V1,
         // final screen-index read. Only then reuse the dead unboxed local.
-        const double left = workspace_read<double>(saved, 160);
+        const auto inset=contract->padding_getter&&rendered ? rendered->take_folder(fp,false)
+            : WorkspaceRenderSnapshot::FolderInset{};
+        double left = workspace_read<double>(saved, 160);
+        if(inset.side!=0)left+=inset.side;
         const double product = workspace_read<double>(saved, 176)
             * workspace_read<double>(saved, 192);
         d(3, product); d(1, left + product);
         std::memcpy(reinterpret_cast<void *>(saved + 160),
             reinterpret_cast<const void *>(saved + 176), 16);
         workspace_write(saved, 8, workspace_read<uintptr_t>(at(2),0));
-        workspace_write(at(2),0,workspace_read<double>(at(5),0));
+        workspace_write(at(2),0,contract->padding_getter?inset.top:workspace_read<double>(at(5),0));
         valid = true;
     } else if (kind == 2) {
         // calOriginPreviewIconLoc +11c, not the rendered folder widget size.
@@ -348,7 +423,13 @@ inline bool folder_geometry_body(uintptr_t fp, uint64_t heap,
         const uintptr_t margin = workspace_read<uintptr_t>(saved, 8);
         const int64_t row = workspace_read<int64_t>(saved, 24);
         const double height = workspace_read<double>(at(3),0);
-        if (rendered) top = rendered->finish_preview(fp, top);
+        if(contract->padding_getter) {
+            // X is still an unboxed frame double, before transformPointX
+            // and the original RTL branch. Preserve both Dart operations.
+            const auto inset=rendered?rendered->take_folder(fp,true):WorkspaceRenderSnapshot::FolderInset{};
+            top=inset.top;
+            if(inset.side!=0)workspace_write(at(4),0,workspace_read<double>(at(4),0)+inset.side);
+        } else if (rendered) top = rendered->finish_preview(fp, top);
         valid = std::isfinite(top) && top >= -30 && top <= 120
             && std::isfinite(height) && height >= 1 && row >= 0 && row < 32;
         d(0, workspace_read<double>(margin, 7) + (valid ? top : 0));

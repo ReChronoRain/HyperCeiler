@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+@file:Suppress("UNUSED_PARAMETER")
+package typography
+
+import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.battery.BatteryDetailStyle
+
+// Style IDs double as simulated text sizes for the two OS4 resources.
+// This tests the real choice of style and line count, not Android measurement.
+private class Label {
+    var isSingleLine = false
+        set(value) { field = value; maxLines = if (value) 1 else Int.MAX_VALUE }
+    var maxLines = 0
+    var size = 0f
+    var spacing = 0f
+    var includeFontPadding = true
+    fun setTextAppearance(id: Int) { size = id.toFloat() }
+    fun setTextSize(unit: Int, dp: Float) { size = dp }
+    fun setLineSpacing(extra: Float, multiplier: Float) { spacing = multiplier }
+}
+
+private object TypedValue { const val COMPLEX_UNIT_DIP = 1 }
+private object Resources {
+    var missing = 0
+    fun getIdentifier(name: String, type: String, pkg: String): Int {
+        check(type == "style" && pkg == "com.android.systemui")
+        val id = when (name) {
+            "TextAppearance.StatusBar.NetWorkSpeedNumber" -> 7
+            "TextAppearance.StatusBar.Clock" -> 14
+            else -> error(name)
+        }
+        return if (missing == id) 0 else id
+    }
+}
+
+private object Styles {
+    // STYLE_CONSTANTS
+    private val mContext get() = this
+    private val resources = Resources
+    private val iconView = Any()
+    private val isBatteryAtRight = true
+    private fun reapplyNetworkSpeedTint(view: Any) = true
+    private fun syncColorWithClock(view: Any) {}
+    private fun applyClockTypeface(label: Label, bold: Boolean) {}
+    // CONTENT_MODES
+
+    fun apply(style: BatteryDetailStyle, iconTextView: Label, fromController: Boolean, liveFormatting: Boolean) {
+        // PRODUCTION_STYLE
+    }
+}
+
+fun checkTypography() {
+    val initial = checkNotNull(BatteryDetailStyle.fromSnapshot(emptyMap<String, Any>()))
+    val label = Label()
+    for (content in 1..5) for (right in listOf(true, false)) for (os4 in listOf(true, false)) {
+        val pair = content in setOf(1, 4, 5)
+        val dual = initial.copy(content = content)
+        val single = dual.copy(singleRow = true)
+        val custom = single.copy(fontSizeEnable = true, fontSize = 18)
+        val defaultSize = if (os4 && right && pair) 7f else 14f
+        fun apply(style: BatteryDetailStyle, size: Float, lines: Int) {
+            Styles.apply(style, label, right, os4)
+            check(label.size == size && label.maxLines == lines && label.isSingleLine == (lines == 1)) {
+                "expected " + size + "dp/" + lines + " lines, got " + label.size + "/" + label.maxLines
+            }
+            if (lines == 2) check(label.spacing == 0.8f)
+        }
+        // Use one label across all revisions, including explicit sizing and reset.
+        apply(dual, if (pair) 7f else 14f, if (pair) 2 else 1)
+        apply(single, defaultSize, 1)
+        apply(single.copy(fontSizeEnable = true, fontSize = 13), if (os4) 6.5f else 13f, 1)
+        apply(custom, if (os4) 9f else 18f, 1)
+        apply(single, defaultSize, 1)
+        apply(dual.copy(fontSizeEnable = true, fontSize = 18), if (os4 || pair) 9f else 18f, if (pair) 2 else 1)
+        apply(dual, if (pair) 7f else 14f, if (pair) 2 else 1)
+    }
+    for (absent in listOf(7, 14)) {
+        Resources.missing = absent
+        Styles.apply(initial.copy(singleRow = true), label, true, true)
+        check(label.size == if (absent == 7) 14f else 7f)
+    }
+    Resources.missing = 0
+    println("PASS battery detail compact default, reused label, explicit sizing, style fallback and legacy behavior")
+}

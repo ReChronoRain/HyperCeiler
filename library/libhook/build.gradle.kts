@@ -67,7 +67,10 @@ dependencies {
     }
 
     api(libs.core.ktx)
-    api(libs.expansion)
+    api(libs.expansion) {
+        // 当前扩展库仅使用编解码依赖，未调用归档压缩库。升级扩展库时需复核运行时引用。
+        exclude(group = "org.apache.commons", module = "commons-compress")
+    }
     compileOnlyApi(projects.library.hiddenApi)
 
     // libxposed API 102 (compileOnly, runs against framework on device)
@@ -83,7 +86,8 @@ dependencies {
     api(libs.superlyricapi)
     api(libs.lunarcalendar)
 
-    api(projects.library.processor)
+    // HookBase 仅保留到源码阶段。编译时生成的 DataBase 随模块打包。
+    compileOnlyApi(projects.library.processor)
     api(projects.library.common)
     annotationProcessor(projects.library.processor)
 }

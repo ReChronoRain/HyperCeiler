@@ -486,9 +486,15 @@ object StatusBarRefreshClock {
         BaseHook.registerHotReloadCleanup {
             unregisterFrameTickListener(listener)
         }
+        rescheduleFrameTickListener(listener)
+    }
+
+    /** Re-arm an existing listener after its interval changes or its views return. */
+    internal fun rescheduleFrameTickListener(listener: FrameTickListener) {
         runOnMainThread {
-            if (!isScreenInteractive()) return@runOnMainThread
+            if (!tickListeners.contains(listener)) return@runOnMainThread
             nextDueMap.remove(listener)
+            if (!isScreenInteractive()) return@runOnMainThread
             val target = choreographer ?: Choreographer.getInstance().also { choreographer = it }
             if (frameScheduled) {
                 target.removeFrameCallback(masterFrameCallback)

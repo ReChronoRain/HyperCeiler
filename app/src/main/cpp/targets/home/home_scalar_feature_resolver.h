@@ -8,10 +8,19 @@ struct LayoutScalarFeature {
     uint32_t consumer=0,screen=0,size=0;
     runtime_contract::ScalarSource source{};
     std::vector<uint32_t> margin_callers; // Verified Dock return PCs, never shared workspace/config producers.
+    uint32_t total_margin_caller=0; // The one consumer combining the title and bottom margin.
 };
 // The AOT compiler may inline the configuration producer. Match its complete
 // executable body, resolving BL destinations rather than comparing relative
 // call encodings. Pool loads, fields and branch diamonds come from this image.
+inline bool scalar_body_word(const Function& f,size_t at,uint32_t config,
+    const home_dynamic::Body& root,size_t j) {
+    using namespace home_dynamic;
+    uint32_t expected=0,actual=0;
+    if(target(root[j],config+uint32_t(j*4),expected))
+        return target(f.words[at],f.va+uint32_t(at*4),actual)&&actual==expected;
+    return root[j]==f.words[at];
+}
 inline bool scalar_config_read(const Function& f,size_t at,uint32_t config,
     const home_dynamic::Body& root) {
     using namespace home_dynamic;
@@ -25,13 +34,22 @@ inline bool scalar_config_read(const Function& f,size_t at,uint32_t config,
         if(!target(f.words[at],f.va+uint32_t(at*4),to)||to!=last)return false;
     } else if(f.words[at]!=root[end-1])return false;
     const size_t begin=at+1-(end-3);
-    for(size_t j=3;j<end;++j) {
-        const size_t k=begin+j-3;
-        uint32_t expected=0,actual=0;
-        if(target(root[j],config+uint32_t(j*4),expected)) {
-            if(!target(f.words[k],f.va+uint32_t(k*4),actual)||actual!=expected)return false;
-        } else if(root[j]!=f.words[k])return false;
-    }
+    for(size_t j=3;j<end;++j)if(!scalar_body_word(f,begin+j-3,config,root,j))return false;
+    return true;
+}
+// 8.01.03.343's folder grid delegates to the actual height getter. Its
+// controller lookup must agree with currentConfig, including both call targets,
+// the two ways of forwarding x0 to x1 and the sole unboxed return.
+inline bool folder_row_delegate(const Function& f,uint32_t config,const home_dynamic::Body& root,
+    uint32_t& getter) {
+    using namespace home_dynamic;
+    const auto& b=f.words;
+    if(root.size()!=25||b.size()!=26||root[6]!=0x540001a1u||b[6]!=0x540001e1u
+        ||!runtime_contract::epilogue(root,22)||!runtime_contract::epilogue(b,23)
+        ||b[19]!=0xaa0003e1u||b[20]!=0x14000002u||b[21]!=0xaa0003e1u
+        ||!target(b[22],f.va+88,getter)||getter==f.va)return false;
+    for(size_t j=0;j<19;++j)
+        if(j!=6&&!scalar_body_word(f,j,config,root,j))return false;
     return true;
 }
 // Every returning arm must define unboxed D0 immediately before the epilogue,
@@ -113,8 +131,10 @@ inline std::optional<LayoutScalarFeature> layout_scalar_feature(const Code& code
         const auto& b=f.words;if(!frame_size(b))continue;
         unsigned hits=0;Source candidate{};
         for(size_t j=0;j+6<b.size();++j) {
-            if(!scalar_config_read(f,j,config,root)||!ldw(b[j+1],0,1)
-                ||!field(imm9(b[j+1]))||b[j+2]!=0x8b1c8021u||!ldd(b[j+3],1,0)||!field(imm9(b[j+3])))continue;
+            // Prove the fixed field-read shape before walking an inlined
+            // config producer. Every matching read still needs the full proof.
+            if(b[j+2]!=0x8b1c8021u||!ldw(b[j+1],0,1)||!field(imm9(b[j+1]))
+                ||!ldd(b[j+3],1,0)||!field(imm9(b[j+3]))||!scalar_config_read(f,j,config,root))continue;
             bool returns=!margin&&runtime_contract::epilogue(b,j+4);int32_t local=0;
             uint32_t screen=0;
             if(margin&&j+15<b.size()&&target(b[j+15],f.va+uint32_t((j+15)*4),screen)) {
@@ -147,9 +167,18 @@ inline std::optional<LayoutScalarFeature> layout_scalar_feature(const Code& code
             uint32_t to=0;
             if(b[i+1]!=0x4ea01c01u||!ldd(b[i+2],29,0)||b[i+3]!=(margin?0x1e613802u:0x1e611802u)
                 ||!target(b[i],f.va+uint32_t(i*4),to))continue;
-            const auto source=sources.find(to);if(source==sources.end()||(!margin&&!folder_row_consumer(code,f,i)))continue;
+            bool delegated=false;
+            if(!margin) {
+                if(!folder_row_consumer(code,f,i)||!runtime_contract::frame_slot(b,imm9(b[i+2])))continue;
+                if(!sources.contains(to)) {
+                    Body body;uint32_t getter=0;
+                    if(!code.body(to,body)||!folder_row_delegate({to,body},config,root,getter))continue;
+                    to=getter;delegated=true;
+                }
+            }
+            const auto source=sources.find(to);if(source==sources.end())continue;
             runtime_contract::ScalarSource proved;
-            if(margin) {
+            if(margin||delegated) {
                 if(!frame_slot(b,imm9(b[i+2])))continue;
                 proved=source->second.fields;
             } else if(!runtime_contract::layout_scalar(b,f.va,config,source->second.screen,false,
@@ -164,10 +193,14 @@ inline std::optional<LayoutScalarFeature> layout_scalar_feature(const Code& code
     }
     if(margin&&result) {
         unsigned totals=0;
-        for(const auto& f:code.functions())for(size_t i=0;i<f.words.size();++i) {
+        // A total-margin consumer must save D0 immediately after the call.
+        // Reject other words before decoding a branch. Keep the complete proof below.
+        for(const auto& f:code.functions())for(size_t i=0;i+10<f.words.size();++i) {
+            if(!std_(f.words[i+1],29,0))continue;
             uint32_t to=0;
             if(target(f.words[i],f.va+uint32_t(i*4),to)&&to==result->source.target&&dock_total_consumer(f,i)) {
-                result->margin_callers.push_back(f.va+uint32_t((i+1)*4));++totals;
+                result->total_margin_caller=f.va+uint32_t((i+1)*4);
+                result->margin_callers.push_back(result->total_margin_caller);++totals;
             }
         }
         if(totals!=1)return {};
@@ -190,6 +223,8 @@ inline std::optional<LayoutScalarFeature> layout_scalar_feature(const Code& code
         if(heights.size()==1)for(const auto& f:code.functions()) {
             const auto& b=f.words;
             for(size_t i=0;i+4<b.size();++i){uint32_t to=0;
+                // Both forms below require a move from D0 into D1 or D3.
+                if(b[i+1]!=0x4ea01c01u&&b[i+1]!=0x4ea01c03u)continue;
                 if(!target(b[i],f.va+uint32_t(i*4),to)||to!=result->source.target)continue;
                 bool origin=false,center=false;
                 if(b[i+1]==0x4ea01c01u&&ldd(b[i+2],29,0)&&frame_slot(b,imm9(b[i+2]))
@@ -239,6 +274,8 @@ inline std::optional<LayoutScalarFeature> layout_scalar_feature(const Code& code
             const auto& b=f.words;
             for(size_t i=0;i+10<b.size();++i) {
                 uint32_t to=0;
+                // Both forms below require a move from D0 into D1 or D3.
+                if(b[i+1]!=0x4ea01c01u&&b[i+1]!=0x4ea01c03u)continue;
                 if(!target(b[i],f.va+uint32_t(i*4),to)||to!=result->source.target)continue;
                 bool origin=false,center=false;
                 if(b[i+1]==0x4ea01c01u&&ldd(b[i+2],29,0)&&frame_slot(b,imm9(b[i+2]))

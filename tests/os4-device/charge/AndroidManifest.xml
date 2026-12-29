@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.hc14.os4compare">
+    <uses-sdk android:minSdkVersion="35" android:targetSdkVersion="37" />
+    <instrumentation android:name=".Inspect" android:targetPackage="org.hc14.os4compare" />
+    <application android:label="HyperCeiler lock screen test" android:allowBackup="false" />
+</manifest>

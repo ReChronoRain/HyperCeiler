@@ -18,6 +18,8 @@
  */
 package com.sevtinge.hyperceiler.hooker.systemui.statusbar;
 
+import static com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.Miui.isPad;
+import static com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isHyperOSVersion;
 import static com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreHyperOSVersion;
 import static com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreSmallVersion;
 
@@ -88,15 +90,22 @@ public class MobileNetworkSettings extends DashboardFragment {
     }
 
     private void updateMobileState(int signalMode, boolean card1Checked, boolean card2Checked) {
-        if (signalMode >= 2) {
+        // On OS4 phones MobilePublicHookV handles all non-default signal modes
+        // before consulting either per-SIM preference. Retain choices for mode 0.
+        boolean signalOverride = signalMode >= 1 && isHyperOSVersion(4f) && !isPad();
+        if (signalOverride || signalMode >= 2) {
+            int summary = signalOverride ? R.string.system_ui_mobile_signal_override
+                : R.string.system_ui_statusbar_iconmanage_nosupport_mobile_network;
             mHideCard1.setEnabled(false);
-            mHideCard1.setChecked(false);
-            mHideCard1.setSummary(R.string.system_ui_statusbar_iconmanage_nosupport_mobile_network);
             mHideCard2.setEnabled(false);
-            mHideCard2.setChecked(false);
-            mHideCard2.setSummary(R.string.system_ui_statusbar_iconmanage_nosupport_mobile_network);
+            if (!signalOverride) {
+                mHideCard1.setChecked(false);
+                mHideCard2.setChecked(false);
+            }
+            mHideCard1.setSummary(summary);
+            mHideCard2.setSummary(summary);
             mDoubleMobile.setEnabled(false);
-            mDoubleMobile.setSummary(R.string.system_ui_statusbar_iconmanage_nosupport_mobile_network);
+            mDoubleMobile.setSummary(summary);
         } else {
             mHideCard1.setEnabled(true);
             mHideCard1.setSummary("");

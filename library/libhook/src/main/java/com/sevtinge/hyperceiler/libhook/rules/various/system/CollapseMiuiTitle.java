@@ -18,6 +18,12 @@
  */
 package com.sevtinge.hyperceiler.libhook.rules.various.system;
 
+import android.app.Dialog;
+import android.os.Build;
+import android.view.View;
+
+import java.lang.reflect.Method;
+
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
 import com.sevtinge.hyperceiler.libhook.base.BaseHook;
 
@@ -30,10 +36,13 @@ public class CollapseMiuiTitle extends BaseHook {
 
     @Override
     public void init() {
+        int opt = PrefsBridge.getStringAsInt("various_collapse_miui_title", 0);
+        if (opt < 1 || opt > 4) return;
+        if (Build.VERSION.SDK_INT >= 37 && "com.android.settings".equals(getPackageName())
+            && hookThreeStateTitle(opt)) return;
+
         Class<?> abvCls = findClassIfExists("com.miui.internal.widget.AbsActionBarView");
         mActionBarCls = findClassIfExists("miui.app.ActionBar");
-
-        int opt = PrefsBridge.getStringAsInt("various_collapse_miui_title", 0);
 
         if (abvCls != null) {
             final Object expandObj = resolveActionBarState(false);
@@ -67,6 +76,44 @@ public class CollapseMiuiTitle extends BaseHook {
                     }
                 }
             });
+        }
+    }
+
+    // MIUIX's first layout may reset changes made directly on ActionBarView.
+    // Use the bar's own setter so its layout strategy sees a user-selected state.
+    private boolean hookThreeStateTitle(int opt) {
+        Class<?> impl = findClassIfExists("miuix.appcompat.internal.app.widget.ActionBarImpl");
+        Class<?> view = findClassIfExists("miuix.appcompat.internal.app.widget.ActionBarView");
+        if (impl == null || view == null) return false;
+        try {
+            if (view.getDeclaredMethod("isMediumTitleState").getReturnType() != boolean.class ||
+                view.getMethod("getTitleView", int.class).getReturnType() != View.class) return false;
+            Method getView = impl.getMethod("getActionBarView");
+            Method setState = impl.getMethod("setExpandState", int.class, boolean.class, boolean.class);
+            Method resize = impl.getMethod("setResizable", boolean.class);
+            if (getView.getReturnType() != View.class || setState.getReturnType() != void.class ||
+                resize.getReturnType() != void.class) return false;
+
+            // getTitleView(0) is collapsed, 1 is medium and 2 is fully expanded.
+            int state = (opt == 1 || opt == 3) ? 0 : 2;
+            boolean resizable = opt == 1 || opt == 2;
+            return !hookAllConstructors(impl, new IMethodHook() {
+                @Override
+                public void after(HookParam param) {
+                    Object bar = param.getThisObject();
+                    Object[] args = param.getArgs();
+                    if (bar == null || args == null || args.length == 0 || args[0] instanceof Dialog) return;
+                    try {
+                        if (!view.isInstance(getView.invoke(bar))) return;
+                        setState.invoke(bar, state, false, true);
+                        resize.invoke(bar, resizable);
+                    } catch (ReflectiveOperationException | IllegalArgumentException ignored) {
+                        // A partially constructed or incompatible toolbar must leave Settings usable.
+                    }
+                }
+            }).isEmpty();
+        } catch (ReflectiveOperationException | SecurityException | LinkageError ignored) {
+            return false;
         }
     }
 

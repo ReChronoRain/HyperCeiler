@@ -18,6 +18,9 @@
  */
 package com.sevtinge.hyperceiler.hooker.systemui;
 
+import static com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isHyperOSVersion;
+
+import androidx.preference.Preference;
 import androidx.preference.SwitchPreference;
 
 import com.sevtinge.hyperceiler.core.R;
@@ -34,6 +37,12 @@ public class NavigationSettings extends DashboardFragment {
 
     @Override
     public void initPrefs() {
+        if (isHyperOSVersion(4f)) {
+            for (String suffix : new String[]{"height", "width", "width_land"}) {
+                Preference slider = findPreference("prefs_key_system_ui_navigation_handle_custom_" + suffix);
+                if (slider != null) slider.setEnabled(true);
+            }
+        }
         navigation = findPreference("prefs_key_system_ui_hide_navigation_bar");
         navigation.setOnPreferenceChangeListener((preference, o) -> {
             AppsTool.killApps("com.miui.home", "com.android.systemui");

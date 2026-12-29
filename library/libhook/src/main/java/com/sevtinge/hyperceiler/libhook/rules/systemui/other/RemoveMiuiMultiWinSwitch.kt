@@ -20,24 +20,26 @@ package com.sevtinge.hyperceiler.libhook.rules.systemui.other
 
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
 import com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreAndroidVersion
-import io.github.lingqiqi5211.ezhooktool.core.findMethod
-import io.github.lingqiqi5211.ezhooktool.core.loadClass
+import io.github.lingqiqi5211.ezhooktool.core.findMethodOrNull
+import io.github.lingqiqi5211.ezhooktool.core.loadClassOrNull
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createHook
 
 // by ljlvink
 object RemoveMiuiMultiWinSwitch : BaseHook() {
     override fun init() {
+        // The window decoration may live in the separately loaded WMShell component.
         if (isMoreAndroidVersion(36)) {
-            loadClass("com.android.wm.shell.multitasking.miuimultiwinswitch.miuiwindowdecor.decoration.MiuiDecorationDot").findMethod { name("createHandleMenu") }.createHook {
+            loadClassOrNull("com.android.wm.shell.multitasking.miuimultiwinswitch.miuiwindowdecor.decoration.MiuiDecorationDot", classLoader)
+                ?.findMethodOrNull { name("createHandleMenu") }
+                ?.createHook {
                     returnConstant(null)
                 }
-
         } else {
-            loadClass("com.android.wm.shell.multitasking.miuimultiwinswitch.miuiwindowdecor.MiuiBaseWindowDecoration").findMethod { name("shouldHideCaption") }.createHook {
+            loadClassOrNull("com.android.wm.shell.multitasking.miuimultiwinswitch.miuiwindowdecor.MiuiBaseWindowDecoration", classLoader)
+                ?.findMethodOrNull { name("shouldHideCaption") }
+                ?.createHook {
                     returnConstant(true)
                 }
         }
-
-
     }
 }

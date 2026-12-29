@@ -189,6 +189,44 @@ public class PrefsBridge {
     }
 
     /**
+     * Store a choice backed by two mutually exclusive flags, in one edit per store.
+     * The first flag is always cleared. As with putByApp, success refers to the local store.
+     */
+    public static boolean putExclusiveBooleansByApp(String clearKey, String valueKey, boolean enabled) {
+        if (TextUtils.isEmpty(clearKey) || TextUtils.isEmpty(valueKey)) return false;
+        String offKey = wrap(clearKey);
+        String otherKey = wrap(valueKey);
+        if (offKey.equals(otherKey) || warnAndSkipIfHookWrite("put", offKey)) return false;
+        synchronized (sFrameworkStatusWriteLock) {
+            // Serialize with setRemotePrefs so its full sync cannot replay an older pair.
+            if (!commitExclusiveBooleans(mPhysicalPrefs, offKey, otherKey, enabled, "physical")) {
+                return false;
+            }
+            if (mRemotePrefs != null) {
+                commitExclusiveBooleans(mRemotePrefs, offKey, otherKey, enabled, "remote");
+            }
+        }
+        notifyPrefChanged(offKey, PrefType.Boolean);
+        notifyPrefChanged(otherKey, PrefType.Boolean);
+        return true;
+    }
+
+    private static boolean commitExclusiveBooleans(@Nullable SharedPreferences prefs,
+                                                   String offKey, String otherKey,
+                                                   boolean enabled, String source) {
+        if (prefs == null) return false;
+        try {
+            SharedPreferences.Editor editor = prefs.edit();
+            editor.putBoolean(offKey, false);
+            editor.putBoolean(otherKey, enabled);
+            return commitEditor(editor, source, "put exclusive booleans");
+        } catch (RuntimeException e) {
+            AndroidLog.w(TAG, "Failed to prepare exclusive booleans for " + source + " prefs.", e);
+            return false;
+        }
+    }
+
+    /**
      * Publish the framework gate and the identity checked for that gate as one revision.
      * Each store receives a single Editor commit; local and remote stores are not a
      * cross-process transaction. Preserve local-first writes and per-key observer URIs.

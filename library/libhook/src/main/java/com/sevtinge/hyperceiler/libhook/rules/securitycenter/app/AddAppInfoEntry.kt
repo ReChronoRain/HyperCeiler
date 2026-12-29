@@ -57,10 +57,12 @@ object AddAppInfoEntry : BaseHook() {
                 after {
                     val activity = it.thisObject as Activity
                     initAppContext(activity, true)
-                    val pkgName = activity.intent.getStringExtra("package_name")!!
+                    val source = activity.intent ?: return@after
+                    val pkgName = source.getStringExtra("package_name")
+                    if (pkgName.isNullOrBlank()) return@after
                     val myUserId =
                         Methods.callStaticMethod(UserHandle::class.java, "myUserId") as Int
-                    val uid = activity.intent.getIntExtra("miui.intent.extra.USER_ID", myUserId)
+                    val uid = source.getIntExtra("miui.intent.extra.USER_ID", myUserId)
                     val title = AppsTool.getModuleRes(activity)
                         .getString(R.string.security_center_aosp_app_info_label)
                     val menuItem = (it.args[0] as Menu).add(
@@ -72,7 +74,11 @@ object AddAppInfoEntry : BaseHook() {
                             putInt("uid", uid)
                         }
                         val stringAppManagerAppInfoLabel =
-                            activity.getString(idStringAppManagerAppInfoLabel)
+                            if (idStringAppManagerAppInfoLabel != 0) {
+                                activity.getString(idStringAppManagerAppInfoLabel)
+                            } else {
+                                title
+                            }
                         setClassName(
                             "com.android.settings",
                             "com.android.settings.SubSettings"

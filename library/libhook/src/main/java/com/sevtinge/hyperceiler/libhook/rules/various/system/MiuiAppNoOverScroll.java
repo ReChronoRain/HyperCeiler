@@ -24,6 +24,8 @@ import com.sevtinge.hyperceiler.common.log.XposedLog;
 import com.sevtinge.hyperceiler.libhook.base.BaseHook;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 
 import io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam;
 import io.github.lingqiqi5211.ezhooktool.xposed.java.IMethodHook;
@@ -32,67 +34,78 @@ public class MiuiAppNoOverScroll extends BaseHook {
 
     @Override
     public void init() {
+        install("miuix.springback.view.SpringBackLayout", "setSpringBackEnable", false);
+        install("androidx.recyclerview.widget.RemixRecyclerView", "setSpringEnabled", true);
+    }
 
-        Class<?> mSpringBackCls = findClassIfExists("miuix.springback.view.SpringBackLayout");
-        Class<?> mRemixRvCls = findClassIfExists("androidx.recyclerview.widget.RemixRecyclerView");
+    private void install(String name, String setter, boolean recycler) {
+        Class<?> type = findClassIfExists(name);
+        if (type == null || !View.class.isAssignableFrom(type)) return;
+
+        // Newer MIUIX lists store the toggle separately from SpringBackLayout.
+        Field state = recycler ? findFlag(type, "mSpringEnabled") : null;
+        final Field flag = state != null ? state : findFlag(type, "mSpringBackEnable");
+        if (recycler || flag != null) {
+            try {
+                hookAllConstructors(type, new IMethodHook() {
+                    @Override
+                    public void after(HookParam param) {
+                        Object target = param.getThisObject();
+                        if (recycler && target instanceof View view) {
+                            view.setOverScrollMode(View.OVER_SCROLL_NEVER);
+                        }
+                        disableSpringBack(target, flag);
+                    }
+                });
+            } catch (RuntimeException | LinkageError e) {
+                XposedLog.e(TAG, name + " constructor", e);
+            }
+        }
 
         try {
-            if (mSpringBackCls != null) {
-                final Field springBackField = findAccessibleField(mSpringBackCls, "mSpringBackEnable");
-                hookAllConstructors(mSpringBackCls, new IMethodHook() {
-                    @Override
-                    public void after(HookParam param) {
-                        disableSpringBack(param.getThisObject(), springBackField);
-                    }
-                });
-
-                findAndHookMethod(mSpringBackCls, "setSpringBackEnable", boolean.class, new IMethodHook() {
-                    @Override
-                    public void before(HookParam param) {
-                        disableSpringBack(param.getThisObject(), springBackField);
-                        param.getArgs()[0] = false;
-                    }
-                });
-            }
-
-            if (mRemixRvCls != null) {
-                final Field remixSpringBackField = findAccessibleField(mRemixRvCls, "mSpringBackEnable");
-                hookAllConstructors(mRemixRvCls, new IMethodHook() {
-                    @Override
-                    public void after(HookParam param) {
-                        ((View) param.getThisObject()).setOverScrollMode(View.OVER_SCROLL_NEVER);
-                        disableSpringBack(param.getThisObject(), remixSpringBackField);
-                    }
-                });
-                findAndHookMethod(mRemixRvCls, "setSpringEnabled", boolean.class, new IMethodHook() {
-                    @Override
-                    public void before(HookParam param) {
-                        disableSpringBack(param.getThisObject(), remixSpringBackField);
-                        param.getArgs()[0] = false;
-                    }
-                });
-            }
-        } catch (Exception e) {
-            XposedLog.e(TAG, "TAG" + getPackageName(), e);
+            Method method = type.getDeclaredMethod(setter, boolean.class);
+            if (method.getReturnType() != void.class || Modifier.isStatic(method.getModifiers())
+                || Modifier.isAbstract(method.getModifiers())) return;
+            hookMethod(method, new IMethodHook() {
+                @Override
+                public void before(HookParam param) {
+                    // Keep the setter effective even when a ROM has renamed the backing field.
+                    param.getArgs()[0] = false;
+                    disableSpringBack(param.getThisObject(), flag);
+                }
+            });
+        } catch (NoSuchMethodException ignored) {
+            // Some variants only expose the constructor flag.
+        } catch (RuntimeException | LinkageError e) {
+            XposedLog.e(TAG, name + "." + setter, e);
         }
     }
 
-    private static Field findAccessibleField(Class<?> clazz, String name) {
-        Field field = findFieldIfExists(clazz, name);
-        if (field != null) {
-            field.setAccessible(true);
-        }
-        return field;
-    }
-
-    private static void disableSpringBack(Object target, Field cachedField) {
-        if (cachedField != null) {
+    private static Field findFlag(Class<?> type, String name) {
+        for (Class<?> c = type; c != null && c != View.class; c = c.getSuperclass()) {
             try {
-                cachedField.setBoolean(target, false);
-                return;
-            } catch (IllegalAccessException ignored) {
+                Field field = c.getDeclaredField(name);
+                int flags = field.getModifiers();
+                if (field.getType() != boolean.class || Modifier.isStatic(flags) || Modifier.isFinal(flags)) {
+                    return null;
+                }
+                field.setAccessible(true);
+                return field;
+            } catch (NoSuchFieldException ignored) {
+                // A compatible base class may own the flag.
+            } catch (RuntimeException | LinkageError ignored) {
+                return null;
             }
         }
-        com.sevtinge.hyperceiler.libhook.base.BaseHook.setBooleanField(target, "mSpringBackEnable", false);
+        return null;
+    }
+
+    private static void disableSpringBack(Object target, Field flag) {
+        if (flag == null || !flag.getDeclaringClass().isInstance(target)) return;
+        try {
+            flag.setBoolean(target, false);
+        } catch (IllegalAccessException ignored) {
+            // The method argument and native overscroll mode are independent of field access.
+        }
     }
 }

@@ -97,6 +97,9 @@ public final class HomeLayoutNativeEndpointOS4 {
     private static final String MODULE_PACKAGE = "com.sevtinge.hyperceiler";
     private static long refreshEpoch;
     private static long notificationVersion;
+    // Guarded by refresherLock. Restored/last-good data is useful for recovery,
+    // but only a provider read for this generation can answer a live HCL4 request.
+    private static long publishedVersion = -1;
     private static volatile boolean acceptsRetryRequests;
     private static boolean retryRequested;
     private static long refreshTicket;
@@ -201,7 +204,7 @@ public final class HomeLayoutNativeEndpointOS4 {
             value.knobEnabled().clone(), value.knobDeltaDp().clone(), value.tweaks().clone(),
             value.title().clone(), titles, value.widgetAllowMove(), value.folder().clone(),
             value.backGesture().clone(), value.folderAutoClose(), value.objectScales().clone(),
-            value.dockShowTitle(), value.recent().clone(), value.drawerHideSearch(), value.policies(), value.dockHorizontalDelta(), value.infiniteScroll(), value.titleForceWhite());
+            value.dockShowTitle(), value.recent().clone(), value.drawerHideSearch(), value.policies(), value.dockHorizontalDelta(), value.infiniteScroll(), value.titleForceWhite(), value.iconScalePercent());
     }
 
     private static CombinedSnapshot unavailableCombined(PublishedSnapshot value) {
@@ -238,6 +241,12 @@ public final class HomeLayoutNativeEndpointOS4 {
             || HomeLayoutPrefsSnapshot.TITLE_COLOR_OVERRIDE_KEY.equals(key)
             || HomeLayoutPrefsSnapshot.RECENTS_BAR_KEY.equals(key)
             || HomeLayoutPrefsSnapshot.DOCK_HORIZONTAL_KEY.equals(key)
+            // Cursor extras are not in PREF_KEYS. With a registered observer the
+            // worker sleeps until a matching write, including a reset or disable.
+            || key.equals("home_layout_medium_folder_horizontal_scale")
+            || key.equals("home_layout_medium_folder_horizontal_scale_enable")
+            || key.equals("home_layout_medium_folder_vertical_scale")
+            || key.equals("home_layout_medium_folder_vertical_scale_enable")
             || (HomeLayoutPrefsSnapshot.DOCK_HORIZONTAL_KEY + "_enable").equals(key)) return true;
         for (String[] spec : PREF_KEYS) {
             if (spec[1].equals(key)) return true;
@@ -307,6 +316,7 @@ public final class HomeLayoutNativeEndpointOS4 {
                     }
                 };
                 long retry = INITIAL_RETRY_MS;
+                long lastAttemptVersion = -1;
                 long lastQueryAtNanos = 0;
                 try {
                     for (;;) {
@@ -362,6 +372,10 @@ public final class HomeLayoutNativeEndpointOS4 {
                             retryRequested = false;
                             acceptsRetryRequests = true;
                             beforeQuery = notificationVersion;
+                            // A new write starts a new recovery budget. In particular, a
+                            // discarded slider revision is not a provider outage.
+                            if (lastAttemptVersion != beforeQuery) retry = INITIAL_RETRY_MS;
+                            lastAttemptVersion = beforeQuery;
                         }
                         final boolean success = refreshFromProvider();
                         final boolean firstFailure = !success && retry == INITIAL_RETRY_MS;
@@ -380,6 +394,11 @@ public final class HomeLayoutNativeEndpointOS4 {
                             if (!acceptsRetryRequests) retryRequested = false;
                             // A write during the query needs a new whole-file revision now.
                             if (notificationVersion != beforeQuery) continue;
+                            // The settings process can exit right after a write. Retry one
+                            // failed refresh of a known change after the normal coalescing
+                            // interval, even when no launcher has registered yet.
+                            if (firstFailure && cachedValues != null && publishedVersion != beforeQuery)
+                                retryRequested = true;
                             if (success && observer != null) {
                                 while (!paused && refreshEpoch == epoch && notificationVersion == beforeQuery) {
                                     refresherLock.wait();
@@ -442,6 +461,7 @@ public final class HomeLayoutNativeEndpointOS4 {
                 || (discardLastGood && cachedValues != null);
             if (discardLastGood) {
                 cachedValues = null;
+                publishedVersion = -1;
                 BaseHook.putHotReloadRuntimeState(RELOAD_CACHE_KEY, null);
             }
             invalidateCombinedLocked();
@@ -455,6 +475,7 @@ public final class HomeLayoutNativeEndpointOS4 {
         final Thread worker;
         synchronized (refresherLock) {
             paused = true;
+            publishedVersion = -1;
             ++refreshEpoch; // A query already in flight must not publish after retirement.
             observing = false;
             acceptsRetryRequests = false;
@@ -483,8 +504,12 @@ public final class HomeLayoutNativeEndpointOS4 {
     static Snapshot readReadyPreferences() {
         ensureRefresher();
         requestRetry();
-        if (cachedValues == null) return null;
-        return readPreferences();
+        final Map<String, Object> values;
+        synchronized (refresherLock) {
+            if (paused || publishedVersion != notificationVersion) return null;
+            values = cachedValues;
+        }
+        return values == null ? null : decodeLayout(values);
     }
 
     /** One Binder query / one physical settings revision, including an explicit empty reset. */
@@ -526,6 +551,7 @@ public final class HomeLayoutNativeEndpointOS4 {
             // Boot-classloader Map/String/Integer only; no endpoint, callback or Thread crosses reload.
             BaseHook.putHotReloadRuntimeState(RELOAD_CACHE_KEY, complete);
             cachedValues = complete;
+            publishedVersion = notificationAtQuery;
             combinedPublished = new PublishedSnapshot(complete, source.reason(), source.framework(),
                 layout, source.haptic(), combinedEpoch, ++combinedRevision, deadline, observing);
         }
@@ -659,7 +685,7 @@ public final class HomeLayoutNativeEndpointOS4 {
                 case "text" -> frameworkText.put(key, cursor.getString(column));
                 case "stringset" -> {
                     final String packet = cursor.getString(column);
-                    HomeLayoutPrefsSnapshot.decodeTitleRecords(packet);
+                    HomeLayoutPrefsSnapshot.validateTitleRecords(packet);
                     values.put(key, packet);
                 }
                 case "long" -> frameworkVersionCode = cursor.getLong(column);
@@ -711,7 +737,19 @@ public final class HomeLayoutNativeEndpointOS4 {
     public record Snapshot(int acknowledgment, int gridEnabled, int cellX, int cellY,
         int[] knobEnabled, int[] knobDeltaDp, int[] tweaks, int[] title, String[][] customTitles,
         boolean widgetAllowMove, int[] folder, int[] backGesture, boolean folderAutoClose, int[] objectScales,
-        boolean dockShowTitle, int[] recent, boolean drawerHideSearch, long policies, int dockHorizontalDelta, boolean infiniteScroll, boolean titleForceWhite) {
+        boolean dockShowTitle, int[] recent, boolean drawerHideSearch, long policies, int dockHorizontalDelta,
+        boolean infiniteScroll, boolean titleForceWhite, int iconScalePercent) {
+        // Legacy constructors have only the packed scale. Zero preserves that interpretation.
+        public Snapshot(int acknowledgment, int gridEnabled, int cellX, int cellY,
+            int[] knobEnabled, int[] knobDeltaDp, int[] tweaks, int[] title, String[][] customTitles,
+            boolean widgetAllowMove, int[] folder, int[] backGesture, boolean folderAutoClose,
+            int[] objectScales, boolean dockShowTitle, int[] recent, boolean drawerHideSearch,
+            long policies, int dockHorizontalDelta, boolean infiniteScroll, boolean titleForceWhite) {
+            this(acknowledgment, gridEnabled, cellX, cellY, knobEnabled, knobDeltaDp, tweaks, title,
+                customTitles, widgetAllowMove, folder, backGesture, folderAutoClose, objectScales,
+                dockShowTitle, recent, drawerHideSearch, policies, dockHorizontalDelta, infiniteScroll,
+                titleForceWhite, 0);
+        }
         public Snapshot(int acknowledgment, int gridEnabled, int cellX, int cellY,
             int[] knobEnabled, int[] knobDeltaDp, int[] tweaks, int[] title, String[][] customTitles,
             boolean widgetAllowMove, int[] folder, int[] backGesture, boolean folderAutoClose,
@@ -1071,12 +1109,27 @@ public final class HomeLayoutNativeEndpointOS4 {
         reply.writeInt(layout.cellX());
         reply.writeInt(layout.cellY());
         reply.writeInt(KNOB_ROWS.length);
+        // Only the HCS1..HCS4 companion replies use this writer. Their
+        // startup plan has neither the current workspace frame contracts
+        // nor the dock getter's scoped callers. Older companions can still
+        // claim these sites before the APK has bound them. Leave those
+        // controls to the APK's normal full layout reply, including the
+        // explicitly enabled 70 dp dock margin whose wire delta is zero.
+        // Preserve the fixed parcel shape, lease and unrelated features.
         for (int i = 0; i < KNOB_ROWS.length; ++i) {
-            reply.writeInt(layout.knobEnabled()[i]);
-            reply.writeInt(layout.knobDeltaDp()[i]);
+            final boolean apkLayout = i == 0 || (i >= 2 && i <= 4);
+            reply.writeInt(apkLayout ? 0 : layout.knobEnabled()[i]);
+            reply.writeInt(apkLayout ? 0 : layout.knobDeltaDp()[i]);
         }
         reply.writeInt(TWEAK_COUNT);
-        for (int valuePart : layout.tweaks()) reply.writeInt(valuePart);
+        // The APK scales final icon dimensions. Older companions also scale
+        // shared grid calculations, changing widget and folder sizes even
+        // at 100%. Leave their enable bit clear without mutating the full
+        // layout snapshot or changing the fixed HCS1..4 wire format.
+        final int[] tweaks = layout.tweaks();
+        for (int i = 0; i < tweaks.length; ++i) {
+            reply.writeInt(i == ICON_SCALE_ENABLED ? 0 : tweaks[i]);
+        }
         if (includeBack || includeShortcut || includeShortcutActions) {
             final boolean authorized = value.available() == 1 && value.flags() != 0;
             reply.writeInt(authorized ? layout.backGesture()[0] : 0);
@@ -1097,7 +1150,8 @@ public final class HomeLayoutNativeEndpointOS4 {
         }
         try {
             Snapshot read = preferences.read();
-            if (read == null || (read.gridEnabled() != 0 && read.gridEnabled() != 1)
+            if (read == null) return denied("no current provider revision");
+            if ((read.gridEnabled() != 0 && read.gridEnabled() != 1)
                     || read.cellX() < 3 || read.cellX() > 9
                     || read.cellY() < 4 || read.cellY() > 13
                     || read.knobEnabled().length != KNOB_ROWS.length
@@ -1131,7 +1185,7 @@ public final class HomeLayoutNativeEndpointOS4 {
             if ((read.policies() & ~(3L | SHORTCUT_MENU_POLICY | SHORTCUT_ACTION_POLICIES)) != 0) return denied("unsupported layout policy bits");
             final Snapshot accepted = new Snapshot(ACK, read.gridEnabled(), read.cellX(), read.cellY(),
             read.knobEnabled(), read.knobDeltaDp(), read.tweaks(), read.title(), read.customTitles(),
-            read.widgetAllowMove(), read.folder().clone(), read.backGesture().clone(), read.folderAutoClose(), read.objectScales().clone(), read.dockShowTitle(), read.recent().clone(), read.drawerHideSearch(), read.policies(), read.dockHorizontalDelta(), read.infiniteScroll(), read.titleForceWhite());
+            read.widgetAllowMove(), read.folder().clone(), read.backGesture().clone(), read.folderAutoClose(), read.objectScales().clone(), read.dockShowTitle(), read.recent().clone(), read.drawerHideSearch(), read.policies(), read.dockHorizontalDelta(), read.infiniteScroll(), read.titleForceWhite(), read.iconScalePercent());
             final String summary = describe(accepted);
             if (!summary.equals(lastAccepted)) {
                 lastAccepted = summary;
@@ -1209,13 +1263,23 @@ public final class HomeLayoutNativeEndpointOS4 {
         boolean gridEnabled = readBoolean(values, "home_layout_unlock_grids_new", false);
         int cellX = readInt(values, "home_layout_unlock_grids_cell_x", 4);
         int cellY = readInt(values, "home_layout_unlock_grids_cell_y", 6);
+        // A restored integer can be outside the slider range even when the grid is off.
+        // Discard that grid as a pair so other valid controls still reach the launcher.
+        if (cellX < 3 || cellX > 9 || cellY < 4 || cellY > 13) {
+            gridEnabled = false;
+            cellX = 4;
+            cellY = 6;
+        }
 
         final int count = KNOB_ROWS.length;
         final int[] enabled = new int[count];
         final int[] deltas = new int[count];
         decodeGeometryKnobs(values, enabled, deltas);
         decodeIndicatorMode(values, enabled, deltas);
-        final int[] tweaks = decodeTweaks(values);
+        // Derive both representations from one read, including during provider refreshes.
+        final int rawScale = readInt(values, "home_layout_icon_scale", 0);
+        final int iconPercent = rawScale >= 60 && rawScale <= 140 ? rawScale : 0;
+        final int[] tweaks = decodeTweaks(values, iconPercent);
         final int color = readInt(values, "home_title_title_color", -1);
         final boolean overrideColor = readBoolean(values, HomeLayoutPrefsSnapshot.TITLE_COLOR_OVERRIDE_KEY, color != -1);
         final int[] title = {
@@ -1241,7 +1305,8 @@ public final class HomeLayoutNativeEndpointOS4 {
                 | (readBoolean(values, HomeLayoutPrefsSnapshot.SHORTCUT_MENU_KEY, false) ? SHORTCUT_MENU_POLICY : 0L)
                 | (readBoolean(values, HomeLayoutPrefsSnapshot.SHARE_APK_KEY, false) ? SHARE_APK_POLICY : 0L)
                 | (readBoolean(values, HomeLayoutPrefsSnapshot.FREEFORM_SHORTCUT_KEY, false) ? FREEFORM_SHORTCUT_POLICY : 0L),
-            readDockHorizontal(values), readBoolean(values, HomeLayoutPrefsSnapshot.INFINITE_KEY, false), overrideColor && color == -1);
+            readDockHorizontal(values), readBoolean(values, HomeLayoutPrefsSnapshot.INFINITE_KEY, false),
+            overrideColor && color == -1, tweaks[ICON_SCALE_ENABLED] != 0 ? iconPercent : 0);
     }
 
     private static int readDockHorizontal(java.util.Map<String,Object> values) {
@@ -1280,7 +1345,7 @@ public final class HomeLayoutNativeEndpointOS4 {
         deltas[6] = deltas[7] = indicatorMode;
     }
 
-    private static int[] decodeTweaks(java.util.Map<String, Object> values) {
+    private static int[] decodeTweaks(java.util.Map<String, Object> values, int iconPercent) {
         final int[] tweaks = new int[TWEAK_COUNT];
         /* The existing folder-column slider is the single control. Its default keeps the launcher
          * untouched; choosing any other value enables the native patch automatically. */
@@ -1293,10 +1358,10 @@ public final class HomeLayoutNativeEndpointOS4 {
         tweaks[5] = readIntInRange(values, "home_layout_fold_major", 8, 5);
         tweaks[6] = readIntInRange(values, "home_layout_fold_minor", 5, 6);
         tweaks[7] = readBoolean(values, "home_layout_fold_grid_enable", false) ? 1 : 0;
-        /* Default level 70 = the page's "system default size" level; must match the SeekBar's
-         * android:defaultValue and the native kIconScaleCodeDefault (both 0x66 for this level). */
-        tweaks[8] = iconScaleCodeFor(readInt(values, "home_layout_icon_scale", 70));
-        tweaks[9] = readBit(values, "home_layout_icon_scale_enable");
+        // The render multiplier is relative to the current system icon size.
+        // Preserve explicit saved levels, including the previous default of 70.
+        tweaks[8] = iconScaleCodeFor(iconPercent == 0 ? 100 : iconPercent);
+        tweaks[ICON_SCALE_ENABLED] = readBit(values, "home_layout_icon_scale_enable");
         tweaks[10] = readBit(values, "home_layout_recents_hide_clear");
         tweaks[11] = readBit(values, "home_layout_recents_no_clear");
         /* Two fully independent animation controls, each with its own gate and duration ratio.
@@ -1314,7 +1379,9 @@ public final class HomeLayoutNativeEndpointOS4 {
     public static final int ENDPOINT_DIAGNOSTICS_MAGIC = 0x48434431;
     public static final int ENDPOINT_DIAGNOSTICS_SCHEMA = 1;
     public static final int ENDPOINT_REVISION = 20261128;
-    public static final int ENDPOINT_CAPABILITIES = 2047;
+    static final int ICON_PERCENT_CAPABILITY = 2048;
+    static final int ICON_PERCENT_MAGIC = 0x48434950; // HCIP
+    public static final int ENDPOINT_CAPABILITIES = 2047 | ICON_PERCENT_CAPABILITY;
 
     public static void writeShortcutMenu(Parcel reply, long policies) {
         reply.writeInt(0x4843534d);
@@ -1465,24 +1532,14 @@ public final class HomeLayoutNativeEndpointOS4 {
 
     /** Number of code-patch feature values, in the order the native side reads them. */
     static final int TWEAK_COUNT = 17;
+    private static final int ICON_SCALE_ENABLED = 9;
     /** Accepted range per entry, so a bad value is refused here rather than applied to the launcher. */
     private static final int[] TWEAK_MIN = {1, 0, 2, 2, 0, 2, 2, 0, 0, 0, 0, 0, 0, 30, 0, 30, 0};
     private static final int[] TWEAK_MAX = {16, 1, 16, 16, 1, 16, 16, 1, 0xFF, 1, 1, 1, 1, 200, 1, 200, 1};
 
     /**
-     * The launcher stores an icon scale as a packed code, not as a size, so the percentage shown on
-     * the settings page has to be turned into the nearest code the launcher already accepts. The
-     * packing is the launcher's own: a one-bit flag selects between two exponent forms, and the low
-     * nibble carries the mantissa bits.
-     *
-     * <p>Note that only 80 codes are legal, and inside the settings page's 60..140 window they
-     * collapse to just 19 distinct footprints - 62.5, 65.625, 68.75, 71.875, 75, ... on a 3.125
-     * step up to 100 and a 6.25 step above it (the exponent boundary). The slider was narrowed to a
-     * 1% step so the value can be <i>set</i> at that granularity, but the launcher quantises it back
-     * to the code: several adjacent percentages resolve to the same code and therefore render
-     * identically. Do not "fix" a reported "it does not change" by widening the step again - the
-     * quantisation is the launcher's, not the page's. Anything that wants a visible per-detent
-     * change has to snap the slider to one of these 19 values instead.
+     * The legacy code represents just 20 distinct sizes in the slider range. Keep this
+     * field for existing readers. HCIP carries the original percentage to newer readers.
      */
     private static int iconScaleCodeFor(int percent) {
         final double wanted = percent / 100.0d;

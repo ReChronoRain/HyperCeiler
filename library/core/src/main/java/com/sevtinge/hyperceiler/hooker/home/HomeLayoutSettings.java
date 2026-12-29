@@ -25,6 +25,7 @@ import static com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isM
 import androidx.preference.PreferenceCategory;
 import androidx.preference.SwitchPreference;
 
+import com.sevtinge.hyperceiler.common.utils.Os4FeatureStatus;
 import com.sevtinge.hyperceiler.core.R;
 import com.sevtinge.hyperceiler.dashboard.DashboardFragment;
 
@@ -101,9 +102,10 @@ public class HomeLayoutSettings extends DashboardFragment {
                 mPadV.setVisible(showPad);
                 mPhone.setVisible(false);
             } else {
-                mPhone.setVisible(widthEnabled && paddingEnabled);
-                mPadH.setVisible(false);
-                mPadV.setVisible(false);
+                mPhone.setVisible(widthEnabled && paddingEnabled && !Os4FeatureStatus.isHidden(mPhone.getKey()));
+                // 保留不可调的平板说明行，切换手机的上级选项时也不把它们移除。
+                mPadH.setVisible(Os4FeatureStatus.isUnavailable(mPadH.getKey()));
+                mPadV.setVisible(Os4FeatureStatus.isUnavailable(mPadV.getKey()));
             }
         };
 
