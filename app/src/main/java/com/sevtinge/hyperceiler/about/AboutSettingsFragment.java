@@ -135,11 +135,11 @@ public class AboutSettingsFragment extends BasePreferenceFragment
             mVersionCardClickView = mRootView.findViewById(R.id.version_card_click_view);
 
             mVersionCardView = mRootView.findViewById(R.id.version_card_view);
-            mVersionCardView.setCardClickView(mVersionCardClickView, getAppCompatActionBar().getActionBarView());
 
             //mDeviceNameCardView = mRootView.findViewById(R.id.device_name_card_view);
             //mVersionNameCardView = mRootView.findViewById(R.id.version_name_card_view);
             mDeviceInfoCardView = mRootView.findViewById(R.id.device_info_card_view);
+            if (mDeviceInfoCardView != null) mCards.add(mDeviceInfoCardView);
 
             //noteLyout = view.findViewById(R.id.disclaimer);
             scrollView = mRootView.findViewById(R.id.scrollview);
@@ -274,18 +274,22 @@ public class AboutSettingsFragment extends BasePreferenceFragment
     @Override
     public void onStart() {
         super.onStart();
-        initCardView();
+        // 从子设置直接打开时没有首页的标题栏。卡片仍需刷新版本和点击说明。
         ActionBar actionBar = getAppCompatActionBar();
+        View barView = actionBar == null ? null : actionBar.getActionBarView();
+        View title = actionBar == null ? null : actionBar.getTitleView(0);
+        initCardView(title, barView);
         if (actionBar != null) {
             actionBar.setTitle(R.string.navigation_about_title);
-            actionBar.getExpandTitle().setTitle("");
+            var expanded = actionBar.getExpandTitle();
+            if (expanded != null) expanded.setTitle("");
             actionBar.setExpandState(0);
             actionBar.setResizable(false);
-            actionBar.getActionBarView().requestFocus();
+            if (barView != null) barView.requestFocus();
 
-            if (isFirst && mVersionCardView != null) {
+            if (isFirst && mVersionCardView != null && title != null) {
                 isFirst = false;
-                mVersionCardView.getAboutAnimationController().setActionBarAlpha(getAppCompatActionBar().getTitleView(0));
+                mVersionCardView.getAboutAnimationController().setActionBarAlpha(title);
             }
         }
         if (mHandler != null && !isReboot) {
@@ -379,7 +383,8 @@ public class AboutSettingsFragment extends BasePreferenceFragment
         ActionBar actionBar = getAppCompatActionBar();
         if (actionBar != null) {
             postIfViewAlive(actionBar.getActionBarView(), () -> {
-                actionBar.getExpandTitle().setTitle("");
+                var expanded = actionBar.getExpandTitle();
+                if (expanded != null) expanded.setTitle("");
                 actionBar.setExpandState(0);
                 actionBar.setResizable(false);
             });
@@ -433,30 +438,34 @@ public class AboutSettingsFragment extends BasePreferenceFragment
             .handleTouchOf(view);
     }
 
-    private void initCardView() {
-        //mCards.add(mDeviceNameCardView);
-        //mCards.add(mVersionNameCardView);
-        mCards.add(mDeviceInfoCardView);
-        mVersionCardView.refreshUpdateStatus(getAppCompatActionBar().getTitleView(0), mBgEffectView);
+    private void initCardView(@Nullable View title, @Nullable View barView) {
+        if (mVersionCardView == null) return;
+        mVersionCardView.refreshUpdateStatus(title, mBgEffectView);
         mVersionCardView.refreshVersionName();
-        mVersionCardView.setCardClickView(mVersionCardClickView, getAppCompatActionBar().getActionBarView());
+        if (mVersionCardClickView != null) {
+            mVersionCardView.setCardClickView(mVersionCardClickView, barView);
+        }
     }
 
     @Override
     public void onScrollChange(View v, int scrollX, int scrollY, int oldScrollX, int oldScrollY) {
-        if (mVersionCardView != null) {
-            mVersionCardView.stopLogoAnimation();
-            if (v.getId() == R.id.scrollview) {
-                scrollValue = scrollY;
-                mVersionCardView.setScrollValue(scrollY);
-                mVersionCardView.setAnimation(scrollY, getAppCompatActionBar().getTitleView(0), mBgEffectView);
-            } else {
-                if (v.getId() == R.id.springview && scrollY >= 0) {
-                    mVersionCardView.setScrollValue(scrollValue + scrollY);
-                    mVersionCardView.setAnimation(scrollY + scrollValue, getAppCompatActionBar().getTitleView(0), mBgEffectView);
-                }
-            }
+        if (mVersionCardView == null) return;
+        int offset;
+        if (v.getId() == R.id.scrollview) {
+            scrollValue = scrollY;
+            offset = scrollY;
+        } else if (v.getId() == R.id.springview && scrollY >= 0) {
+            offset = scrollValue + scrollY;
+        } else {
+            return;
         }
+        mVersionCardView.stopLogoAnimation();
+        mVersionCardView.setScrollValue(offset);
+        // 动画控制器会同时写入标题和背景，只有两者就绪后才执行。
+        if (mBgEffectView == null) return;
+        ActionBar actionBar = getAppCompatActionBar();
+        View title = actionBar == null ? null : actionBar.getTitleView(0);
+        if (title != null) mVersionCardView.setAnimation(offset, title, mBgEffectView);
     }
 
     private void setShaderBackGround() {
@@ -490,6 +499,7 @@ public class AboutSettingsFragment extends BasePreferenceFragment
             View parentRootView = parent.getView();
             if (parentRootView != null) {
                 mContentView = parentRootView.findViewById(R.id.content);
+                if (mContentView == null) return;
                 mContentView.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
                     @NonNull
                     @Override
