@@ -36,6 +36,7 @@ import com.sevtinge.hyperceiler.common.utils.PrefsBridge
 import com.sevtinge.hyperceiler.libhook.R
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
 import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.StatusBarRefreshClock
+import com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreHyperOSVersion
 import com.sevtinge.hyperceiler.libhook.utils.api.ThreadPoolManager
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.tool.AppsTool.getModuleRes
 import io.github.lingqiqi5211.ezhooktool.core.findMethod
@@ -101,6 +102,8 @@ object NewNetworkSpeed : BaseHook() {
         PrefsBridge.getStringAsInt("system_ui_statusbar_network_speed_style", 0)
     }
 
+    // 澎湃四代由固定宽度规则管理外层参数，文本更新时不再覆盖其宽度。
+    private val legacyMeterWidth by lazy { !isMoreHyperOSVersion(4f) }
     private val userFixedWidth by lazy {
         PrefsBridge.getInt("system_ui_statusbar_network_speed_fixedcontent_width", 10)
     }
@@ -379,7 +382,7 @@ object NewNetworkSpeed : BaseHook() {
         val fixedW = userFixedWidth
         if (fixedW <= 10) {
             val mLp = meter.layoutParams
-            if (mLp != null && mLp.width != ViewGroup.LayoutParams.WRAP_CONTENT) {
+            if (legacyMeterWidth && mLp != null && mLp.width != ViewGroup.LayoutParams.WRAP_CONTENT) {
                 mLp.width = ViewGroup.LayoutParams.WRAP_CONTENT
                 meter.layoutParams = mLp
             }

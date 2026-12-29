@@ -24,9 +24,11 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
+import java.lang.ref.WeakReference
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
 import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.battery.BatteryDetailIndicator
+import com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreHyperOSVersion
 import com.sevtinge.hyperceiler.libhook.utils.api.DisplayUtils.dp2px
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.getObjectField
 import io.github.lingqiqi5211.ezhooktool.core.java.Constructors
@@ -61,6 +63,11 @@ object NewNetworkSpeedStyle : BaseHook() {
 
     override fun init() {
         val nsvCls = loadClassOrNull("com.android.systemui.statusbar.views.NetworkSpeedView", lpparam.classLoader) ?: return
+        val width = if (isMoreHyperOSVersion(4f)) NetworkSpeedWidthOS4(fixedWidth) else null
+        if (width != null) {
+            registerHotReloadCleanup { width.close() }
+            runCatching { width.observe(PrefsBridge.getSharedPreferences()) }
+        }
         Constructors.find(nsvCls)
             .toList().createAfterHooks { param ->
                     val meter = param.thisObject as View
@@ -69,7 +76,7 @@ object NewNetworkSpeedStyle : BaseHook() {
                     }
                     meter.setTag(viewInitedTag, true)
 
-                    if (fixedWidth > 10) {
+                    if (width == null && fixedWidth > 10) {
                         var lp = meter.layoutParams
                         val viewWidth = (meter.resources.displayMetrics.density * fixedWidth).toInt()
                         if (lp == null) {
@@ -96,12 +103,15 @@ object NewNetworkSpeedStyle : BaseHook() {
                                 // 成功获取视图后，移除监听器以避免重复执行
                                 v.removeOnLayoutChangeListener(this)
                                 applyStyle(meter, number, unit)
+                                width?.apply(meter)
                             }
                         }
                     }
                     meter.addOnLayoutChangeListener(layoutListener)
+                    val target = WeakReference(meter)
+                    val listener = WeakReference(layoutListener)
                     BaseHook.registerHotReloadCleanup {
-                        meter.removeOnLayoutChangeListener(layoutListener)
+                        listener.get()?.let { target.get()?.removeOnLayoutChangeListener(it) }
                     }
             }
 
@@ -117,6 +127,7 @@ object NewNetworkSpeedStyle : BaseHook() {
                 val unit = meter.getObjectField("mNetworkSpeedUnitText") as? TextView
                 if (number != null && unit != null) {
                     applyStyle(meter, number, unit)
+                    width?.apply(meter)
                 }
             }
         }
