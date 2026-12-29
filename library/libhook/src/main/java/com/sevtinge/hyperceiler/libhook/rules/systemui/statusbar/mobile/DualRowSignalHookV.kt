@@ -58,10 +58,10 @@ import java.lang.reflect.Method
 import java.util.concurrent.ConcurrentHashMap
 
 class DualRowSignalHookV : MobileSignalHook() {
-    companion object {
-        private const val TAG_DUAL_CONTAINER = "hc_dual_signal_container"
-        private const val TAG_SIGNAL_SLOT1 = "hc_dual_signal_slot1"
-        private const val TAG_SIGNAL_SLOT2 = "hc_dual_signal_slot2"
+    private companion object {
+        const val TAG_DUAL_CONTAINER = "hc_dual_signal_container"
+        const val TAG_SIGNAL_SLOT1 = "hc_dual_signal_slot1"
+        const val TAG_SIGNAL_SLOT2 = "hc_dual_signal_slot2"
     }
 
     private val ID_DUAL_CONTAINER by lazy { getOrCreateViewId("dual_signal_container") }
@@ -279,7 +279,23 @@ class DualRowSignalHookV : MobileSignalHook() {
         dualContainer.addView(slot2, ViewGroup.LayoutParams(signalLp))
 
         signalContainer.addView(dualContainer)
+        applyDualContainerConstraints(signalContainer, dualContainer)
 
+        if (verticalOffset != 40) {
+            dualContainer.translationY = DisplayUtils.dp2px((verticalOffset - 40) * 0.1f).toFloat()
+        }
+
+        if (!mobileTypeLayoutHooked && !legacyDensityFallbackApplied) {
+            legacyDensityFallbackApplied = true
+            setDensityReplacement("com.android.systemui", "dimen", "status_bar_mobile_type_half_to_top_distance", 3f)
+            setDensityReplacement("com.android.systemui", "dimen", "status_bar_mobile_left_inout_over_strength", 0f)
+            setDensityReplacement("com.android.systemui", "dimen", "status_bar_mobile_type_middle_to_strength_start", -0.4f)
+        }
+
+        return dualContainer
+    }
+
+    private fun applyDualContainerConstraints(signalContainer: ViewGroup, dualContainer: FrameLayout) {
         val dualContainerId = dualContainer.id
 
         // 约束双排容器到 parent end
@@ -311,19 +327,6 @@ class DualRowSignalHookV : MobileSignalHook() {
                 inout.layoutParams = lp
             }
         }
-
-        if (verticalOffset != 40) {
-            dualContainer.translationY = DisplayUtils.dp2px((verticalOffset - 40) * 0.1f).toFloat()
-        }
-
-        if (!mobileTypeLayoutHooked && !legacyDensityFallbackApplied) {
-            legacyDensityFallbackApplied = true
-            setDensityReplacement("com.android.systemui", "dimen", "status_bar_mobile_type_half_to_top_distance", 3f)
-            setDensityReplacement("com.android.systemui", "dimen", "status_bar_mobile_left_inout_over_strength", 0f)
-            setDensityReplacement("com.android.systemui", "dimen", "status_bar_mobile_type_middle_to_strength_start", -0.4f)
-        }
-
-        return dualContainer
     }
 
     // ==================== 反色处理 ====================
