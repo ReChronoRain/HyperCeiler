@@ -58,6 +58,12 @@ import java.lang.reflect.Method
 import java.util.concurrent.ConcurrentHashMap
 
 class DualRowSignalHookV : MobileSignalHook() {
+    companion object {
+        private const val TAG_DUAL_CONTAINER = "hc_dual_signal_container"
+        private const val TAG_SIGNAL_SLOT1 = "hc_dual_signal_slot1"
+        private const val TAG_SIGNAL_SLOT2 = "hc_dual_signal_slot2"
+    }
+
     private val ID_DUAL_CONTAINER by lazy { getOrCreateViewId("dual_signal_container") }
     private val ID_SIGNAL_SLOT1 by lazy { getOrCreateViewId("dual_signal_slot1") }
     private val ID_SIGNAL_SLOT2 by lazy { getOrCreateViewId("dual_signal_slot2") }
@@ -100,6 +106,7 @@ class DualRowSignalHookV : MobileSignalHook() {
     private val methodCache = ConcurrentHashMap<String, Method>()
 
     private val viewDarkState = ConcurrentHashMap<Int, DarkInfo>()
+    private val hiddenSecondaryViews = ConcurrentHashMap.newKeySet<Int>()
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
 
     override fun init() {
@@ -151,10 +158,49 @@ class DualRowSignalHookV : MobileSignalHook() {
 
     // ==================== 视图创建 ====================
 
+    private fun findDualContainer(rootView: ViewGroup): FrameLayout? {
+        return rootView.findByTag<FrameLayout>(TAG_DUAL_CONTAINER)
+            ?: rootView.findByViewId<FrameLayout>(ID_DUAL_CONTAINER)
+    }
+
+    private fun findSlotView(dualContainer: FrameLayout, tag: String, id: Int): ImageView? {
+        return dualContainer.findByTag<ImageView>(tag)
+            ?: dualContainer.findByViewId<ImageView>(id)
+    }
+
+    private fun resolveSlotIndex(subId: Int): Int {
+        simSlotIndices[subId]?.let { return it }
+        return runCatching { SubscriptionManager.getSlotIndex(subId) }.getOrDefault(-1)
+    }
+
     private fun onViewCreated(rootView: ViewGroup, subId: Int) {
-        val mobileGroup = rootView.findById<LinearLayout>("mobile_group") ?: return
-        val signalContainer: ViewGroup = rootView.findById("mobile_signal_container") ?: return
-        val mobileSignal = rootView.findById<ImageView>("mobile_signal") ?: return
+        if (rootView.findById<LinearLayout>("mobile_group") == null ||
+            rootView.findById<ViewGroup>("mobile_signal_container") == null ||
+            rootView.findById<ImageView>("mobile_signal") == null
+        ) {
+            return
+        }
+
+        // 即使启动阶段双卡控制器尚未就绪，也要缓存视图并在挂载到窗口后重检，
+        // 避免锁屏/控制中心在早期构造时错过双排容器注入
+        cacheView(subId, rootView)
+        if (!rootView.isAttachedToWindow) {
+            rootView.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: View) {
+                    v.removeOnAttachStateChangeListener(this)
+                    cacheView(subId, rootView)
+                    val dark = viewDarkState[System.identityHashCode(rootView)]
+                    refreshDualIconsForView(
+                        rootView,
+                        dark?.isUseTint ?: false,
+                        dark?.isLight ?: true,
+                        dark?.color
+                    )
+                }
+
+                override fun onViewDetachedFromWindow(v: View) = Unit
+            })
+        }
 
         val activeCount = getActiveMobileControllerCount()
         if (activeCount <= 1) {
@@ -164,11 +210,29 @@ class DualRowSignalHookV : MobileSignalHook() {
 
         // 双排模式下只保留 slot0 的视图，slot1+ 整组隐藏，
         // 避免 MobilePublicHookV 的 isVisible 替换失效时出现两组双排图标
-        val slotIndex = runCatching { SubscriptionManager.getSlotIndex(subId) }.getOrDefault(-1)
-        if (slotIndex > 0) {
+        if (resolveSlotIndex(subId) > 0) {
+            hiddenSecondaryViews.add(System.identityHashCode(rootView))
             rootView.visibility = View.GONE
             return
         }
+
+        if (ensureDualSignalContainer(rootView) == null) {
+            syncDualSignalVisibility(rootView, false)
+            return
+        }
+
+        val dark = viewDarkState[System.identityHashCode(rootView)]
+        refreshDualIconsForView(
+            rootView,
+            dark?.isUseTint ?: false,
+            dark?.isLight ?: true,
+            dark?.color
+        )
+    }
+
+    private fun ensureDualSignalContainer(rootView: ViewGroup): FrameLayout? {
+        val mobileGroup = rootView.findById<LinearLayout>("mobile_group") ?: return null
+        val signalContainer: ViewGroup = rootView.findById("mobile_signal_container") ?: return null
 
         if (cachedModuleRes == null) {
             cachedModuleRes = getModuleRes(rootView.context.applicationContext ?: rootView.context)
@@ -179,22 +243,17 @@ class DualRowSignalHookV : MobileSignalHook() {
             DisplayUtils.dp2px(rightMargin * 0.5f), 0
         )
 
-        // 检查是否已有双排容器
-        val existingContainer = rootView.findByViewId<FrameLayout>(ID_DUAL_CONTAINER)
+        // 检查是否已有双排容器（优先匹配稳定 tag，兼容热重载后 ID 变化）
+        val existingContainer = findDualContainer(rootView)
         if (existingContainer != null) {
-            cacheView(subId, rootView)
-            syncDualSignalVisibility(rootView, true)
-            if (simSignalLevels.isNotEmpty()) {
-                val dark = viewDarkState[System.identityHashCode(rootView)]
-                refreshDualIconsForView(rootView, dark?.isUseTint ?: false, dark?.isLight ?: true, dark?.color)
-            }
-            return
+            return existingContainer
         }
 
         // 双卡模式：为每个 View 都创建双排信号容器
         val context = rootView.context
         val dualContainer = FrameLayout(context).apply {
             id = ID_DUAL_CONTAINER
+            tag = TAG_DUAL_CONTAINER
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
@@ -203,10 +262,12 @@ class DualRowSignalHookV : MobileSignalHook() {
 
         val slot1 = ImageView(context).apply {
             id = ID_SIGNAL_SLOT1
+            tag = TAG_SIGNAL_SLOT1
             adjustViewBounds = true
         }
         val slot2 = ImageView(context).apply {
             id = ID_SIGNAL_SLOT2
+            tag = TAG_SIGNAL_SLOT2
             adjustViewBounds = true
         }
 
@@ -219,8 +280,7 @@ class DualRowSignalHookV : MobileSignalHook() {
 
         signalContainer.addView(dualContainer)
 
-        // 约束双排容器到 parent end（用 ID_DUAL_CONTAINER 作为约束锚点）
-        val dualContainerId = ID_DUAL_CONTAINER
+        val dualContainerId = dualContainer.id
 
         // 约束双排容器到 parent end
         try {
@@ -231,8 +291,6 @@ class DualRowSignalHookV : MobileSignalHook() {
             dualContainer.layoutParams = dlp
         } catch (_: Throwable) {
         }
-
-        mobileSignal.visibility = View.GONE
 
         // OS3: ConstraintLayout 约束修正
         (signalContainer.findViewByIdName("mobile_type") as? ImageView)?.let { mobileType ->
@@ -258,19 +316,14 @@ class DualRowSignalHookV : MobileSignalHook() {
             dualContainer.translationY = DisplayUtils.dp2px((verticalOffset - 40) * 0.1f).toFloat()
         }
 
-        cacheView(subId, rootView)
-        syncDualSignalVisibility(rootView, true)
-
-        if (simSignalLevels.isNotEmpty()) {
-            refreshDualIconsForView(rootView, isUseTint = false, isLight = true)
-        }
-
         if (!mobileTypeLayoutHooked && !legacyDensityFallbackApplied) {
             legacyDensityFallbackApplied = true
             setDensityReplacement("com.android.systemui", "dimen", "status_bar_mobile_type_half_to_top_distance", 3f)
             setDensityReplacement("com.android.systemui", "dimen", "status_bar_mobile_left_inout_over_strength", 0f)
             setDensityReplacement("com.android.systemui", "dimen", "status_bar_mobile_type_middle_to_strength_start", -0.4f)
         }
+
+        return dualContainer
     }
 
     // ==================== 反色处理 ====================
@@ -279,9 +332,11 @@ class DualRowSignalHookV : MobileSignalHook() {
         val subId = try {
             getIntField(rootView, "subId")
         } catch (_: Throwable) { -1 }
-        if (subId == -1 || simSignalLevels.isEmpty()) return
+        if (subId == -1) return
 
         viewDarkState[System.identityHashCode(rootView)] = darkInfo
+        cacheView(subId, rootView)
+        if (simSignalLevels.isEmpty()) return
 
         refreshDualIconsForView(rootView, darkInfo.isUseTint, darkInfo.isLight, darkInfo.color)
     }
@@ -482,6 +537,7 @@ class DualRowSignalHookV : MobileSignalHook() {
                         simSlotIndices.remove(key)
                     }
                 }
+                refreshAllCachedViews()
                 result
             }
     }
@@ -516,15 +572,42 @@ class DualRowSignalHookV : MobileSignalHook() {
         isLight: Boolean,
         color: Int? = null
     ) {
+        val viewKey = System.identityHashCode(rootView)
         val shouldUseDual = getActiveMobileControllerCount() > 1
-        syncDualSignalVisibility(rootView, shouldUseDual)
-        if (!shouldUseDual) return
+        if (!shouldUseDual) {
+            if (hiddenSecondaryViews.remove(viewKey)) {
+                rootView.visibility = View.VISIBLE
+            }
+            syncDualSignalVisibility(rootView, false)
+            return
+        }
 
-        val dualContainer = rootView.findByViewId<FrameLayout>(ID_DUAL_CONTAINER) ?: return
-        if (dualContainer.visibility != View.VISIBLE) return
+        val subId = try {
+            getIntField(rootView, "subId")
+        } catch (_: Throwable) { -1 }
+        if (subId != -1 && resolveSlotIndex(subId) > 0) {
+            hiddenSecondaryViews.add(viewKey)
+            rootView.visibility = View.GONE
+            return
+        }
 
-        val slot1 = dualContainer.findByViewId<ImageView>(ID_SIGNAL_SLOT1) ?: return
-        val slot2 = dualContainer.findByViewId<ImageView>(ID_SIGNAL_SLOT2) ?: return
+        val dualContainer = ensureDualSignalContainer(rootView)
+        if (dualContainer == null) {
+            syncDualSignalVisibility(rootView, false)
+            return
+        }
+
+        val slot1 = findSlotView(dualContainer, TAG_SIGNAL_SLOT1, ID_SIGNAL_SLOT1)
+        val slot2 = findSlotView(dualContainer, TAG_SIGNAL_SLOT2, ID_SIGNAL_SLOT2)
+        if (slot1 == null || slot2 == null) {
+            syncDualSignalVisibility(rootView, false)
+            return
+        }
+
+        if (simSignalLevels.isEmpty()) {
+            syncDualSignalVisibility(rootView, slot1.drawable != null && slot2.drawable != null)
+            return
+        }
 
         getSignalLevelsForRender(renderLevels)
         val dataLevel = renderLevels[0]
@@ -540,6 +623,7 @@ class DualRowSignalHookV : MobileSignalHook() {
                 lpparam.packageName,
                 "refreshDualIcons: bitmap not found! slot1=$slot1ResName, slot2=$slot2ResName"
             )
+            syncDualSignalVisibility(rootView, slot1.drawable != null && slot2.drawable != null)
             return
         }
 
@@ -554,6 +638,8 @@ class DualRowSignalHookV : MobileSignalHook() {
             slot1.clearColorFilter()
             slot2.clearColorFilter()
         }
+
+        syncDualSignalVisibility(rootView, true)
     }
 
     private val refreshRunnable = Runnable {
@@ -577,10 +663,11 @@ class DualRowSignalHookV : MobileSignalHook() {
     }
 
     private fun syncDualSignalVisibility(rootView: ViewGroup, useDualSignal: Boolean) {
-        val dualContainer = rootView.findByViewId<FrameLayout>(ID_DUAL_CONTAINER)
+        val dualContainer = findDualContainer(rootView)
         val mobileSignal = rootView.findById<ImageView>("mobile_signal")
-        dualContainer?.visibility = if (useDualSignal) View.VISIBLE else View.GONE
-        mobileSignal?.visibility = if (useDualSignal) View.GONE else View.VISIBLE
+        val showDual = useDualSignal && dualContainer != null
+        dualContainer?.visibility = if (showDual) View.VISIBLE else View.GONE
+        mobileSignal?.visibility = if (showDual) View.GONE else View.VISIBLE
     }
 
     private inline fun <T, R> Iterable<T>.associateNotNull(transform: (T) -> Pair<R, Int>?): Map<R, Int> {
