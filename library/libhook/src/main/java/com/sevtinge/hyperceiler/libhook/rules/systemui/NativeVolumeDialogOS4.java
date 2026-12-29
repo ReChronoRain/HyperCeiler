@@ -15,6 +15,7 @@ public final class NativeVolumeDialogOS4 extends BaseHook {
     private static final String UI = "com.android.systemui.";
     private static final String VOLUME = UI + "volume.VolumeDialogComponent";
     private static final String EXT = UI + "statusbar.policy.ExtensionControllerImpl";
+
     @Override
     public void init() {
         try {
@@ -26,23 +27,27 @@ public final class NativeVolumeDialogOS4 extends BaseHook {
             Class<?> volumeType = volumeType();
             if (volumeType == null) return;
 
-            // 音量组件在注册插件后会继续注册默认实现。只跳过这一次插件注册。
-            hookMethod(plugin, new IMethodHook() {
-                @Override
-                public void before(HookParam p) {
-                    if (p.isSkipped() || p.getArgs().length != 1) return;
-                    if (p.getArgs()[0] != volumeType) return;
-                    for (StackTraceElement frame : Thread.currentThread().getStackTrace()) {
-                        if (VOLUME.equals(frame.getClassName()) && "<init>".equals(frame.getMethodName())) {
-                            p.setResult(null);
-                            return;
-                        }
-                    }
-                }
-            });
+            bindVolumePlugin(plugin, volumeType);
         } catch (ReflectiveOperationException | SecurityException | LinkageError error) {
             debugCallbackError("OS4 原生音量面板扩展", error);
         }
+    }
+
+    private void bindVolumePlugin(Method plugin, Class<?> volumeType) {
+        // 音量组件在注册插件后会继续注册默认实现。只跳过这一次插件注册。
+        hookMethod(plugin, new IMethodHook() {
+            @Override
+            public void before(HookParam p) {
+                if (p.isSkipped() || p.getArgs().length != 1) return;
+                if (p.getArgs()[0] != volumeType) return;
+                for (StackTraceElement frame : Thread.currentThread().getStackTrace()) {
+                    if (VOLUME.equals(frame.getClassName()) && "<init>".equals(frame.getMethodName())) {
+                        p.setResult(null);
+                        return;
+                    }
+                }
+            }
+        });
     }
 
     private Class<?> volumeType() {
