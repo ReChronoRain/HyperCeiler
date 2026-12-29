@@ -198,7 +198,9 @@ object MediaSeekBar : BaseHook() {
     private fun initNcDefaultProgressWidth() {
         if (hyperProgressSeekBar == null) return
         // 部分澎湃 OS 4 固件内联了卡片构造方法，改在控制器完成绑定后更新高度。
-        val track = if (isMoreHyperOSVersion(4f)) MediaTrackHeight.probe(miuiMediaViewControllerImpl) else null
+        val track = if (isMoreHyperOSVersion(4f)) {
+            MediaTrackHeight.probe(miuiMediaViewControllerImpl) { current, attached -> current === attached }
+        } else null
         if (track != null && hookMethod(track.attach, object : IMethodHook {
             override fun after(param: HookParam) {
                 if (!param.hasThrowable && !param.isSkipped) {
