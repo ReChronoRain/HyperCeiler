@@ -35,7 +35,6 @@ import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createHook
 
 @SuppressLint("DiscouragedApi")
 object AddAppManagerEntry : BaseHook() {
-    //override val key = "add_aosp_app_manager_entry"
     private val idIdMiuixActionEndMenuGroup by lazy {
         appContext.resources.getIdentifier("miuix_action_end_menu_group", "id", EzXposed.packageName)
     }
@@ -51,7 +50,7 @@ object AddAppManagerEntry : BaseHook() {
                     val activity = it.thisObject as Activity
                     initAppContext(activity, true)
                     val title = AppsTool.getModuleRes(activity)
-                        .getString(R.string.security_center_aosp_app_manager)
+                        .getString(R.string.security_center_aosp_app_manager_label)
                     val menuItem = (it.args[0] as Menu).add(
                         idIdMiuixActionEndMenuGroup, 0, 0, title
                     )
