@@ -65,13 +65,13 @@ public class CustomRefreshRate extends BaseHook {
     static IMethodHook switchHook(Method method) {
         if (method == null || method.getReturnType() != void.class || method.getParameterCount() != 1
             || method.getParameterTypes()[0] != String.class) return null;
-        final Field field;
+        Class<?> owner = method.getDeclaringClass();
+        String key = "mIsCustomFpsSwitch";
         try {
-            // OS4 的配置开关是静态字符串，实例字段工具无法定位。只在注册前解析一次。
-            field = method.getDeclaringClass().getDeclaredField("mIsCustomFpsSwitch");
+            // OS4 的开关是类级字符串。注册前核对类型及可写性，保留字段原有访问权限。
+            Field field = owner.getDeclaredField(key);
             int flags = field.getModifiers();
             if (!Modifier.isStatic(flags) || Modifier.isFinal(flags) || field.getType() != String.class) return null;
-            field.setAccessible(true);
         } catch (NoSuchFieldException | SecurityException | LinkageError ignored) {
             return null;
         }
@@ -80,9 +80,9 @@ public class CustomRefreshRate extends BaseHook {
             public void before(HookParam param) {
                 // 沿用原有预置时机，非空配置仍由原厂解析并决定最终值。
                 try {
-                    field.set(null, "true");
-                } catch (IllegalAccessException ignored) {
-                    // 运行时不允许写入则沿用原值，不能中断系统的配置解析。
+                    setStaticObjectField(owner, key, "true");
+                } catch (RuntimeException | LinkageError ignored) {
+                    // 框架无法写入时沿用原值，继续执行原厂解析。
                 }
             }
         };
