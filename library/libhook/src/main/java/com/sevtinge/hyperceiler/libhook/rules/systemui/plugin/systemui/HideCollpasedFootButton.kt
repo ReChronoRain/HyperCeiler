@@ -19,18 +19,23 @@
 package com.sevtinge.hyperceiler.libhook.rules.systemui.plugin.systemui
 
 import android.view.View
+import com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreHyperOSVersion
 import io.github.lingqiqi5211.ezhooktool.core.callMethodAs
-import io.github.lingqiqi5211.ezhooktool.xposed.dsl.getObjectFieldAs
 import io.github.lingqiqi5211.ezhooktool.core.loadClass
+import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createAfterHook
+import io.github.lingqiqi5211.ezhooktool.xposed.dsl.getObjectFieldAs
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.replaceHookMethod as replaceMethod
+import java.lang.reflect.Method
 
 object HideCollpasedFootButton {
     fun initLoaderHook(classLoader: ClassLoader) {
+        val dialog = loadClass("com.android.systemui.miui.volume.MiuiVolumeDialogView", classLoader)
+        if (isMoreHyperOSVersion(4f)) {
+            installCollapsedFooter(dialog)
+            return
+        }
 
-        loadClass(
-            "com.android.systemui.miui.volume.MiuiVolumeDialogView",
-            classLoader
-        ).replaceMethod("updateFooterVisibility", Boolean::class.java) { param ->
+        dialog.replaceMethod("updateFooterVisibility", Boolean::class.java) { param ->
             val thisObj = param.thisObjectOrNull ?: return@replaceMethod null
             val mRingerModeLayout = thisObj.getObjectFieldAs<View>("mRingerModeLayout")
             val mExpandButton = thisObj.getObjectFieldAs<View>("mExpandButton")
@@ -43,6 +48,22 @@ object HideCollpasedFootButton {
                 mExpandButton.visibility = if (param.args[0] as Boolean) View.VISIBLE else View.GONE
             }
         }
+    }
 
+    private fun installCollapsedFooter(dialog: Class<*>) {
+        val binding = VolumeFooterBinding.resolve(dialog, View::class.java) ?: return
+
+        // 先由插件决定展开按钮和各音量通道的可见性，只隐藏折叠状态的底部控件。
+        fun install(method: Method) {
+            method.createAfterHook { param ->
+                if (param.hasThrowable || param.isSkipped) return@createAfterHook
+                val owner = param.thisObjectOrNull ?: return@createAfterHook
+                val footer = binding.collapsedFooter(owner) ?: return@createAfterHook
+                if (footer !== owner && footer.visibility == View.VISIBLE) footer.visibility = View.GONE
+            }
+        }
+        install(binding.update)
+        // 重复打开已创建的面板时，插件会再次初始化铃声控件。
+        binding.show?.let(::install)
     }
 }
