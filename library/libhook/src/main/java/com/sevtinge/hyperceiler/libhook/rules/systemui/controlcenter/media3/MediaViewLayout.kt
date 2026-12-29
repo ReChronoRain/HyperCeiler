@@ -29,6 +29,7 @@ import androidx.core.graphics.scale
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
 import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.media3.CustomBackground.isIsland
+import com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreHyperOSVersion
 import com.sevtinge.hyperceiler.libhook.utils.api.DisplayUtils.dp2px
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.systemui.controlcenter.PublicClass.clzConstraintSetClass
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.systemui.controlcenter.PublicClass.miuiIslandMediaControllerImpl
@@ -201,6 +202,10 @@ object MediaViewLayout : BaseHook() {
 
     private fun initButtonSize() {
         if (ncButtonSize == 140 && ncButtonSizeCustom == 140) return
+        if (isMoreHyperOSVersion(4f)) {
+            MediaButtonSizeOS4(ncButtonSize, ncButtonSizeCustom).init()
+            return
+        }
 
         val drawableUtils = findClassIfExists("com.miui.utils.DrawableUtils") ?: return
         val targetClass = miuiMediaViewControllerImpl ?: return
