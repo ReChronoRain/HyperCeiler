@@ -11,13 +11,16 @@ import java.lang.reflect.Field
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 
+/** 在侧边栏展示层过滤推荐应用，保留固定应用、快捷方式和宿主缓存。 */
 class HideSidebarSuggestions : BaseHook() {
+    /** 侧边栏设置键、组件特征与加载条件。 */
     companion object {
         const val KEY = "disable_security_center_sidebar_show_suggest"
         private const val ALL = "com.miui.dock.allapps."
         private const val BOX = "com.miui.gamebooster.windowmanager.newbox."
         private const val HEIGHT = "getDockAppsForNewDockHeight hadLoadFinished: "
 
+        /** 仅在澎湃 OS 4、安卓 SDK 37 及以上的手机管家界面进程启用。 */
         @JvmStatic
         fun supported(process: String?) = process == "com.miui.securitycenter:ui" &&
             Build.VERSION.SDK_INT >= 37 && getHyperOSVersion().toInt() == 4
@@ -37,8 +40,8 @@ class HideSidebarSuggestions : BaseHook() {
                     paramCount = 0
                     returnType = "java.util.List"
                 }
-            }.singleOrNull() ?: return@optionalMember null
-            height.usingFields.map { it.field }.distinctBy { it.descriptor }.singleOrNull { field ->
+            }.singleOrNull()
+            height?.usingFields.orEmpty().map { it.field }.distinctBy { it.descriptor }.singleOrNull { field ->
                 field.descriptor.endsWith(":I") && field.readers.any {
                     it.name == "toString" && "AppInfo{uid=" in it.usingStrings && ", from='" in it.usingStrings
                 }
@@ -56,8 +59,8 @@ class HideSidebarSuggestions : BaseHook() {
                     returnType = "boolean"
                     modifiers = Modifier.STATIC
                 }
-            }.singleOrNull() ?: return@optionalMemberList MethodDataList()
-            resolve(reader) ?: MethodDataList()
+            }.singleOrNull()
+            reader?.let(::resolve) ?: MethodDataList()
         }
         if (targets.size != 4 || targets.distinct().size != 4) return false
         val (height, icons, model, group) = targets
@@ -105,8 +108,11 @@ class HideSidebarSuggestions : BaseHook() {
         val section = sections.singleOrNull { calls.getValue(it).size == 3 } ?: return null
         val peers = sections.filterNot { it === section }
         val callers = calls.getValue(section)
-        if (peers.any { calls.getValue(it).size != 5 || !calls.getValue(it).containsAll(callers) } ||
-            callers.none { "AppsViewModel" in it.usingStrings && "buildContent: app = " in it.usingStrings }) return null
+        val shared = peers.all { peer ->
+            val users = calls.getValue(peer)
+            users.size == 5 && users.containsAll(callers)
+        }
+        if (!shared || callers.none(::buildsContent)) return null
         val field = section.usingFields.singleOrNull()?.field ?: return null
         val write = methods.singleOrNull {
             it.declaredClass?.name == section.declaredClass?.name && it.opNames == listOf("iput-object", "return-void") &&
@@ -116,52 +122,68 @@ class HideSidebarSuggestions : BaseHook() {
         return MethodDataList(listOf(height, icons, model, write))
     }
 
+    private fun buildsContent(method: MethodData): Boolean =
+        "AppsViewModel" in method.usingStrings && "buildContent: app = " in method.usingStrings
+
     override fun init() {
         val (height, icons, model, group) = targets
-        // 高度和内容必须成对安装，任何一个入口不可用时撤销本次注册。
+        // 三处回调必须成套安装。保留首次失败，逆序撤销时的附加异常一并交给框架。
         val undo = ArrayList<() -> Unit>(2)
-        try {
-            for (target in listOf(height, icons)) {
-                val handle = checkNotNull(target.createHook {
-                    after { param ->
-                        val input = param.result as? List<*> ?: return@after
-                        val filtered = withoutSuggestions(input, model)
-                        if (filtered !== input) param.result = filtered
-                    }
-                })
-                undo.add { handle.unhook() }
-            }
-            checkNotNull(group.createHook {
-                before { param ->
-                    // 仅给展开页的临时推荐分组传空列表，标题和分隔由原生布局计算。
-                    if (param.args[1] is List<*>) param.args[1] = emptyList<Any>()
-                }
-            })
-        } catch (failure: Throwable) {
+        runCatching {
+            undo.add(installList(height, model))
+            undo.add(installList(icons, model))
+            installGroup(group)
+        }.onFailure { failure ->
             for (remove in undo.asReversed()) {
-                try { remove() } catch (rollback: Throwable) { failure.addSuppressed(rollback) }
+                runCatching(remove).onFailure(failure::addSuppressed)
             }
-            throw failure
-        }
+        }.getOrThrow()
     }
 
-    private fun withoutSuggestions(input: List<*>, model: Method): List<*> {
-        var result: ArrayList<Any?>? = null
-        try {
-            for ((index, row) in input.withIndex()) {
-                // 缓存占位行不含来源，保持原样。只看来源数字，不取应用名、图标或其他字段。
-                val item = if (row?.javaClass == model.declaringClass) model.invoke(row) else null
-                if (item?.javaClass == origin.declaringClass && origin.getInt(item) != 0) {
-                    if (result == null) result = ArrayList(input.subList(0, index))
-                } else {
-                    result?.add(row)
-                }
+    private fun installList(target: Method, model: Method): () -> Unit {
+        val handle = checkNotNull(target.createHook {
+            after { param ->
+                val input = param.result as? List<*>
+                val filtered = input?.let { withoutSuggestions(it, model) }
+                if (filtered !== input) param.result = filtered
             }
-        } catch (_: ReflectiveOperationException) {
-            return input
-        } catch (_: RuntimeException) {
-            return input
+        })
+        return { handle.unhook() }
+    }
+
+    private fun installGroup(group: Method) {
+        checkNotNull(group.createHook {
+            before { param ->
+                // 仅给展开页的临时推荐分组传空列表，标题和分隔由原生布局计算。
+                if (param.args[1] is List<*>) param.args[1] = emptyList<Any>()
+            }
+        })
+    }
+
+    private fun withoutSuggestions(input: List<*>, model: Method): List<*> =
+        runCatching { filterRows(input, model) }.getOrElse { failure ->
+            // 反射或读取列表失败时，完整保留宿主数据。其他错误仍向外传播。
+            when (failure) {
+                is ReflectiveOperationException, is RuntimeException -> input
+                else -> throw failure
+            }
+        }
+
+    private fun filterRows(input: List<*>, model: Method): List<*> {
+        var result: ArrayList<Any?>? = null
+        for ((index, row) in input.withIndex()) {
+            if (isSuggestion(row, model)) {
+                result = result ?: ArrayList(input.subList(0, index))
+            } else {
+                result?.add(row)
+            }
         }
         return result ?: input
+    }
+
+    private fun isSuggestion(row: Any?, model: Method): Boolean {
+        // 缓存占位行不含来源，保持原样。只看来源数字，不取应用名、图标或其他字段。
+        val item = if (row?.javaClass == model.declaringClass) model.invoke(row) else null
+        return item?.javaClass == origin.declaringClass && origin.getInt(item) != 0
     }
 }
