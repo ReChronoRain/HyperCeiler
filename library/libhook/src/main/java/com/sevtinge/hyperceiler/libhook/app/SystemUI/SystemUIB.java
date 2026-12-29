@@ -88,6 +88,7 @@ import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.DoubleTapToSlee
 import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.HideStatusBarBeforeScreenshot;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.clock.StatusBarClockNew;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.battery.BatteryDetailIndicator;
+import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.battery.BatteryPositionOS4;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.icon.all.BatteryStyle;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.icon.all.DataSaverIconOS4;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.icon.all.HideVoWiFiIcon;
@@ -174,8 +175,14 @@ public class SystemUIB extends BaseLoad {
             PrefsBridge.getBoolean("system_ui_status_bar_battery_percent_mark") ||
             PrefsBridge.getBoolean("system_ui_status_bar_battery_charging");
         initHook(HideBatteryIconB.INSTANCE, isHideBatteryIcon);
+        boolean swapBattery = PrefsBridge.getBoolean("system_ui_status_bar_battery_style_change_location");
+        boolean swapExternal = swapBattery &&
+            com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreHyperOSVersion(4f);
+        initHook(BatteryPositionOS4.INSTANCE, swapExternal &&
+            !PrefsBridge.getBoolean("system_ui_status_bar_battery_icon") &&
+            !PrefsBridge.getBoolean("system_ui_status_bar_battery_percent"));
         initHook(BatteryStyle.INSTANCE, PrefsBridge.getBoolean("system_ui_status_bar_battery_style_enable_custom") ||
-            PrefsBridge.getBoolean("system_ui_status_bar_battery_style_change_location"));
+            (swapBattery && !swapExternal));
         initHook(BatteryDetailIndicator.INSTANCE, PrefsBridge.getBoolean("system_ui_statusbar_battery_detail_enable"));
 
         // 网速指示器
