@@ -35,6 +35,7 @@ import com.sevtinge.hyperceiler.common.utils.PrefsBridge
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
 import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.media3.CustomBackground.isIsland
 import com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.Hardware.isDarkMode
+import com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreHyperOSVersion
 import com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreAndroidVersion
 import com.sevtinge.hyperceiler.libhook.utils.api.DisplayUtils.dp2px
 import com.sevtinge.hyperceiler.libhook.utils.api.dp
@@ -52,6 +53,8 @@ import com.sevtinge.hyperceiler.libhook.utils.hookapi.systemui.controlcenter.pro
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.systemui.controlcenter.progress.ThumbStyle
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.tool.getIdByName
 import io.github.lingqiqi5211.ezhooktool.xposed.EzXposed.appContext
+import io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam
+import io.github.lingqiqi5211.ezhooktool.xposed.java.IMethodHook
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.afterHookConstructor
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.afterHookMethod
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.beforeHookMethod
@@ -194,6 +197,16 @@ object MediaSeekBar : BaseHook() {
 
     private fun initNcDefaultProgressWidth() {
         if (hyperProgressSeekBar == null) return
+        // 部分澎湃 OS 4 固件内联了卡片构造方法，改在控制器完成绑定后更新高度。
+        val track = if (isMoreHyperOSVersion(4f)) MediaTrackHeight.probe(miuiMediaViewControllerImpl) else null
+        if (track != null && hookMethod(track.attach, object : IMethodHook {
+            override fun after(param: HookParam) {
+                if (!param.hasThrowable && !param.isSkipped) {
+                    track.apply(param.thisObject, param.args[0], ncProgressThickness)
+                }
+            }
+        }) != null) return
+
         mediaViewHolderNew?.afterHookConstructor {
             val seekBar = it.thisObject.getObjectFieldOrNullAs<SeekBar>("seekBar") ?: return@afterHookConstructor
             if (hyperProgressSeekBar?.isInstance(seekBar) != true) return@afterHookConstructor
