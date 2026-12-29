@@ -62,48 +62,56 @@ public class HandleLineCustom extends BaseHook {
         if (type == null || !View.class.isAssignableFrom(type)) return;
         try {
             Method compute = type.getDeclaredMethod("computePillGeometry", boolean.class);
-            Field bounds = type.getDeclaredField("mLastPillRect");
+            Field bounds = findFieldIfExists(type, "mLastPillRect");
+            if (bounds == null || bounds.getDeclaringClass() != type) return;
             if (compute.getReturnType() != void.class || Modifier.isStatic(compute.getModifiers())
                     || bounds.getType() != RectF.class || Modifier.isStatic(bounds.getModifiers())) return;
-            bounds.setAccessible(true);
-            final int portrait = PrefsBridge.getInt("system_ui_navigation_handle_custom_width", -1);
-            final int landscape = PrefsBridge.getInt("system_ui_navigation_handle_custom_width_land", -1);
-            final int bottom = PrefsBridge.getInt("system_ui_navigation_handle_custom_height", 600);
-            final Field width = portrait >= 0 || landscape >= 0 ? nativeWidth(type) : null;
-            hookMethod(compute, new IMethodHook() {
-                @Override
-                public void after(HookParam param) {
-                    if (!Boolean.TRUE.equals(param.getArgs()[0])) return;
-                    View handle = (View) param.getThisObject();
-                    try {
-                        RectF pill = (RectF) bounds.get(handle);
-                        int height = handle.getHeight();
-                        fitPill(pill, height);
-                        if (width == null && bottom == 600) return;
-                        Resources res = handle.getResources();
-                        int orientation = res.getConfiguration().orientation;
-                        boolean land = orientation == Configuration.ORIENTATION_LANDSCAPE;
-                        if (!land && orientation != Configuration.ORIENTATION_PORTRAIT) return;
-                        sizePill(pill, handle.getWidth(), height, res.getDisplayMetrics().density,
-                            width == null ? 0f : width.getFloat(handle), land ? landscape : portrait,
-                            land ? 600 : 400, bottom);
-                    } catch (IllegalAccessException ignored) {
-                        // 字段不可访问时跳过后续的尺寸调整。
-                    }
-                }
-            });
+            hookMethod(compute, boundsHook(type, bounds));
         } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
             // 其他系统界面版本仍可使用原有粗细和颜色资源。
         }
     }
 
+    private static IMethodHook boundsHook(Class<?> type, Field bounds) {
+        final int portrait = PrefsBridge.getInt("system_ui_navigation_handle_custom_width", -1);
+        final int landscape = PrefsBridge.getInt("system_ui_navigation_handle_custom_width_land", -1);
+        final int bottom = PrefsBridge.getInt("system_ui_navigation_handle_custom_height", 600);
+        final Field width = portrait >= 0 || landscape >= 0 ? nativeWidth(type) : null;
+        return new IMethodHook() {
+            @Override
+            public void after(HookParam param) {
+                if (!Boolean.TRUE.equals(param.getArgs()[0])) return;
+                View handle = (View) param.getThisObject();
+                try {
+                    RectF pill = (RectF) bounds.get(handle);
+                    int height = handle.getHeight();
+                    fitPill(pill, height);
+                    if (width == null && bottom == 600) return;
+                    applySize(handle, pill, height);
+                } catch (IllegalAccessException ignored) {
+                    // 字段不可访问时跳过后续的尺寸调整。
+                }
+            }
+
+            private void applySize(View handle, RectF pill, int height) throws IllegalAccessException {
+                Resources res = handle.getResources();
+                int orientation = res.getConfiguration().orientation;
+                boolean land = orientation == Configuration.ORIENTATION_LANDSCAPE;
+                if (!land && orientation != Configuration.ORIENTATION_PORTRAIT) return;
+                sizePill(pill, handle.getWidth(), height, res.getDisplayMetrics().density,
+                    width == null ? 0f : width.getFloat(handle), land ? landscape : portrait,
+                    land ? 600 : 400, bottom);
+            }
+        };
+    }
+
     private static Field nativeWidth(Class<?> type) {
         try {
-            Field field = type.getDeclaredField("mHandleWidth");
+            Field field = findFieldIfExists(type, "mHandleWidth");
+            if (field == null || field.getDeclaringClass() != type) return null;
             if (field.getType() != float.class || Modifier.isStatic(field.getModifiers())) return null;
-            field.setAccessible(true);
             return field;
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
+        } catch (RuntimeException | LinkageError ignored) {
             return null;
         }
     }
@@ -119,6 +127,10 @@ public class HandleLineCustom extends BaseHook {
             float inset = Math.min(bottomTenths * density / 10f, height - pill.height());
             pill.offset(0f, height - inset - pill.bottom);
         }
+        resizeWidth(pill, width, density, nativeWidth, widthDp, maxWidthDp);
+    }
+
+    private static void resizeWidth(RectF pill, int width, float density, float nativeWidth, int widthDp, int maxWidthDp) {
         if (widthDp < 0 || widthDp > maxWidthDp || !Float.isFinite(nativeWidth) || nativeWidth <= 0f) return;
         float center = (pill.left + pill.right) / 2f;
         float room = Math.min(center, width - center);
