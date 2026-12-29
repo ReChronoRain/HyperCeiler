@@ -54,50 +54,57 @@ object AddAppInfoEntry : BaseHook() {
         clazzApplicationsDetailsActivity.findMethod { name("onCreateOptionsMenu") }
             .createHook {
                 after {
-                    val activity = it.thisObject as Activity
-                    initAppContext(activity, true)
-                    val source = activity.intent ?: return@after
-                    val pkgName = source.getStringExtra("package_name")
-                    if (pkgName.isNullOrBlank()) return@after
-                    val myUserId =
-                        Methods.callStaticMethod(UserHandle::class.java, "myUserId") as Int
-                    val uid = source.getIntExtra("miui.intent.extra.USER_ID", myUserId)
-                    val title = AppsTool.getModuleRes(activity)
-                        .getString(R.string.security_center_aosp_app_info_label)
-                    val menuItem = (it.args[0] as Menu).add(
-                        idIdMiuixActionEndMenuGroup, 0, 0, title
-                    )
-                    menuItem.intent = Intent(Intent.ACTION_MAIN).apply {
-                        val bundle = Bundle().apply {
-                            putString("package", pkgName)
-                            putInt("uid", uid)
-                        }
-                        val stringAppManagerAppInfoLabel =
-                            if (idStringAppManagerAppInfoLabel != 0) {
-                                activity.getString(idStringAppManagerAppInfoLabel)
-                            } else {
-                                title
-                            }
-                        setClassName(
-                            "com.android.settings",
-                            "com.android.settings.SubSettings"
-                        )
-                        putExtra(
-                            ":settings:show_fragment",
-                            "com.android.settings.applications.appinfo.AppInfoDashboardFragment"
-                        )
-                        putExtra(
-                            ":settings:show_fragment_title",
-                            stringAppManagerAppInfoLabel
-                        )
-                        putExtra(
-                            ":settings:show_fragment_args",
-                            bundle
-                        )
+                    val activity = it.thisObject
+                    val menu = it.args.firstOrNull()
+                    if (activity is Activity && menu is Menu) {
+                        addAppInfoEntry(activity, menu)
                     }
-                    menuItem.setIcon(idDrawableIconSettings)
-                    menuItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
                 }
             }
+    }
+
+    private fun addAppInfoEntry(activity: Activity, menu: Menu) {
+        initAppContext(activity, true)
+        val source = activity.intent ?: return
+        val pkgName = source.getStringExtra("package_name")
+        if (pkgName.isNullOrBlank()) return
+        val myUserId =
+            Methods.callStaticMethod(UserHandle::class.java, "myUserId") as Int
+        val uid = source.getIntExtra("miui.intent.extra.USER_ID", myUserId)
+        val title = AppsTool.getModuleRes(activity)
+            .getString(R.string.security_center_aosp_app_info_label)
+        val menuItem = menu.add(
+            idIdMiuixActionEndMenuGroup, 0, 0, title
+        )
+        menuItem.intent = Intent(Intent.ACTION_MAIN).apply {
+            val bundle = Bundle().apply {
+                putString("package", pkgName)
+                putInt("uid", uid)
+            }
+            val stringAppManagerAppInfoLabel =
+                if (idStringAppManagerAppInfoLabel != 0) {
+                    activity.getString(idStringAppManagerAppInfoLabel)
+                } else {
+                    title
+                }
+            setClassName(
+                "com.android.settings",
+                "com.android.settings.SubSettings"
+            )
+            putExtra(
+                ":settings:show_fragment",
+                "com.android.settings.applications.appinfo.AppInfoDashboardFragment"
+            )
+            putExtra(
+                ":settings:show_fragment_title",
+                stringAppManagerAppInfoLabel
+            )
+            putExtra(
+                ":settings:show_fragment_args",
+                bundle
+            )
+        }
+        menuItem.setIcon(idDrawableIconSettings)
+        menuItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
     }
 }
