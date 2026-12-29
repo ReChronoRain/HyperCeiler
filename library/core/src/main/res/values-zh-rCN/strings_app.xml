@@ -1643,6 +1643,7 @@
     <string name="trustservice_disable_mrm_desc">实验性功能，不得使用此功能进行违反当地及国家法律条文规定的行为</string>
     <!--天气-->
     <string name="weather">天气</string>
+    <string name="weather_runtime_tips">修改后请重启天气应用。天气还会根据设备算力选择动画等级。仅部分天气版本支持卡片样式和高级材质。</string>
     <string name="weather_device_level_title">动画等级</string>
     <string name="weather_device_level_title_low">低</string>
     <string name="weather_device_level_title_middle">中</string>

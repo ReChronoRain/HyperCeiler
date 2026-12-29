@@ -31,7 +31,7 @@
         android:enabled="false"
         android:key="prefs_key_home_is_rust"
         android:layout="@layout/headtip_tip"
-        android:title="@string/home_is_rust_tips" />
+        android:title="@string/weather_runtime_tips" />
 
     <PreferenceCategory>
         <fan.preference.DropDownPreference

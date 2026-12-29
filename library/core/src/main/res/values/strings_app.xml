@@ -1692,6 +1692,7 @@
     <string name="trustservice_disable_mrm_desc">Experimental feature. You may not use this feature in violation of local or national laws.</string>
     <!--Weather-->
     <string name="weather">Weather</string>
+    <string name="weather_runtime_tips">Restart Weather after making changes. Device performance can still affect the animation level. Only some Weather versions support card styles and advanced materials.</string>
     <string name="weather_device_level_title">Animation level</string>
     <string name="weather_device_level_title_low">Low</string>
     <string name="weather_device_level_title_middle">Middle</string>
