@@ -77,32 +77,34 @@ public class HandleLineCustom extends BaseHook {
         final int landscape = PrefsBridge.getInt("system_ui_navigation_handle_custom_width_land", -1);
         final int bottom = PrefsBridge.getInt("system_ui_navigation_handle_custom_height", 600);
         final Field width = portrait >= 0 || landscape >= 0 ? nativeWidth(type) : null;
-        return new IMethodHook() {
-            @Override
-            public void after(HookParam param) {
-                if (!Boolean.TRUE.equals(param.getArgs()[0])) return;
-                View handle = (View) param.getThisObject();
-                try {
-                    RectF pill = (RectF) bounds.get(handle);
-                    int height = handle.getHeight();
-                    fitPill(pill, height);
-                    if (width == null && bottom == 600) return;
-                    applySize(handle, pill, height);
-                } catch (IllegalAccessException ignored) {
-                    // 字段不可访问时跳过后续的尺寸调整。
-                }
-            }
+        return new BoundsHook(bounds, width, portrait, landscape, bottom);
+    }
 
-            private void applySize(View handle, RectF pill, int height) throws IllegalAccessException {
-                Resources res = handle.getResources();
-                int orientation = res.getConfiguration().orientation;
-                boolean land = orientation == Configuration.ORIENTATION_LANDSCAPE;
-                if (!land && orientation != Configuration.ORIENTATION_PORTRAIT) return;
-                sizePill(pill, handle.getWidth(), height, res.getDisplayMetrics().density,
-                    width == null ? 0f : width.getFloat(handle), land ? landscape : portrait,
-                    land ? 600 : 400, bottom);
+    private record BoundsHook(Field bounds, Field width, int portrait, int landscape, int bottom) implements IMethodHook {
+        @Override
+        public void after(HookParam param) {
+            if (!Boolean.TRUE.equals(param.getArgs()[0])) return;
+            View handle = (View) param.getThisObject();
+            try {
+                RectF pill = (RectF) bounds.get(handle);
+                int height = handle.getHeight();
+                fitPill(pill, height);
+                if (width == null && bottom == 600) return;
+                applySize(handle, pill, height);
+            } catch (IllegalAccessException ignored) {
+                // 字段不可访问时跳过后续的尺寸调整。
             }
-        };
+        }
+
+        private void applySize(View handle, RectF pill, int height) throws IllegalAccessException {
+            Resources res = handle.getResources();
+            int orientation = res.getConfiguration().orientation;
+            boolean land = orientation == Configuration.ORIENTATION_LANDSCAPE;
+            if (!land && orientation != Configuration.ORIENTATION_PORTRAIT) return;
+            sizePill(pill, handle.getWidth(), height, res.getDisplayMetrics().density,
+                width == null ? 0f : width.getFloat(handle), land ? landscape : portrait,
+                land ? 600 : 400, bottom);
+        }
     }
 
     private static Field nativeWidth(Class<?> type) {
