@@ -22,6 +22,7 @@ internal data class BatteryDetailStyle(
         copy(reverseOrder = previous.reverseOrder, hideUnit = previous.hideUnit) != previous
 
     companion object {
+        private const val PREF_KEY_PREFIX = "prefs_key_"
         private const val PREFIX = "system_ui_statusbar_battery_detail_"
         private val fields = setOf(
             "content", "hide_unit", "reverse_order", "single_row", "font_size_enable",
@@ -31,7 +32,7 @@ internal data class BatteryDetailStyle(
 
         fun observes(key: String?): Boolean {
             if (key == null) return true // 清空配置后恢复默认值。
-            val name = key.removePrefix("prefs_key_")
+            val name = key.removePrefix(PREF_KEY_PREFIX)
             return name.startsWith(PREFIX) && name.substring(PREFIX.length) in fields
         }
 
@@ -64,15 +65,15 @@ internal data class BatteryDetailStyle(
             }
             val next = read(
                 flag = { key ->
-                    val value = values["prefs_key_" + key]
+                    val value = values[PREF_KEY_PREFIX + key]
                     if (value == null) false else checked(value as? Boolean, false)
                 },
                 integer = { key, default ->
-                    val value = values["prefs_key_" + key]
+                    val value = values[PREF_KEY_PREFIX + key]
                     if (value == null) default else checked(value as? Int, default)
                 },
                 choice = { key, default ->
-                    val value = values["prefs_key_" + key]
+                    val value = values[PREF_KEY_PREFIX + key]
                     if (value == null) default else checked((value as? String)?.toIntOrNull(), default)
                 }
             )
