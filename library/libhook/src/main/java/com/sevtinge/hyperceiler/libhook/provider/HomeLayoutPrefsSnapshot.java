@@ -133,6 +133,18 @@ public final class HomeLayoutPrefsSnapshot {
     }
     public static final String TITLE_COLOR_OVERRIDE_KEY = "home_title_title_color_enable";
 
+    // 独立桌面模块可能比应用旧，旧模块会把高档、超高档降到中档。仅保护桌面快照，不改用户配置。
+    private static boolean alreadyHigh(Map<String, ?> values) {
+        if (!Boolean.TRUE.equals(values.get("prefs_key_home_other_high_models"))) return false;
+        try {
+            String level = android.os.SystemProperties.get("persist.sys.computilityV2.devicelevel", "");
+            return "3".equals(level) || "4".equals(level);
+        } catch (RuntimeException | LinkageError ignored) {
+            // 系统未提供档位时保留原来的请求，不能影响整份桌面快照。
+            return false;
+        }
+    }
+
     public static Cursor cursor(SharedPreferences prefs) {
         if (prefs == null) return null;
         try { return cursorValues(prefs.getAll()); }
@@ -145,13 +157,10 @@ public final class HomeLayoutPrefsSnapshot {
     }
 
     static Cursor cursorValues(Map<String, ?> snapshot, int hapticProfile) {
-        return cursorValues(snapshot, hapticProfile, false);
-    }
-
-    static Cursor cursorValues(Map<String, ?> snapshot, int hapticProfile, boolean alreadyHigh) {
         if (snapshot == null) return null;
         try {
             Map<String, ?> values = new HashMap<>(snapshot);
+            boolean alreadyHigh = alreadyHigh(values);
             String[] columns = new String[KEYS.length + 1];
             columns[0] = "schema";
             for (int i = 0; i < KEYS.length; i++) columns[i + 1] = KEYS[i][1];
