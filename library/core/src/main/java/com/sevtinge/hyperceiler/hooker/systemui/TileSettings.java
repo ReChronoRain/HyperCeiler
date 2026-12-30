@@ -19,6 +19,8 @@
 package com.sevtinge.hyperceiler.hooker.systemui;
 
 import static com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.getWhoAmI;
+import static com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isHyperOSVersion;
+import static com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreAndroidVersion;
 import static com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreHyperOSVersion;
 import static com.sevtinge.hyperceiler.common.utils.ShellUtils.rootExecCmd;
 
@@ -70,7 +72,8 @@ public class TileSettings extends DashboardFragment implements Preference.OnPref
             mMaxBrightness = Integer.parseInt(rootExecCmd("cat /sys/class/backlight/panel0-backlight/max_brightness"));
         } catch (Exception ignore) {}
 
-        if (!isMoreHyperOSVersion(3f)) {
+        // 仅在澎湃 OS 4 且 SDK 至少为 36 时放开原先受限的入口。
+        if (!isMoreHyperOSVersion(3f) || (isHyperOSVersion(4f) && isMoreAndroidVersion(36))) {
             mTaplus.setOnPreferenceChangeListener(
                 (preference, o) -> {
                     killTaplus();

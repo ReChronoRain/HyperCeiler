@@ -58,6 +58,7 @@ import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.tiles.NewFl
 import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.tiles.ReduceBrightColorsTile;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.tiles.SnowLeopardModeTile;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.tiles.SunlightModeTile;
+import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.tiles.TaplusTile;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.lockscreen.AllowThirdLockScreenUseFace;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.lockscreen.DisableUnlockByBleToast;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.lockscreen.HideLockScreenHint;
@@ -241,6 +242,7 @@ public class SystemUIB extends BaseLoad {
                 PrefsBridge.getStringAsInt("system_control_center_sunshine_new_mode", 0) != 0
         );
         initHook(new FixTilesList(), PrefsBridge.getBoolean("system_ui_control_center_fix_tiles_list"));
+        initHook(new TaplusTile(), isHyperOSVersion(4f) && PrefsBridge.getBoolean("security_center_taplus"));
 
         // Media Card
         int ncBgMode = PrefsBridge.getStringAsInt("system_ui_control_center_media_control_background_mode", 0);
