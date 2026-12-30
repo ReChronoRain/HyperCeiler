@@ -32,17 +32,16 @@ import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
 import com.sevtinge.hyperceiler.libhook.base.BaseHook;
 import com.sevtinge.hyperceiler.libhook.utils.api.DisplayUtils;
 
+import io.github.lingqiqi5211.ezhooktool.core.MemberNotFoundException;
 import io.github.lingqiqi5211.ezhooktool.core.java.Methods;
 
 public class BlurUtils {
-    private final Context mContext;
     private Object mViewRootImpl;
     private Drawable mBlurDrawable;
 
     private boolean isEnable;
 
     private int mColor;
-    private int mAlpha;
     private int mCornerRadius;
 
     private int mBlurRadius;
@@ -53,9 +52,24 @@ public class BlurUtils {
     }
 
     public BlurUtils(View view, String key) {
-        mContext = view.getContext();
-        setKey(mContext, key);
-        if (isEnable) setBlurView(view);
+        this(view, key, true);
+    }
+
+    private BlurUtils(View view, String key, boolean listen) {
+        setKey(view.getContext(), key);
+        if (listen && isEnable) setBlurView(view);
+    }
+
+    public record PanelStyle(Drawable background, int radius) {}
+
+    public static PanelStyle createPanelStyle(View panel, String key) {
+        BlurUtils style = new BlurUtils(panel, key, false);
+        if (!style.isEnable) return null;
+        Object root = style.isBlurEnable ? Methods.callMethod(panel, "getViewRootImpl") : null;
+        if (style.isBlurEnable && root == null) return null;
+        Drawable background = style.createBackgroundDrawable(root, style.isBlurEnable, style.mColor,
+            style.mCornerRadius, style.mBlurRadius);
+        return background == null ? null : new PanelStyle(background, style.mCornerRadius);
     }
 
     public void setBlurView(View view) {
@@ -95,38 +109,21 @@ public class BlurUtils {
     }
 
     public void setKey(Context context, String key) {
-        if (!TextUtils.isEmpty(key)) {
-
-            String mCustomBackgroundEnabledKey = key + "_custom_enable";
-
-            String mBlurEnableKey = key + "_blur_enabled";
-            String mBlurRadiusKey = key + "_blur_radius";
-
-            String mColorKey = key + "_color";
-            String mAlphaKey = key + "_color_alpha";
-            String mCornerRadiusKey = key + "_corner_radius";
-
-            isEnable = PrefsBridge.getBoolean(mCustomBackgroundEnabledKey);
-
-            isBlurEnable = PrefsBridge.getBoolean(mBlurEnableKey);
-            mBlurRadius = PrefsBridge.getInt(mBlurRadiusKey, 60);
-
-            mColor = PrefsBridge.getInt(mColorKey, 2113929215);
-            mAlpha = PrefsBridge.getInt(mAlphaKey, 60);
-            mCornerRadius = DisplayUtils.dp2px(context, PrefsBridge.getInt(mCornerRadiusKey, 18));
-
-        } else {
+        if (TextUtils.isEmpty(key)) {
             isEnable = false;
-
             isBlurEnable = false;
             mBlurRadius = 60;
-
             mColor = 2113929215;
-            mAlpha = 60;
             mCornerRadius = DisplayUtils.dp2px(context, 90);
+            return;
         }
+        isEnable = PrefsBridge.getBoolean(key + "_custom_enable");
+        isBlurEnable = PrefsBridge.getBoolean(key + "_blur_enabled");
+        mBlurRadius = PrefsBridge.getInt(key + "_blur_radius", 60);
+        // 颜色值已包含透明度，普通背景和模糊背景共用同一份颜色。
+        mColor = PrefsBridge.getInt(key + "_color", 2113929215);
+        mCornerRadius = DisplayUtils.dp2px(context, PrefsBridge.getInt(key + "_corner_radius", 18));
     }
-
 
     private void setOnAttachStateChangeListener(View view) {
         View.OnAttachStateChangeListener listener = new View.OnAttachStateChangeListener() {
@@ -182,7 +179,16 @@ public class BlurUtils {
     }
 
     public void setCornerRadius(Drawable drawable, int cornerRadius) {
-        Methods.callMethod(drawable, "setCornerRadius", cornerRadius);
+        applyCornerRadius(drawable, cornerRadius);
+    }
+
+    private static void applyCornerRadius(Drawable drawable, int pixels) {
+        // 优先传入浮点像素，旧版仅支持整数时再回退。
+        try {
+            Methods.callMethod(drawable, "setCornerRadius", (float) pixels);
+        } catch (MemberNotFoundException noFloatSetter) {
+            Methods.callMethod(drawable, "setCornerRadius", pixels);
+        }
     }
 
     public void setBlurRadius(Drawable drawable, int blurRadius) {
