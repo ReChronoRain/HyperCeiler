@@ -31,6 +31,18 @@
             android:key="prefs_key_system_ui_status_bar_swap_wifi_and_mobile_network"
             android:title="@string/system_ui_status_bar_swap_wifi_and_mobile_network" />
 
+        <SwitchPreference
+            android:defaultValue="false"
+            android:key="prefs_key_system_ui_status_bar_auto_front_hidden_icons"
+            android:summary="@string/system_ui_status_bar_auto_front_hidden_icons_summary"
+            android:title="@string/system_ui_status_bar_auto_front_hidden_icons" />
+
+        <EditTextPreference
+            android:defaultValue=""
+            android:key="prefs_key_system_ui_status_bar_custom_icon_order"
+            android:summary="@string/system_ui_status_bar_custom_icon_order_summary"
+            android:title="@string/system_ui_status_bar_custom_icon_order" />
+
         <fan.preference.DropDownPreference
             android:defaultValue="0"
             android:key="prefs_key_system_ui_status_bar_icon_wifi"
