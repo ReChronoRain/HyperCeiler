@@ -417,6 +417,7 @@
     <string name="system_framework_freeform_title_desc">在下列场景中，需要跳转至其他应用时将使用小窗打开</string>
     <string name="system_framework_freeform_content_extension_desc">仅支持链接</string>
     <string name="system_framework_default_volume_stream">默认调整音量</string>
+    <string name="system_framework_default_volume_stream_tip">修改“默认调整音量”后，请重启设备使设置生效。</string>
     <string name="system_framework_volume_first_press">音量即时调整</string>
     <string name="system_framework_volume_disable_safe">移除高音量安全限制</string>
     <string name="default_volume_safe_all">对全部情况启用</string>

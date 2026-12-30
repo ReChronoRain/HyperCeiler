@@ -456,6 +456,7 @@
     <string name="system_framework_freeform_title_desc">In the following scenarios, when you need to jump to other apps, you\'ll use the freeform to open.</string>
     <string name="system_framework_freeform_content_extension_desc">Only supports links</string>
     <string name="system_framework_default_volume_stream">Adjust volume by default</string>
+    <string name="system_framework_default_volume_stream_tip">Restart your device after changing “Adjust volume by default”.</string>
     <string name="system_framework_volume_first_press">Instant volume adjustment</string>
     <string name="system_framework_volume_disable_safe">Remove high volume safety restrictions</string>
     <string name="default_volume_safe_all">For all cases</string>
