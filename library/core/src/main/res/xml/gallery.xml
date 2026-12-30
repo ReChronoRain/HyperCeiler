@@ -90,6 +90,7 @@
 
         <com.sevtinge.hyperceiler.prefs.SeekBarPreferenceNoTitle
             android:defaultValue="14"
+            app:defaultValue="14"
             android:dependency="prefs_key_gallery_enable_un_privacy_watermark"
             android:key="prefs_key_gallery_enable_un_privacy_watermark_value"
             android:layout="@layout/miuix_preference_widget_seekbar_compat_no_title"
