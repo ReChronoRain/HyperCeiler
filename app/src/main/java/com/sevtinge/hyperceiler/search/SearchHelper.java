@@ -1,5 +1,7 @@
 package com.sevtinge.hyperceiler.search;
 
+import static com.sevtinge.hyperceiler.hooker.VariousFragment.PREF_CLIPBOARD_CLEAR;
+import static com.sevtinge.hyperceiler.hooker.VariousFragment.hasNativeClipboardClear;
 import static com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isHyperOSVersion;
 
 import android.content.Context;
@@ -237,7 +239,8 @@ public class SearchHelper {
                             }
                         }
 
-                        if (!TextUtils.isEmpty(modTitle) && !TextUtils.isEmpty(keyAttr) && !isHidden) {
+                        if (!TextUtils.isEmpty(modTitle) && !TextUtils.isEmpty(keyAttr) && !isHidden
+                            && !(PREF_CLIPBOARD_CLEAR.equals(keyAttr) && hasNativeClipboardClear())) {
                             ModEntity mod = new ModEntity();
                             mod.title = modTitle;
                             mod.key = keyAttr;
