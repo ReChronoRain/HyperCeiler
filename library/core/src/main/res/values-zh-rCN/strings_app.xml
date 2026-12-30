@@ -437,7 +437,7 @@
     <string name="system_framework_screen_all_rotations">屏幕旋转</string>
     <string name="system_framework_allow_untrusted_touch">允许不受信任的触摸操作</string>
     <string name="system_framework_clipboard_whitelist">允许应用后台读取剪切板</string>
-    <string name="system_framework_clipboard_whitelist_desc">允许应用获取 READ_LOGS 权限</string>
+    <string name="system_framework_clipboard_whitelist_desc">白名单中的应用可在后台读取你复制的内容。请只添加可信应用。</string>
     <string name="system_framework_clipboard_whitelist_list">后台读取剪切板白名单</string>
     <string name="system_framework_clipboard_whitelist_list_desc">对于多个应用，使用 | 分隔</string>
     <string name="system_framework_disable_app_link_verify">禁用应用链接验证</string>

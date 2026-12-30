@@ -419,7 +419,7 @@
     <string name="system_framework_screen_all_rotations">螢幕旋轉</string>
     <string name="system_framework_allow_untrusted_touch">允許不受信任的觸摸操作</string>
     <string name="system_framework_clipboard_whitelist">允許應用程式後台讀取剪貼簿</string>
-    <string name="system_framework_clipboard_whitelist_desc">允許應用程式取得 READ_LOGS 權限</string>
+    <string name="system_framework_clipboard_whitelist_desc">白名單中的應用程式可在背景讀取你複製的內容。請只加入可信任的應用程式。</string>
     <string name="system_framework_clipboard_whitelist_list">後台讀取剪貼簿白名單</string>
     <string name="system_framework_clipboard_whitelist_list_desc">對於多個應用，使用 | 分隔</string>
     <string name="system_framework_disable_app_link_verify">停用應用程式連結驗證</string>
