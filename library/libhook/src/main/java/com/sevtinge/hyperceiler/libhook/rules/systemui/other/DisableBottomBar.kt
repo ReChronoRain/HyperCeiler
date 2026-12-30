@@ -68,38 +68,40 @@ object DisableBottomBar : BaseHook() {
             ?.findMethodOrNull { name("getBottomCaptionHeight"); paramCount(0) } ?: return
         val create = loadClassOrNull(BOTTOM_HOST, classLoader)
             ?.findMethodOrNull { name("createRootView"); paramCount(0) }
+        val trackCreation = create != null
         height.createHook {
-            after {
-                val decoration = it.thisObject
-                val windowMode = mode.read(decoration) as? Int ?: return@after
-                val owner = host.read(decoration) ?: return@after
-                if (create != null && owner.javaClass.name == BOTTOM_HOST) {
-                    synchronized(freeformHosts) {
-                        if (windowMode == FREEFORM) freeformHosts[owner] = true
-                        else freeformHosts.remove(owner)
-                    }
-                }
-                val view = legacyBottom.read(owner) as? View
-                    ?: (root.read(owner) as? View)?.takeIf { v -> v.javaClass.name == BOTTOM_VIEW }
-                    ?: return@after
-                updateAlpha(view, if (windowMode == FREEFORM) 0f else 1f)
+            after { onHeightRead(it.thisObject, trackCreation) }
+        }
+        create?.createHook {
+            after { onRootCreated(it.thisObject, it.result) }
+        }
+    }
+
+    private fun onHeightRead(decoration: Any, trackCreation: Boolean) {
+        val windowMode = mode.read(decoration) as? Int ?: return
+        val owner = host.read(decoration) ?: return
+        if (trackCreation && owner.javaClass.name == BOTTOM_HOST) {
+            synchronized(freeformHosts) {
+                if (windowMode == FREEFORM) freeformHosts[owner] = true
+                else freeformHosts.remove(owner)
             }
         }
+        val view = legacyBottom.read(owner) as? View
+            ?: (root.read(owner) as? View)?.takeIf { v -> v.javaClass.name == BOTTOM_VIEW }
+            ?: return
+        updateAlpha(view, if (windowMode == FREEFORM) 0f else 1f)
+    }
 
-        // 先查询底栏高度，稍后才异步创建底部视图。
-        // 可能不会再次查询高度，因此在首次布局前处理新建的根视图。
-        create?.createHook {
-            after {
-                val created = it.result as? View ?: return@after
-                if (created.javaClass.name != BOTTOM_VIEW) return@after
-                if (!synchronized(freeformHosts) { freeformHosts[it.thisObject] == true }) return@after
-                // 宿主尚未发布新视图，先记录目标透明度，
-                // 避免布局完成后重复提交相同更新。
-                synchronized(updates) {
-                    if (created.alpha != 0f) created.alpha = 0f
-                    updates[created] = Alpha(0f)
-                }
-            }
+    // 高度查询可能早于底部视图创建，在首次布局前同步新视图的显示状态。
+    private fun onRootCreated(owner: Any, result: Any?) {
+        val created = result as? View ?: return
+        if (created.javaClass.name != BOTTOM_VIEW) return
+        if (!synchronized(freeformHosts) { freeformHosts[owner] == true }) return
+        // 宿主尚未发布新视图，先记录目标透明度，
+        // 避免布局完成后重复提交相同更新。
+        synchronized(updates) {
+            if (created.alpha != 0f) created.alpha = 0f
+            updates[created] = Alpha(0f)
         }
     }
 
