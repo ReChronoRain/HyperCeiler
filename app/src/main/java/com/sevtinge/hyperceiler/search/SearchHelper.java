@@ -17,8 +17,10 @@ import androidx.preference.PreferenceScreen;
 
 import com.sevtinge.hyperceiler.BuildConfig;
 import com.sevtinge.hyperceiler.common.log.AndroidLog;
+import com.sevtinge.hyperceiler.core.R;
 import com.sevtinge.hyperceiler.dashboard.DashboardFragment;
 import com.sevtinge.hyperceiler.home.HomePageFragment;
+import com.sevtinge.hyperceiler.hooker.framework.VolumeSettings;
 import com.sevtinge.hyperceiler.hooker.home.HomeOS4EntryVisibility;
 import com.sevtinge.hyperceiler.libhook.utils.api.ThreadPoolManager;
 import com.sevtinge.hyperceiler.prefs.LayoutPreference;
@@ -92,7 +94,7 @@ public class SearchHelper {
         return BuildConfig.VERSION_CODE + "|" + BuildConfig.GIT_HASH + "|"
             + installation + "|"
             + LanguageHelper.getCurrentLocale(context).toLanguageTag() + "|"
-            + isHyperOSVersion(4f);
+            + isHyperOSVersion(4f) + "|" + VolumeSettings.supportsVolumeSteps();
     }
 
     private static void populateGroupMapsOnly(Context context) {
@@ -226,8 +228,10 @@ public class SearchHelper {
                         String childFragment = xml.getAttributeValue(ANDROID_NS, "fragment");
 
                         String modTitle = resolveStringRef(res, titleAttr);
-                        boolean isHidden = HomeOS4EntryVisibility.isHidden(
-                            xmlResId, keyAttr, "false".equals(isVisibleAttr), isHyperOSVersion(4f));
+                        boolean isHidden = VolumeSettings.STEPS.equals(keyAttr) && xmlResId == R.xml.framework_volume
+                            ? !VolumeSettings.supportsVolumeSteps()
+                            : HomeOS4EntryVisibility.isHidden(
+                                xmlResId, keyAttr, "false".equals(isVisibleAttr), isHyperOSVersion(4f));
 
                         if (childFragment != null) {
                             int childXml = getXmlResIdFromFragment(childFragment);
