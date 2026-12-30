@@ -103,12 +103,10 @@ public class AlwaysShowDownloadLink extends BaseHook {
                     .paramTypes(downloadInfoClass)
                     .returnType(void.class))
             )).singleOrNull());
+        // DexKit 首次查找和读取缓存时都已处理字段访问，此处只校验所属类、类型和实例属性。
         if (!instanceField(mDownloadUrl, downloadInfoClass, String.class)
                 || !instanceField(mBoundTask, owner, downloadInfoClass)) return false;
         try {
-            // 两个字段在部分原厂版本中并非公开字段，只读取上面已核实所属类和类型的实例字段。
-            mDownloadUrl.setAccessible(true);
-            mBoundTask.setAccessible(true);
             mGetView = owner.getMethod("getView");
             return View.class.isAssignableFrom(mGetView.getReturnType())
                 && !Modifier.isStatic(mGetView.getModifiers());
