@@ -114,7 +114,7 @@
     <!--Smart cards-->
     <string name="tsmclient">小米智能卡</string>
     <string name="tsmclient_auto_nfc">自動管理 NFC</string>
-    <string name="tsmclient_auto_nfc_desc">進入刷卡頁面時自動開啟 NFC，退出時將自動關閉</string>
+    <string name="tsmclient_auto_nfc_desc">進入刷卡頁時自動開啟 NFC，離開時只會關閉本次由模組開啟的 NFC</string>
     <string name="tsmclient_nfc_turning_on">正在自動開啟 NFC …</string>
     <string name="tsmclient_nfc_turn_on_manually">手動開啟 NFC</string>
     <string name="tsmclient_nfc_turn_on_failed">自動開啟 NFC 失敗</string>
