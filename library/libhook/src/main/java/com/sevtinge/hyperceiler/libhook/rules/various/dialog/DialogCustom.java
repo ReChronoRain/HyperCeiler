@@ -145,16 +145,33 @@ public class DialogCustom extends BaseHook {
     }
 
     private void applyPanelLayout(View parentPanel) {
-        if (!(parentPanel.getLayoutParams() instanceof FrameLayout.LayoutParams layoutParams)) {
+        if (mDialogGravity == 0 || !(parentPanel.getLayoutParams() instanceof FrameLayout.LayoutParams layoutParams)) {
             return;
         }
-        if (mDialogGravity != 0) {
-            layoutParams.width = FrameLayout.LayoutParams.MATCH_PARENT;
-            layoutParams.gravity = mDialogGravity == 1 ? Gravity.CENTER : Gravity.BOTTOM | Gravity.CENTER;
-            layoutParams.setMarginStart(mDialogHorizontalMargin == 0 ? 0 : DisplayUtils.dp2px(mDialogHorizontalMargin));
-            layoutParams.setMarginEnd(mDialogHorizontalMargin == 0 ? 0 : DisplayUtils.dp2px(mDialogHorizontalMargin));
-            layoutParams.bottomMargin = mDialogGravity == 1 ? 0 : DisplayUtils.dp2px(mDialogBottomMargin);
+        boolean center = mDialogGravity == 1;
+        int gravity = center ? Gravity.CENTER : Gravity.BOTTOM | Gravity.CENTER;
+        // 横向两边共享一次换算。每次回调按当前密度计算，不跨配置缓存像素。
+        int horizontal = mDialogHorizontalMargin == 0 ? 0 : DisplayUtils.dp2px(mDialogHorizontalMargin);
+        int bottom = center || mDialogBottomMargin == 0 ? 0 : DisplayUtils.dp2px(mDialogBottomMargin);
+        if (layoutParams.width == FrameLayout.LayoutParams.MATCH_PARENT && layoutParams.gravity == gravity
+            && layoutParams.bottomMargin == bottom && marginsMatch(layoutParams, parentPanel, horizontal)) {
+            return;
         }
+
+        layoutParams.width = FrameLayout.LayoutParams.MATCH_PARENT;
+        layoutParams.gravity = gravity;
+        layoutParams.leftMargin = horizontal;
+        layoutParams.rightMargin = horizontal;
+        layoutParams.setMarginStart(horizontal);
+        layoutParams.setMarginEnd(horizontal);
+        layoutParams.bottomMargin = bottom;
         parentPanel.setLayoutParams(layoutParams);
+    }
+
+    private static boolean marginsMatch(FrameLayout.LayoutParams params, View panel, int horizontal) {
+        // 系统可能只改写左右绝对边距，起止边距仍保留原值。布局方向改变时也要重新应用。
+        return params.isMarginRelative() && params.getLayoutDirection() == panel.getLayoutDirection()
+            && params.leftMargin == horizontal && params.rightMargin == horizontal
+            && params.getMarginStart() == horizontal && params.getMarginEnd() == horizontal;
     }
 }
