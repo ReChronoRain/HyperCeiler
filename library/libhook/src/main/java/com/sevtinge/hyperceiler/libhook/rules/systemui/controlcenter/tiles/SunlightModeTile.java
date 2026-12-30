@@ -108,7 +108,10 @@ public class SunlightModeTile extends TileUtils {
     @Override
     public void init() {
         initMode();
-        initBrightnessPath();
+        // 系统阳光模式只读写系统开关，无需查找亮度节点或修改其权限。
+        if (mMode != Mode.SYSTEM_SUNLIGHT) {
+            initBrightnessPath();
+        }
         super.init();
     }
 
