@@ -18,7 +18,6 @@
  */
 package com.sevtinge.hyperceiler.settings.development;
 
-import static com.sevtinge.hyperceiler.common.log.LogStatusManager.fixLSPosedLogService;
 import static com.sevtinge.hyperceiler.common.utils.ShellUtils.rootExecCmd;
 
 import android.content.Intent;
@@ -30,12 +29,15 @@ import android.widget.Toast;
 import androidx.annotation.NonNull;
 import androidx.preference.Preference;
 
+import com.sevtinge.hyperceiler.common.log.LogStatusManager;
 import com.sevtinge.hyperceiler.core.R;
 import com.sevtinge.hyperceiler.dashboard.SettingsPreferenceFragment;
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.dexkit.DexKit;
 import com.sevtinge.hyperceiler.provision.activity.DefaultActivity;
 import com.sevtinge.hyperceiler.utils.DialogHelper;
 import com.sevtinge.hyperceiler.utils.ScopeManager;
+
+import java.util.concurrent.CompletableFuture;
 
 import fan.appcompat.app.AlertDialog;
 import fan.provision.OobeUtils;
@@ -68,6 +70,23 @@ public class DevelopmentFragment extends SettingsPreferenceFragment implements P
         mOobe.setOnPreferenceClickListener(this);
     }
 
+    private void repairLogService(Preference preference) {
+        if (!preference.isEnabled()) return;
+        View page = requireView();
+        preference.setEnabled(false);
+        // 等待授权和执行命令均在后台完成，返回时只更新原来的设置页。
+        CompletableFuture.supplyAsync(LogStatusManager::fixLSPosedLogService)
+            .whenCompleteAsync((result, error) -> {
+                preference.setEnabled(true);
+                if (getView() != page || !isResumed()) return;
+                String message = getString(R.string.failed);
+                if (error == null) {
+                    message = "SUCCESS".equals(result) ? getString(R.string.success) : message + "，" + result;
+                }
+                Toast.makeText(requireContext(), message, Toast.LENGTH_LONG).show();
+            }, requireContext().getMainExecutor());
+    }
+
     @Override
     public boolean onPreferenceClick(@NonNull Preference preference) {
         switch (preference.getKey()) {
@@ -78,14 +97,7 @@ public class DevelopmentFragment extends SettingsPreferenceFragment implements P
                         DexKit.deleteAllCache(requireActivity(), ScopeManager.getScopeSync());
                         Toast.makeText(getActivity(), R.string.delete_all_dexkit_cache_success, Toast.LENGTH_LONG).show();
                     });
-            case "prefs_key_development_fix_lsposed_log" -> {
-                String fixReturn = fixLSPosedLogService();
-                if (fixReturn.equals("SUCCESS")) {
-                    Toast.makeText(getActivity(), R.string.success, Toast.LENGTH_LONG).show();
-                } else {
-                    Toast.makeText(getActivity(), getString(R.string.failed) + ": " + fixReturn, Toast.LENGTH_LONG).show();
-                }
-            }
+            case "prefs_key_development_fix_lsposed_log" -> repairLogService(preference);
             case "prefs_key_development_clear_app_properties" -> {
                 DialogHelper.showDialog(getActivity(), com.sevtinge.hyperceiler.core.R.string.warn, R.string.clear_app_properties_desc, (dialog, which) -> {
                     rootExecCmd("resetprop -p --delete persist.hyperceiler.log.level");
