@@ -98,6 +98,7 @@ import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.icon.all.Status
 import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.icon.all.SwapWiFiAndMobileNetwork;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.icon.all.WifiNetworkIndicator;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.icon.b.HideBatteryIconB;
+import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.icon.b.HideBatteryPercentMarkOS4;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.icon.v.WifiStandard;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.island.HideStrongToast;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.island.UnlockFocus;
@@ -171,8 +172,15 @@ public class SystemUIB extends BaseLoad {
         // 电池相关
         boolean isHideBatteryIcon = PrefsBridge.getBoolean("system_ui_status_bar_battery_icon") ||
             PrefsBridge.getBoolean("system_ui_status_bar_battery_percent") ||
-            PrefsBridge.getBoolean("system_ui_status_bar_battery_percent_mark") ||
             PrefsBridge.getBoolean("system_ui_status_bar_battery_charging");
+        // 单独隐藏百分号时收起控件，组合隐藏仍由原规则统一处理。
+        if (!isHideBatteryIcon && PrefsBridge.getBoolean("system_ui_status_bar_battery_percent_mark")) {
+            if (isHyperOSVersion(4f)) {
+                initHook(HideBatteryPercentMarkOS4.INSTANCE);
+            } else {
+                isHideBatteryIcon = true;
+            }
+        }
         initHook(HideBatteryIconB.INSTANCE, isHideBatteryIcon);
         initHook(BatteryStyle.INSTANCE, PrefsBridge.getBoolean("system_ui_status_bar_battery_style_enable_custom") ||
             PrefsBridge.getBoolean("system_ui_status_bar_battery_style_change_location"));
