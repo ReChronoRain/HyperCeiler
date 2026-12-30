@@ -160,6 +160,7 @@
 
         <SeekBarPreferenceCompat
             android:defaultValue="70"
+            app:defaultValue="70"
             android:dependency="prefs_key_home_layout_hotseats_margin_bottom_enable"
             android:key="prefs_key_home_layout_hotseats_margin_bottom"
             android:layout="@layout/miuix_preference_widget_seekbar_compat_no_title"
