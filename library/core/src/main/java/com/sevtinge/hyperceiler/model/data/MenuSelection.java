@@ -16,13 +16,13 @@ public final class MenuSelection {
     /** 只做显示映射。仅遇到旧式主用户记录时复制一次，避免为列表中每个应用拼接后缀。 */
     public static Set<String> forDisplay(String key, Set<String> saved) {
         if (!isMenu(key)) return saved;
-        Set<String> visible = saved;
+        Set<String> visible = null;
         for (String value : saved) {
             if (value == null || value.length() <= 2 || !value.endsWith("|0")) continue;
-            if (visible == saved) visible = new LinkedHashSet<>(saved);
+            if (visible == null) visible = new LinkedHashSet<>(saved);
             visible.add(value.substring(0, value.length() - 2));
         }
-        return visible;
+        return visible == null ? saved : visible;
     }
 
     /** 只更新点击的包。撤选时同时清掉两种主用户写法，避免界面已取消而系统仍过滤。 */
