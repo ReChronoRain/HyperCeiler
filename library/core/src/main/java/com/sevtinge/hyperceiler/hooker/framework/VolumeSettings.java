@@ -82,32 +82,41 @@ public class VolumeSettings extends DashboardFragment {
         // 两项都能改变媒体音量上限。旧配置若同时开启，允许先关闭媒体阶数。
         steps.setEnabled(!media.isChecked());
         media.setEnabled(current == 0 || media.isChecked());
-        media.setOnPreferenceChangeListener((preference, value) -> {
-            boolean enabled = Boolean.TRUE.equals(value);
-            boolean original = PrefsBridge.getInt(STEPS, 0) == 0;
-            if (enabled && !original) return false;
-            steps.setEnabled(!enabled);
-            media.setEnabled(original || enabled);
-            return true;
-        });
-        steps.setOnPreferenceChangeListener((preference, value) -> {
-            if (media.isChecked() || !(value instanceof String choice)) return false;
-            int percent = switch (choice) {
-                case "0" -> 0;
-                case "125" -> 125;
-                case "150" -> 150;
-                default -> -1;
-            };
-            if (percent < 0) return false;
-            if (PrefsBridge.getInt(STEPS, 0) == percent) return true;
-            PrefsBridge.putInt(STEPS, percent);
-            if (PrefsBridge.getInt(STEPS, 0) != percent) return false;
-            if (legacy) {
-                steps.setEntries(R.array.volume_step_labels);
-                steps.setEntryValues(R.array.volume_step_percentages);
-            }
-            media.setEnabled(percent == 0);
-            return true;
-        });
+        media.setOnPreferenceChangeListener((preference, value) ->
+            changeMediaSteps(steps, media, Boolean.TRUE.equals(value)));
+        steps.setOnPreferenceChangeListener((preference, value) ->
+            changeVolumeSteps(steps, media, legacy, value));
+    }
+
+    private static boolean changeMediaSteps(DropDownPreference steps, SwitchPreference media, boolean enabled) {
+        boolean original = PrefsBridge.getInt(STEPS, 0) == 0;
+        if (enabled && !original) return false;
+        steps.setEnabled(!enabled);
+        media.setEnabled(original || enabled);
+        return true;
+    }
+
+    private static boolean changeVolumeSteps(DropDownPreference steps, SwitchPreference media, boolean legacy, Object value) {
+        if (media.isChecked() || !(value instanceof String choice)) return false;
+        int percent = volumePercent(choice);
+        if (percent < 0) return false;
+        if (PrefsBridge.getInt(STEPS, 0) == percent) return true;
+        PrefsBridge.putInt(STEPS, percent);
+        if (PrefsBridge.getInt(STEPS, 0) != percent) return false;
+        if (legacy) {
+            steps.setEntries(R.array.volume_step_labels);
+            steps.setEntryValues(R.array.volume_step_percentages);
+        }
+        media.setEnabled(percent == 0);
+        return true;
+    }
+
+    private static int volumePercent(String choice) {
+        return switch (choice) {
+            case "0" -> 0;
+            case "125" -> 125;
+            case "150" -> 150;
+            default -> -1;
+        };
     }
 }
