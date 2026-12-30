@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+package community;
+
 import java.lang.reflect.Method;
 import java.util.HashMap;
 import java.util.Map;
@@ -11,9 +13,7 @@ public final class CommunityDeviceTest {
         "ro.product.device", "ro.product.model", "ro.product.manufacturer", "ro.product.mod_device"
     };
 
-    private static void run(boolean enabled, int fields, int readers, String empty) {
-        DeviceModify hook = new DeviceModify();
-        hook.readers = readers;
+    private static void configure(int fields, String empty) {
         PrefsBridge.values.clear();
         PrefsBridge.calls = 0;
         for (int i = 0; i < FIELDS.length; i++) {
@@ -21,13 +21,9 @@ public final class CommunityDeviceTest {
             String value = (fields & (1 << i)) == 0 ? empty : "  示例" + i + "  ";
             PrefsBridge.values.put("community_device_modify_" + setting, value);
         }
-        if (enabled && (!hook.useDexKit() || hook.initDexKit())) hook.init();
+    }
 
-        int selected = enabled ? fields : 0;
-        int count = Integer.bitCount(selected);
-        assert PrefsBridge.calls == (enabled ? 3 : 0);
-        assert hook.queries == (selected == 0 ? 0 : 1 + count);
-        assert hook.writes.size() == count;
+    private static void checkFields(DeviceModify hook, int selected, int readers) {
         for (int i = 0; i < FIELDS.length; i++) {
             boolean filled = (selected & (1 << i)) != 0;
             String expected = filled ? "示例" + i : "原值";
@@ -35,17 +31,37 @@ public final class CommunityDeviceTest {
             String want = (readers & (1 << i)) != 0 ? expected : "原值";
             assert hook.read(i, null).equals(want);
         }
+    }
+
+    private static void checkProperties(DeviceModify hook, int selected, int readers) {
         for (int i = 0; i < KEYS.length; i++) {
-            int field = i % 3;
+            int field = i % FIELDS.length;
             boolean use = (readers & 8) != 0 && (selected & (1 << field)) != 0;
             String expected = use ? "示例" + field : "原值";
-            String copy = new String(KEYS[i]);
-            assert copy != KEYS[i];
+            // 模拟应用使用属性后缀在运行时拼接，不依赖常量池中的同一实例。
+            String suffix = i == FIELDS.length ? "mod_device" : FIELDS[i].toLowerCase(java.util.Locale.ROOT);
+            String dynamicKey = String.join(".", "ro", "product", suffix);
+            assert dynamicKey.equals(KEYS[i]);
             assert hook.read(3, KEYS[i]).equals(expected);
-            assert hook.read(3, copy).equals(expected);
+            assert hook.read(3, dynamicKey).equals(expected);
         }
         assert hook.read(3, null).equals("原值");
         assert hook.read(3, "ro.product.other").equals("原值");
+    }
+
+    private static void run(boolean enabled, int fields, int readers, String empty) {
+        DeviceModify hook = new DeviceModify();
+        hook.readers = readers;
+        configure(fields, empty);
+        if (enabled && (!hook.useDexKit() || hook.initDexKit())) hook.init();
+
+        int selected = enabled ? fields : 0;
+        int count = Integer.bitCount(selected);
+        assert PrefsBridge.calls == (enabled ? 3 : 0);
+        assert hook.queries == (selected == 0 ? 0 : 1 + count);
+        assert hook.writes.size() == count;
+        checkFields(hook, selected, readers);
+        checkProperties(hook, selected, readers);
         int expectedHooks = Integer.bitCount(readers & selected);
         if (selected != 0 && (readers & 8) != 0) expectedHooks++;
         assert hook.hooks.size() == expectedHooks;
