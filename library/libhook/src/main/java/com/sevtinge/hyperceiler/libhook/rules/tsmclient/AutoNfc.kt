@@ -39,12 +39,12 @@ object AutoNfc : BaseHook() {
         registerHotReloadCleanup(session::close)
         // 同一实例从后台返回也会再次启动。短暂弹窗导致的暂停不算离开刷卡页。
         Activity::class.java.afterHookMethod("onStart") { param ->
-            val page = param.thisObject as? Activity ?: return@afterHookMethod
-            if (page.javaClass.name == CARD_PAGE) session.enter(page)
+            val page = param.thisObject
+            if (page is Activity && page.javaClass.name == CARD_PAGE) session.enter(page)
         }
         Activity::class.java.beforeHookMethod("onStop") { param ->
-            val page = param.thisObject as? Activity ?: return@beforeHookMethod
-            if (page.javaClass.name == CARD_PAGE) session.leave(page)
+            val page = param.thisObject
+            if (page is Activity && page.javaClass.name == CARD_PAGE) session.leave(page)
         }
         setResReplacement(
             "com.miui.tsmclient", "string", "nfc_off_hint", R.string.tsmclient_nfc_turning_on
@@ -63,7 +63,8 @@ object AutoNfc : BaseHook() {
 
         @Synchronized
         fun enter(page: Activity) {
-            if (closed || page.isFinishing || page.isDestroyed || !pages.add(page) || pages.size > 1) return
+            if (closed || page.isFinishing || page.isDestroyed) return
+            if (!pages.add(page) || pages.size > 1) return
             val adapter = runCatching {
                 NfcAdapter.getDefaultAdapter(page.applicationContext)
             }.getOrNull() ?: return

@@ -1,12 +1,7 @@
-"""用主机替身执行自动 NFC 的实际生命周期回调。需要 JDK 和 Kotlin 编译器。"""
-import os
+"""生成自动 NFC 的 Kotlin 主机测试文件，入口为同目录下的 auto_nfc.sh."""
 from pathlib import Path
 import re
-import subprocess
-import tempfile
-
-RULE = (Path(__file__).resolve().parents[2] / "library/libhook/src/main/java/com/sevtinge/"
-        "hyperceiler/libhook/rules/tsmclient/AutoNfc.kt")
+import sys
 
 FIXTURES = """
 package android.app
@@ -154,27 +149,13 @@ fun main() {
 """
 
 
-def main():
-    with tempfile.TemporaryDirectory() as path:
-        tmp = Path(path)
-        for i, snippet in enumerate(re.split(r"(?m)(?=^package )", FIXTURES)):
-            if snippet.strip():
-                (tmp / f"Fixture{i}.kt").write_text(snippet, encoding="utf-8")
-        (tmp / "Test.kt").write_text(TEST, encoding="utf-8")
-        jar = tmp / "test.jar"
-        files = [RULE, *tmp.glob("*.kt")]
-        if "GRADLE_HOME" in os.environ and "KOTLINC" not in os.environ:
-            lib = Path(os.environ["GRADLE_HOME"]) / "lib"
-            stdlib = next(lib.glob("kotlin-stdlib-[0-9]*.jar"))
-            subprocess.run(["java", "-cp", lib / "*", "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler",
-                            "-no-stdlib", "-no-reflect", "-classpath", stdlib, "-d", jar, *files],
-                           check=True)
-            subprocess.run(["java", "-cp", f"{jar}{os.pathsep}{stdlib}", "TestKt"], check=True)
-        else:
-            subprocess.run([os.getenv("KOTLINC", "kotlinc"), *files, "-include-runtime", "-d", jar],
-                           check=True)
-            subprocess.run(["java", "-jar", jar], check=True)
+def write_sources(directory):
+    directory.mkdir()
+    for index, snippet in enumerate(re.split(r"(?m)(?=^package )", FIXTURES)):
+        if snippet.strip():
+            (directory / f"Fixture{index}.kt").write_text(snippet, encoding="utf-8")
+    (directory / "Test.kt").write_text(TEST, encoding="utf-8")
 
 
 if __name__ == "__main__":
-    main()
+    write_sources(Path(sys.argv[1]))
