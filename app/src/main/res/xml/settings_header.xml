@@ -467,6 +467,13 @@
 
     <header
         android:icon="@drawable/ic_default"
+        android:id="@+id/subscreencenter"
+        android:summary="com.xiaomi.subscreencenter"
+        android:title="@string/subscreencenter"
+        app:inflatedXml="@xml/subscreencenter"/>
+
+    <header
+        android:icon="@drawable/ic_default"
         android:id="@+id/trustservice"
         android:summary="com.xiaomi.trustservice"
         android:title="@string/trustservice"
