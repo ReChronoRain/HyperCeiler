@@ -22,6 +22,7 @@ import com.hchen.database.HookBase;
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
 import com.sevtinge.hyperceiler.libhook.base.BaseLoad;
 import com.sevtinge.hyperceiler.libhook.rules.screenrecorder.ForceSupportPlaybackCapture;
+import com.sevtinge.hyperceiler.libhook.rules.screenrecorder.HideStatusBarOnRecord;
 import com.sevtinge.hyperceiler.libhook.rules.screenrecorder.SaveToMovies;
 import com.sevtinge.hyperceiler.libhook.rules.screenrecorder.ScreenRecorderConfig;
 import com.sevtinge.hyperceiler.libhook.rules.screenrecorder.UnlockMoreVolumeFromNew;
@@ -35,5 +36,6 @@ public class ScreenRecorder extends BaseLoad {
         initHook(UnlockMoreVolumeFromNew.INSTANCE, PrefsBridge.getBoolean("screenrecorder_more_volume"));
         initHook(new ScreenRecorderConfig(), PrefsBridge.getBoolean("screenrecorder_config"));
         initHook(SaveToMovies.INSTANCE, PrefsBridge.getBoolean("screenrecorder_save_to_movies"));
+        initHook(HideStatusBarOnRecord.INSTANCE, PrefsBridge.getBoolean("screenrecorder_hide_status_bar"));
     }
 }

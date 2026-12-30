@@ -29,6 +29,12 @@
             android:defaultValue="false" />
 
         <SwitchPreference
+            android:defaultValue="false"
+            android:key="prefs_key_screenrecorder_hide_status_bar"
+            android:summary="@string/screen_recorder_hide_status_bar_desc"
+            android:title="@string/screen_recorder_hide_status_bar" />
+
+        <SwitchPreference
             android:title="@string/screen_recorder_more_volume"
             android:summary="@string/screen_recorder_more_volume_desc"
             android:key="prefs_key_screenrecorder_more_volume"
