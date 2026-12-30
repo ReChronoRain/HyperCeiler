@@ -466,6 +466,8 @@
     <string name="system_framework_other_rotation_button_desc">若强制不生效，你需要确保没有在系统或模块中启用隐藏手势提示线\n如果你有隐藏手势提示线的需求，你可以在自定义导航栏中将导航栏和导航栏框架高度调为 0dp，并且在自定义手势提示线中把粗细调为 0.00dp</string>
     <string name="system_framework_other_thermal_brightness">禁止自动降低屏幕亮度</string>
     <string name="system_framework_other_thermal_brightness_more">仅限非温控导致的自动降低屏幕亮度</string>
+    <string name="system_framework_min_auto_brightness">自动亮度最低值</string>
+    <string name="system_framework_min_auto_brightness_desc">限制亮屏自动调节时的最低亮度，不影响息屏与手动调节</string>
     <string name="system_framework_other_disable_cleaner">禁止自动终止后台应用进程</string>
     <string name="system_framework_other_disable_cleaner_desc">实验性功能，可能导致运行内存占用异常</string>
     <string name="system_framework_other_disable_thermal_desc">禁止限制刷新率和模糊效果</string>
