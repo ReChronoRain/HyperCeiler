@@ -23,6 +23,7 @@ import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
 import com.sevtinge.hyperceiler.libhook.base.BaseLoad;
 import com.sevtinge.hyperceiler.libhook.rules.personalassistant.ClearGadgetBridge;
 import com.sevtinge.hyperceiler.libhook.rules.personalassistant.DisableLiteVersion;
+import com.sevtinge.hyperceiler.libhook.rules.personalassistant.LocalWidgetPicker;
 import com.sevtinge.hyperceiler.libhook.rules.personalassistant.PersonalAssistantPerfOpt;
 import com.sevtinge.hyperceiler.libhook.rules.personalassistant.UnlockWidgetCountLimit;
 import com.sevtinge.hyperceiler.libhook.rules.personalassistant.WidgetBlurOpt;
@@ -40,6 +41,7 @@ public class PersonalAssistant extends BaseLoad {
             com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isHyperOSVersion(4f));
         // initHook(new BlurOverlay(), false);
         initHook(new DisableLiteVersion(), PrefsBridge.getBoolean("personal_assistant_disable_lite_version"));
+        initHook(new LocalWidgetPicker(), PrefsBridge.getBoolean("personal_assistant_local_widget_picker"));
         initHook(new UnlockWidgetCountLimit(), PrefsBridge.getBoolean("personal_assistant_unlock_widget_count_limit"));
 
         initHook(new WidgetBlurOpt(), PrefsBridge.getBoolean("personal_assistant_widget_widget_blur_opt"));
