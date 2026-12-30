@@ -87,6 +87,7 @@ import com.sevtinge.hyperceiler.libhook.rules.systemui.plugin.systemui.QSColor;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.DoubleTapToSleep;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.HideStatusBarBeforeScreenshot;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.clock.StatusBarClockNew;
+import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.battery.HideBatteryGraphicOS4;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.battery.BatteryDetailIndicator;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.icon.all.BatteryStyle;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.icon.all.DataSaverIconOS4;
@@ -169,7 +170,16 @@ public class SystemUIB extends BaseLoad {
         initHook(new MoreNotificationSettings(), PrefsBridge.getBoolean("system_settings_more_notification_settings"));
 
         // 电池相关
-        boolean isHideBatteryIcon = PrefsBridge.getBoolean("system_ui_status_bar_battery_icon") ||
+        boolean hideGraphic = PrefsBridge.getBoolean("system_ui_status_bar_battery_icon");
+        // 单独隐藏电池图标时收起整块图案，组合隐藏仍交给原规则。
+        boolean hideGraphicOnly = hideGraphic && isHyperOSVersion(4f)
+            && !PrefsBridge.getBoolean("system_ui_status_bar_battery_percent")
+            && !PrefsBridge.getBoolean("system_ui_status_bar_battery_percent_mark")
+            && !PrefsBridge.getBoolean("system_ui_status_bar_battery_charging");
+        if (hideGraphicOnly) {
+            initHook(HideBatteryGraphicOS4.INSTANCE);
+        }
+        boolean isHideBatteryIcon = (hideGraphic && !hideGraphicOnly) ||
             PrefsBridge.getBoolean("system_ui_status_bar_battery_percent") ||
             PrefsBridge.getBoolean("system_ui_status_bar_battery_percent_mark") ||
             PrefsBridge.getBoolean("system_ui_status_bar_battery_charging");
