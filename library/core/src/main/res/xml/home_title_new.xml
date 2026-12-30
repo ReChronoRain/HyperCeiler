@@ -139,7 +139,7 @@
         <SwitchPreference
             android:defaultValue="false"
             android:key="prefs_key_home_layout_widget_scale_enable"
-            android:summary="@string/home_layout_independent_scale_desc"
+            android:summary="@string/home_layout_widget_scale_desc"
             android:title="@string/home_layout_widget_scale_title"
             app:isPreferenceVisible="false" />
 
