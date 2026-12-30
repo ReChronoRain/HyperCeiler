@@ -71,6 +71,7 @@
 
         <SeekBarPreferenceCompat
             android:defaultValue="30"
+            app:defaultValue="30"
             android:dependency="prefs_key_home_layout_workspace_padding_top_enable"
             android:key="prefs_key_home_layout_workspace_padding_top"
             android:layout="@layout/miuix_preference_widget_seekbar_compat_no_title"
@@ -87,6 +88,7 @@
 
         <SeekBarPreferenceCompat
             android:defaultValue="120"
+            app:defaultValue="120"
             android:dependency="prefs_key_home_layout_workspace_padding_bottom_enable"
             android:key="prefs_key_home_layout_workspace_padding_bottom"
             android:layout="@layout/miuix_preference_widget_seekbar_compat_no_title"
@@ -103,6 +105,7 @@
 
         <SeekBarPreferenceCompat
             android:defaultValue="20"
+            app:defaultValue="20"
             android:dependency="prefs_key_home_layout_workspace_padding_horizontal_enable"
             android:key="prefs_key_home_layout_workspace_padding_horizontal"
             android:layout="@layout/miuix_preference_widget_seekbar_compat_no_title"
