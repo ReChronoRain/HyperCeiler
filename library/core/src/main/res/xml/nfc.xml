@@ -33,4 +33,17 @@
 
     </PreferenceCategory>
 
+    <PreferenceCategory>
+        <SwitchPreference
+            android:key="prefs_key_nfc_auto_payment"
+            android:title="@string/nfc_auto_payment"
+            android:summary="@string/nfc_auto_payment_desc"
+            android:defaultValue="false" />
+
+        <Preference
+            android:key="prefs_key_nfc_payment_preset"
+            android:title="@string/nfc_payment_preset"
+            android:persistent="false" />
+    </PreferenceCategory>
+
 </PreferenceScreen>
