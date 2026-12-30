@@ -451,6 +451,7 @@
     <string name="system_framework_clean_process_text_menu">清理文本上下文菜单</string>
     <string name="system_framework_clean_process_text_apps">已选应用</string>
     <string name="system_framework_clean_process_text_apps_desc">选中的应用将不会出现在文本上下文菜单内</string>
+    <string name="system_framework_disable_ai_writing_menu">移除复制粘贴菜单中的 AI 写作</string>
     <string name="system_framework_auto_start_menu">限制链豁免</string>
     <string name="system_framework_auto_start_apps">已选应用</string>
     <string name="system_framework_auto_start_apps_desc">选中的应用将不会被限制链限制，能够自启动</string>

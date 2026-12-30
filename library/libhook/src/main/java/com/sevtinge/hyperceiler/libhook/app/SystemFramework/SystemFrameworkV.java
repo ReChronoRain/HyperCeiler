@@ -62,6 +62,7 @@ import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.BypassUnkno
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.BypassWakePathChecker;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.CleanOpenMenu;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.CleanProcessTextMenu;
+import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.DisableAiWritingMenu;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.CleanShareMenu;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.ClipboardWhitelist;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.DeleteOnPostNotification;
@@ -144,6 +145,7 @@ public class SystemFrameworkV extends BaseLoad {
         initHook(new CleanShareMenu(), PrefsBridge.getBoolean("system_framework_clean_share_menu"));
         initHook(new CleanOpenMenu(), PrefsBridge.getBoolean("system_framework_clean_open_menu"));
         initHook(new CleanProcessTextMenu(), PrefsBridge.getBoolean("system_framework_clean_process_text_menu"));
+        initHook(new DisableAiWritingMenu(), PrefsBridge.getBoolean("system_framework_disable_ai_writing_menu"));
         initHook(new AllowUntrustedTouchForU(), PrefsBridge.getBoolean("system_framework_allow_untrusted_touch"));
         initHook(new AppLinkVerify(), PrefsBridge.getBoolean("system_framework_disable_app_link_verify"));
         initHook(new SpeedInstall(), PrefsBridge.getBoolean("system_framework_other_speed_install"));
