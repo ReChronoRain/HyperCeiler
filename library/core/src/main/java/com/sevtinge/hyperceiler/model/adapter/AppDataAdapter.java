@@ -219,7 +219,6 @@ public class AppDataAdapter extends CardGroupAdapter<AppViewHolder> {
 
         private final ImageView mAppIcon;
         private final TextView mAppName;
-        private final TextView mAppEdit;
         private final CheckBox mSelectCheckbox;
         private final View mItemView;
 
@@ -228,8 +227,9 @@ public class AppDataAdapter extends CardGroupAdapter<AppViewHolder> {
             mItemView = itemView;
             mAppIcon = itemView.findViewById(android.R.id.icon);
             mAppName = itemView.findViewById(android.R.id.title);
-            mAppEdit = itemView.findViewById(android.R.id.summary);
             mSelectCheckbox = itemView.findViewById(android.R.id.checkbox);
+            // 点击时再读取当前位置，列表行复用后不需要重新绑定监听器。
+            setupClickListeners();
         }
 
         public void bind(AppData appInfo, int position) {
@@ -239,8 +239,6 @@ public class AppDataAdapter extends CardGroupAdapter<AppViewHolder> {
             updateAppIcon(appInfo);
             updateCheckboxVisibility(appInfo);
             setupEditMode(appInfo);
-
-            setupClickListeners();
         }
 
         private void updateAppName(AppData appInfo) {
