@@ -177,11 +177,15 @@ public class AlwaysShowDownloadLink extends BaseHook {
         if (row == null || !(row.findViewById(mLinkId) instanceof TextView link)) return;
 
         boolean expanded = isExpanded(link);
-        if (!expanded && (!link.isSingleLine() || link.getMaxLines() != 1
-                || link.getEllipsize() != TextUtils.TruncateAt.MIDDLE)) return;
+        if (!expanded && !isOriginalStyle(link)) return;
 
         String url = visibleRow(root, row, link) ? plainUrl(task) : null;
         updateLink(link, url, expanded);
+    }
+
+    private static boolean isOriginalStyle(TextView link) {
+        return link.isSingleLine() && link.getMaxLines() == 1
+            && link.getEllipsize() == TextUtils.TruncateAt.MIDDLE;
     }
 
     private boolean isExpanded(TextView link) {
