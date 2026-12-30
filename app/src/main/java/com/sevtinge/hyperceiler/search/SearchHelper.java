@@ -280,7 +280,7 @@ public class SearchHelper {
                 betweenWords = query != null;
                 continue;
             }
-            if (!Character.isLetterOrDigit(c) || Character.UnicodeScript.of(c) == Character.UnicodeScript.HAN) return null;
+            if (!Character.isLetterOrDigit(c) || Character.UnicodeScript.HAN.equals(Character.UnicodeScript.of(c))) return null;
             if (query == null) {
                 query = new StringBuilder(text.length() + 3).append('"');
             } else if (betweenWords) {
