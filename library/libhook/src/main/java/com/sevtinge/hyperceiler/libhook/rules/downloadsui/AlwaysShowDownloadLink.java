@@ -48,7 +48,10 @@ public class AlwaysShowDownloadLink extends BaseHook {
     private Field mBoundTask;
     private Method mGetView;
     private WeakReference<Resources> mResources;
-    private int mRowId, mLinkId, mContentId, mLabelId;
+    private int mRowId;
+    private int mLinkId;
+    private int mContentId;
+    private int mLabelId;
     // 仅在主线程记录改过布局的控件，不保留下载任务和链接文本。
     private final WeakHashMap<TextView, Boolean> mExpanded = new WeakHashMap<>();
 
@@ -103,6 +106,7 @@ public class AlwaysShowDownloadLink extends BaseHook {
         if (!instanceField(mDownloadUrl, downloadInfoClass, String.class)
                 || !instanceField(mBoundTask, owner, downloadInfoClass)) return false;
         try {
+            // 两个字段在部分原厂版本中并非公开字段，只读取上面已核实所属类和类型的实例字段。
             mDownloadUrl.setAccessible(true);
             mBoundTask.setAccessible(true);
             mGetView = owner.getMethod("getView");
@@ -166,11 +170,21 @@ public class AlwaysShowDownloadLink extends BaseHook {
     }
 
     private void displayLink(Object owner, Object task) throws ReflectiveOperationException {
+        // 必须仍绑定本次回调中的同一实例；值相同的新任务也不能沿用旧回调。
         if (owner == null || mBoundTask.get(owner) != task) return;
         if (!(mGetView.invoke(owner) instanceof View root) || !resolveIds(root.getResources())) return;
         View row = root.findViewById(mRowId);
         if (row == null || !(row.findViewById(mLinkId) instanceof TextView link)) return;
 
+        boolean expanded = isExpanded(link);
+        if (!expanded && (!link.isSingleLine() || link.getMaxLines() != 1
+                || link.getEllipsize() != TextUtils.TruncateAt.MIDDLE)) return;
+
+        String url = visibleRow(root, row, link) ? plainUrl(task) : null;
+        updateLink(link, url, expanded);
+    }
+
+    private boolean isExpanded(TextView link) {
         // 原厂主动调整过的样式优先。重复绑定普通链接时保持展开，避免先收起再展开。
         boolean expanded = mExpanded.containsKey(link);
         if (expanded && (link.isSingleLine() || link.getEllipsize() != null
@@ -178,14 +192,17 @@ public class AlwaysShowDownloadLink extends BaseHook {
             mExpanded.remove(link);
             expanded = false;
         }
-        if (!expanded && (!link.isSingleLine() || link.getMaxLines() != 1
-                || link.getEllipsize() != TextUtils.TruncateAt.MIDDLE)) return;
+        return expanded;
+    }
 
+    private boolean visibleRow(View root, View row, TextView link) {
         // 绑定可能早于窗口挂载。原厂隐藏行、缺少配套控件或复用为特殊任务时只恢复样式。
-        boolean visible = root.getVisibility() == View.VISIBLE && row.getVisibility() == View.VISIBLE
+        return root.getVisibility() == View.VISIBLE && row.getVisibility() == View.VISIBLE
             && link.getVisibility() == View.VISIBLE && row.findViewById(mContentId) instanceof TextView
             && row.findViewById(mLabelId) instanceof TextView;
-        String url = visible ? plainUrl(task) : null;
+    }
+
+    private void updateLink(TextView link, String url, boolean expanded) {
         if (url == null) {
             if (expanded) {
                 mExpanded.remove(link);
