@@ -71,7 +71,7 @@
             android:title="@string/system_ui_statusbar_mobile_type_font_size"
             app:defaultValue="15"
             app:defaultValueTitle="@string/array_default"
-            app:format="%s dp"
+            app:format="%s sp"
             app:maxValue="32"
             app:minValue="8"
             app:stepValue="1" />
@@ -110,7 +110,7 @@
             android:title="@string/system_ui_statusbar_music_scroll_delay_title"
             app:defaultValue="12"
             app:defaultValueTitle="@string/array_default"
-            app:format="%.1f x"
+            app:format="%.1f s"
             app:maxValue="24"
             app:minValue="3"
             app:dividerValue="10"
@@ -122,7 +122,7 @@
             android:title="@string/system_ui_statusbar_music_width_title"
             app:defaultValue="0"
             app:defaultValueTitle="@string/array_default"
-            app:format="%s dp"
+            app:format="%s px"
             app:maxValue="32"
             app:minValue="0"
             app:stepValue="1" />
