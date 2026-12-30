@@ -255,18 +255,43 @@ public abstract class BaseHook {
             Hooks.findAndHookMethod(Application.class, "attach", Context.class, new IMethodHook() {
                 @Override
                 public void before(HookParam param) {
-                    Context context = (Context) param.getArgs()[0];
+                    Object[] args = param.getArgs();
+                    Context context = args.length > 0 && args[0] instanceof Context c ? c : null;
+                    if (context == null) return;
                     for (ApplicationHook hook : APPLICATION_HOOKS) {
-                        hook.onApplicationAttachBefore(context);
+                        try {
+                            hook.onApplicationAttachBefore(context);
+                        } catch (Throwable t) {
+                            XposedLog.e(BaseLoad.getTag(), BaseLoad.getPackageName(),
+                                "Application attach before-hook failed", t);
+                        }
                     }
                 }
 
                 @Override
                 public void after(HookParam param) {
-                    Context context = (Context) param.getArgs()[0];
-                    EzXposed.initAppContext(context, false);
+                    Object[] args = param.getArgs();
+                    Context baseContext = args.length > 0 && args[0] instanceof Context c ? c : null;
+                    Context appContext = param.getThisObject() instanceof Application application
+                        ? application
+                        : baseContext;
+                    if (appContext != null) {
+                        try {
+                            EzXposed.initAppContext(appContext, false);
+                        } catch (Throwable t) {
+                            XposedLog.w(BaseLoad.getTag(), BaseLoad.getPackageName(),
+                                "Failed to initialize EzXposed appContext during Application.attach", t);
+                        }
+                    }
+                    Context callbackContext = appContext != null ? appContext : baseContext;
+                    if (callbackContext == null) return;
                     for (ApplicationHook hook : APPLICATION_HOOKS) {
-                        hook.onApplicationAttachAfter(context);
+                        try {
+                            hook.onApplicationAttachAfter(callbackContext);
+                        } catch (Throwable t) {
+                            XposedLog.e(BaseLoad.getTag(), BaseLoad.getPackageName(),
+                                "Application attach after-hook failed", t);
+                        }
                     }
                 }
             });

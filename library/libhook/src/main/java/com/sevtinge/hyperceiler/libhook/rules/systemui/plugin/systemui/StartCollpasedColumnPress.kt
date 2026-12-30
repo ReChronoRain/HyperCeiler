@@ -99,6 +99,16 @@ object StartCollpasedColumnPress {
                         setOnClickListener(null)
                     }
                 }
+        runCatching {
+            miuiVolumeDialogView.findMethod { name("updateFooterVisibility"); parameterTypes(Boolean::class.javaPrimitiveType!!) }.createAfterHook {
+                it.thisObject.getObjectFieldAs<View>("mExpandButton").apply {
+                    alpha = 0f
+                    isClickable = false
+                    visibility = View.GONE
+                    setOnClickListener(null)
+                }
+            }
+        }
 
         hookProcessExpandTouchLambda(miuiVolumeDialogMotion)
         miuiVolumeSeekBar.findMethod { name("onTouchEvent"); parameterTypes(MotionEvent::class.java) }.createAfterHook {
@@ -122,6 +132,14 @@ object StartCollpasedColumnPress {
                                             scaleY = 1f
                                             scaleX = 1f
                                             performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                        }
+                                        // ART AOT may inline private synthetic lambda$processExpandTouch$N into
+                                        // its static bridge caller, bypassing the before-hook on the lambda.
+                                        // Set mIsExpandButton on MiuiVolumeDialogMotion directly before onClick().
+                                        runCatching {
+                                            mVolumeView.getObjectField("mMotion")?.let { motion ->
+                                                BaseHook.setBooleanField(motion, "mIsExpandButton", true)
+                                            }
                                         }
                                         mSeekBarOnclickListener.callMethod( "onClick")
 
