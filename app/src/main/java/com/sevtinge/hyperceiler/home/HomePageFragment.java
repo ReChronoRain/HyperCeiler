@@ -66,13 +66,14 @@ public class HomePageFragment extends BasePreferenceFragment implements OnComple
     private static final String TAG = "HomePageFragment";
     private static final long TIP_AUTO_REFRESH_INTERVAL_MS = 30_000L;
 
+    private static final int SEARCH_DELAY_MS = 60;
+    private volatile int mSearchGeneration;
+
     public static int getHomeHeadersResourceId() {
         return R.xml.settings_header;
     }
 
     private volatile boolean isClicking = false;
-    private static final int SEARCH_DELAY_MS = 60;
-    private volatile int mSearchGeneration;
     private volatile boolean mIsInActionMode;
     private volatile boolean mIsScrollEnableForListView = true;
 
@@ -135,7 +136,9 @@ public class HomePageFragment extends BasePreferenceFragment implements OnComple
     private final TextWatcher mTextWatcher = new TextWatcher() {
 
         @Override
-        public void afterTextChanged(Editable s) {}
+        public void afterTextChanged(Editable s) {
+            // 已在文字变化时提交查询，避免在此重复调度。
+        }
 
         @Override
         public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
