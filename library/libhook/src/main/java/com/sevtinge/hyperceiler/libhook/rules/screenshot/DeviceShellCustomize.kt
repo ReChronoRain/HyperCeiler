@@ -26,6 +26,7 @@ import com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreHype
 import io.github.lingqiqi5211.ezhooktool.core.java.Fields
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createAfterHook
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createHook
+import java.lang.reflect.Field
 import java.lang.reflect.Modifier
 
 object DeviceShellCustomize : BaseHook() {
@@ -37,21 +38,11 @@ object DeviceShellCustomize : BaseHook() {
         val target = owner.getDeclaredMethod("getResId")
         if (!Modifier.isStatic(target.modifiers) || target.returnType != Long::class.javaPrimitiveType) return
         if (isMoreHyperOSVersion(4f)) {
-            val resources = try {
-                owner.getDeclaredField("sResIdMap").apply { isAccessible = true }
-            } catch (failure: ReflectiveOperationException) {
-                XposedLog.w(TAG, "No screenshot shell map, retaining stock shell", failure)
-                return
-            }
-            if (!Modifier.isStatic(resources.modifiers) || !Map::class.java.isAssignableFrom(resources.type)) return
+            val resources = shellResources(owner) ?: return
             target.createAfterHook { param ->
-                if (param.hasThrowable || param.isSkipped) return@createAfterHook
-                val key = PrefsBridge.getString("screenshot_device_customize", "").trim()
-                if (key.isEmpty()) return@createAfterHook
-                // 带参重载仍会优先返回本机的云端编号，按系统资源表中的机型和颜色键精确取值。
-                val shells = resources.get(null) as? Map<*, *> ?: return@createAfterHook
-                val id = shells[key] as? Long ?: return@createAfterHook
-                if (id > 0) param.result = id
+                if (!param.hasThrowable && !param.isSkipped) {
+                    selectedShellId(resources)?.let { param.result = it }
+                }
             }
             return
         }
@@ -62,5 +53,23 @@ object DeviceShellCustomize : BaseHook() {
             before { Fields.setStaticObjectField(findClass("android.os.Build"), "DEVICE", selected) }
             after { Fields.setStaticObjectField(findClass("android.os.Build"), "DEVICE", device) }
         }
+    }
+
+    private fun shellResources(owner: Class<*>): Field? {
+        val field = try {
+            owner.getDeclaredField("sResIdMap").apply { isAccessible = true }
+        } catch (failure: ReflectiveOperationException) {
+            XposedLog.w(TAG, "未找到截屏外壳资源表，沿用系统外壳", failure)
+            return null
+        }
+        return field.takeIf { Modifier.isStatic(it.modifiers) && Map::class.java.isAssignableFrom(it.type) }
+    }
+
+    private fun selectedShellId(resources: Field): Long? {
+        val key = PrefsBridge.getString("screenshot_device_customize", "").trim()
+        if (key.isEmpty()) return null
+        // 带参重载仍会优先返回本机的云端编号，按系统资源表中的机型和颜色键精确取值。
+        val shells = resources.get(null) as? Map<*, *> ?: return null
+        return (shells[key] as? Long)?.takeIf { it > 0 }
     }
 }
