@@ -38,7 +38,9 @@ public class CollapseMiuiTitle extends BaseHook {
     public void init() {
         int opt = PrefsBridge.getStringAsInt("various_collapse_miui_title", 0);
         if (opt < 1 || opt > 4) return;
-        if (Build.VERSION.SDK_INT >= 37 && "com.android.settings".equals(getPackageName())
+        String pkg = getPackageName();
+        if (Build.VERSION.SDK_INT >= 37
+            && ("com.android.settings".equals(pkg) || "com.android.providers.downloads.ui".equals(pkg))
             && hookThreeStateTitle(opt)) return;
 
         Class<?> abvCls = findClassIfExists("com.miui.internal.widget.AbsActionBarView");
@@ -79,7 +81,7 @@ public class CollapseMiuiTitle extends BaseHook {
         }
     }
 
-    // 系统设置首次布局会重置直接写入标题视图的状态。调用操作栏自己的接口，让布局按用户选择的档位初始化。
+    // 系统设置和新版下载管理首次布局会重置直接写入标题视图的状态。调用操作栏自己的接口，让布局按用户选择的档位初始化。
     private boolean hookThreeStateTitle(int opt) {
         Class<?> impl = findClassIfExists("miuix.appcompat.internal.app.widget.ActionBarImpl");
         Class<?> view = findClassIfExists("miuix.appcompat.internal.app.widget.ActionBarView");
