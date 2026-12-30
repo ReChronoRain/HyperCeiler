@@ -25,7 +25,6 @@ import android.content.Intent
 import android.os.SystemProperties
 import com.sevtinge.hyperceiler.common.log.XposedLog
 import com.sevtinge.hyperceiler.common.utils.CrashIntentContract
-import com.sevtinge.hyperceiler.common.utils.PrefsBridge
 import com.sevtinge.hyperceiler.libhook.callback.ICrashHandler
 import com.sevtinge.hyperceiler.libhook.utils.api.PropUtils.setProp
 
@@ -39,7 +38,7 @@ object SafeModeHandler : ICrashHandler {
         longMsg: String?,
         stackTrace: String?
     ): Boolean {
-        if (isInSafeModeByConfig(pkgName) || isInSafeModeByProp(pkgName)) {
+        if (CrashScope.isPackageInSafeModeConfig(pkgName) || CrashScope.isPackageInSafeModeProp(pkgName)) {
             XposedLog.d(TAG, "$pkgName is already in safe mode, skipping UI launch.")
             return false
         }
@@ -70,20 +69,6 @@ object SafeModeHandler : ICrashHandler {
             XposedLog.e(TAG, "Failed to start CrashActivity after safe mode update", it)
             true
         }
-    }
-
-    private fun isInSafeModeByConfig(pkgName: String): Boolean {
-        return when (pkgName) {
-            "com.android.systemui" -> PrefsBridge.getBoolean("system_ui_safe_mode_enable")
-            "com.miui.home" -> PrefsBridge.getBoolean("home_safe_mode_enable")
-            "com.android.settings" -> PrefsBridge.getBoolean("settings_safe_mode_enable")
-            "com.miui.securitycenter" -> PrefsBridge.getBoolean("security_center_safe_mode_enable")
-            else -> false
-        }
-    }
-
-    private fun isInSafeModeByProp(pkgName: String): Boolean {
-        return CrashScope.isPackageInSafeModeProp(pkgName)
     }
 
     @JvmStatic

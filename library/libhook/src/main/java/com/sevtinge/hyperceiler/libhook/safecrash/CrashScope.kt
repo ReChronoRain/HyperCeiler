@@ -18,6 +18,7 @@
  */
 package com.sevtinge.hyperceiler.libhook.safecrash
 
+import com.sevtinge.hyperceiler.common.utils.PrefsBridge
 import com.sevtinge.hyperceiler.libhook.utils.api.PropUtils
 
 object CrashScope {
@@ -38,11 +39,15 @@ object CrashScope {
         mapOf(
             "com.android.systemui" to "system_ui_safe_mode_enable",
             "com.miui.home" to "home_safe_mode_enable",
-            "com.android.settings" to "settings_safe_mode_enable",
+            "com.android.settings" to "system_settings_safe_mode_enable",
             "com.miui.securitycenter" to "security_center_safe_mode_enable",
             "com.hchen.demo" to "demo_safe_mode_enable"
         )
     }
+
+    // 系统设置开关写入 system_settings_safe_mode_enable，旧版却读取 settings_safe_mode_enable。
+    // 升级后沿用已保存的旧值，关闭时一起清理，避免再次进入安全模式。
+    private const val LEGACY_SETTINGS_KEY = "settings_safe_mode_enable"
 
     // 简写别名 -> 包名
     private val swappedMap: Map<String, String> by lazy {
@@ -60,6 +65,25 @@ object CrashScope {
 
     @JvmStatic
     fun getSafeModeConfigKey(packageName: String): String? = safeModeConfigMap[packageName]
+
+    @JvmStatic
+    fun isPackageInSafeModeConfig(packageName: String): Boolean {
+        val key = getSafeModeConfigKey(packageName) ?: return false
+        return PrefsBridge.getBoolean(key) ||
+            (packageName == "com.android.settings" && PrefsBridge.getBoolean(LEGACY_SETTINGS_KEY))
+    }
+
+    @JvmStatic
+    fun clearSafeModeConfigByApp(packageName: String) {
+        val key = getSafeModeConfigKey(packageName) ?: return
+        PrefsBridge.removeByApp(key)
+        if (packageName == "com.android.settings") PrefsBridge.removeByApp(LEGACY_SETTINGS_KEY)
+    }
+
+    @JvmStatic
+    fun clearAllSafeModeConfigsByApp() {
+        safeModeConfigMap.keys.forEach(::clearSafeModeConfigByApp)
+    }
 
     @JvmStatic
     fun getCrashingAliases(): Set<String> {
