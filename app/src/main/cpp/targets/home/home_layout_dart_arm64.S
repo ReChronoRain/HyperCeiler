@@ -1462,6 +1462,48 @@ folder_layout_splice 6
 
 folder_layout_splice 7
 
+/* For unsupported phone column counts, route the icon scale scope lookup through a
+ * valid scope instead of the Pair(1.0, 1.0) fallback. Original function prologue is
+ * replayed by the backend's original trampoline. */
+.globl hc_scale_scope_entry
+.p2align 4
+hc_scale_scope_entry:
+    dart_save
+    adrp x9, hc_native_columns_request
+    add x9, x9, :lo12:hc_native_columns_request
+    ldar w9, [x9]
+    tbz w9, #0, 1f
+    adrp x9, hc_scale_scope_hits
+    add x9, x9, :lo12:hc_scale_scope_hits
+    ldr x10, [x9]
+    add x10, x10, #1
+    str x10, [x9]
+    cmp x2, #3
+    b.eq 3f
+    cmp x2, #6
+    b.eq 4f
+    cmp x2, #7
+    b.eq 4f
+    cmp x2, #9
+    b.eq 4f
+    b 1f
+3:
+    mov x2, #4
+    b 2f
+4:
+    mov x2, #5
+2:
+    adrp x9, hc_scale_scope_applied
+    add x9, x9, :lo12:hc_scale_scope_applied
+    ldr x10, [x9]
+    add x10, x10, #1
+    str x10, [x9]
+1:
+    dart_restore
+    adrp x16, hc_scale_scope_original
+    ldr x16, [x16, :lo12:hc_scale_scope_original]
+    br x16
+
 /* Final workspace row spacing: both fixed and variable paths, no Dart BL relocation. */
 .macro grid_autofit_splice kind
 .globl hc_grid_autofit_\kind\()_entry
