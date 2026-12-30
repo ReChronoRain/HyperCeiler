@@ -235,9 +235,15 @@ int hooked_system_property_get(const char *name, char *value) {
             if (property == "ro.miui.backdrop_sampling_enabled") {
                 return copy_property_value(value, "true");
             }
-            if (property == "ro.config.device_level_for_animation" ||
-                property == "persist.sys.computilityV2.devicelevel") {
+            if (property == "ro.config.device_level_for_animation") {
                 return copy_property_value(value, "2");
+            }
+            if (property == "persist.sys.computilityV2.devicelevel") {
+                // V2 的 2 是中档。只提升已知低档和中档，保留高档、超高档以及未识别的原厂取值。
+                if (!value || !g_original_system_property_get) return 0;
+                const int length = g_original_system_property_get(name, value);
+                if (length == 1 && (value[0] == '1' || value[0] == '2')) value[0] = '3';
+                return length;
             }
         }
     }

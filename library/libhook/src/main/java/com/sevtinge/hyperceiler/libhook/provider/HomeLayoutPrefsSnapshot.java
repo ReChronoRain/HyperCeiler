@@ -145,6 +145,10 @@ public final class HomeLayoutPrefsSnapshot {
     }
 
     static Cursor cursorValues(Map<String, ?> snapshot, int hapticProfile) {
+        return cursorValues(snapshot, hapticProfile, false);
+    }
+
+    static Cursor cursorValues(Map<String, ?> snapshot, int hapticProfile, boolean alreadyHigh) {
         if (snapshot == null) return null;
         try {
             Map<String, ?> values = new HashMap<>(snapshot);
@@ -159,7 +163,8 @@ public final class HomeLayoutPrefsSnapshot {
                 switch (spec[0]) {
                     case "boolean" -> {
                         if (!(value instanceof Boolean flag)) return null;
-                        row.add(flag ? 1 : 0);
+                        boolean keepLevel = alreadyHigh && "home_other_high_models".equals(spec[1]);
+                        row.add(flag && !keepLevel ? 1 : 0);
                     }
                     case "integer" -> {
                         if (!(value instanceof Integer)) return null;

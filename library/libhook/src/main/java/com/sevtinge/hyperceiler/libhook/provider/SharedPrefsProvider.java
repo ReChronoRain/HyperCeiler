@@ -195,6 +195,18 @@ public class SharedPrefsProvider extends ContentProvider {
         }
     }
 
+    // 独立桌面模块可能比应用旧，旧模块会把高档、超高档降到中档。仅保护桌面快照，不改用户配置。
+    private static boolean alreadyHigh(java.util.Map<String, ?> values) {
+        if (!Boolean.TRUE.equals(values.get("prefs_key_home_other_high_models"))) return false;
+        try {
+            String level = SystemProperties.get("persist.sys.computilityV2.devicelevel", "");
+            return "3".equals(level) || "4".equals(level);
+        } catch (RuntimeException | LinkageError ignored) {
+            // 系统未提供档位时保留原来的请求，不能影响整份桌面快照。
+            return false;
+        }
+    }
+
     @Override
     public Cursor query(Uri uri, String[] projection, String selection, String[] selectionArgs, String sortOrder) {
         if (AUTHORITY.equals(uri.getAuthority()) && "/weather_config".equals(uri.getPath())) {
@@ -214,7 +226,8 @@ public class SharedPrefsProvider extends ContentProvider {
             try {
                 final var values = prefs.getAll();
                 final var haptic = HomeRecentsHapticPrefs.profile(values);
-                return HomeLayoutPrefsSnapshot.cursorValues(values, haptic == null ? -1 : haptic.encoded());
+                return HomeLayoutPrefsSnapshot.cursorValues(values, haptic == null ? -1 : haptic.encoded(),
+                    alreadyHigh(values));
             } catch (RuntimeException unavailable) { return null; }
         }
         if (prefs == null) {
