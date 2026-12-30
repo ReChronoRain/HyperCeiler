@@ -51,6 +51,7 @@ import com.sevtinge.hyperceiler.libhook.utils.api.BitmapUtils;
 import com.sevtinge.hyperceiler.model.adapter.AppDataAdapter;
 import com.sevtinge.hyperceiler.model.data.AppData;
 import com.sevtinge.hyperceiler.model.data.AppDataManager;
+import com.sevtinge.hyperceiler.model.data.MenuSelection;
 import com.sevtinge.hyperceiler.utils.LanguageHelper;
 import com.sevtinge.hyperceiler.utils.ScopeManager;
 import com.sevtinge.hyperceiler.utils.ThreadUtils;
@@ -336,6 +337,7 @@ public class SubPickerActivity extends AppCompatActivity
         // 3. 移动多选模式已选应用到顶部
         if (mKey != null) {
             Set<String> selectedApps = getPersistedSelectedPackages();
+            selectedApps = MenuSelection.forDisplay(mKey, selectedApps);
 
             List<AppData> selectedAppList = new ArrayList<>();
             iterator = data.iterator();
