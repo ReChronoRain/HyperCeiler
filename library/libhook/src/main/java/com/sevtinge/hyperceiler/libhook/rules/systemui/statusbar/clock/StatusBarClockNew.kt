@@ -130,6 +130,7 @@ object StatusBarClockNew : BaseHook() {
     @Volatile private var clockSizeB: Int = 50
     @Volatile private var clockSizeN: Int = 12
     @Volatile private var clockSizeP: Int = 12
+    private val clockTextSize = ClockTextSizeOverride()
     @Volatile private var clockTextSpacing: Int = 16
     @Volatile private var sClockLeftMargin: Int = 0
     @Volatile private var sClockRightMargin: Int = 0
@@ -614,7 +615,9 @@ object StatusBarClockNew : BaseHook() {
             text.typeface = Typeface.DEFAULT
         }
 
-        if (expectedTextSize > 0f) {
+        if (name == "clock" && isMoreHyperOSVersion(4f)) {
+            clockTextSize.apply(text, expectedTextSize)
+        } else if (expectedTextSize > 0f) {
             val expectedPx = TypedValue.applyDimension(
                 TypedValue.COMPLEX_UNIT_DIP,
                 expectedTextSize,
