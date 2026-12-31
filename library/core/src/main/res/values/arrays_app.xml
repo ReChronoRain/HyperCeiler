@@ -897,6 +897,24 @@
         <item>3</item>
     </string-array>
 
+    <string-array name="gallery_longer_trashbin_time_entries">
+        <item>@string/gallery_trashbin_days_30</item>
+        <item>@string/gallery_trashbin_days_60</item>
+        <item>@string/gallery_trashbin_days_90</item>
+        <item>@string/gallery_trashbin_days_180</item>
+        <item>@string/gallery_trashbin_days_365</item>
+        <item>@string/gallery_trashbin_never</item>
+    </string-array>
+
+    <string-array name="gallery_longer_trashbin_time_values">
+        <item>30</item>
+        <item>60</item>
+        <item>90</item>
+        <item>180</item>
+        <item>365</item>
+        <item>36500</item>
+    </string-array>
+
     <string-array name="theme_manager_version_code">
         <item>@string/array_default</item>
         <item>MIUI 11</item>

@@ -56,6 +56,14 @@
             android:summary="@string/gallery_longer_trashbin_time_desc"
             android:title="@string/gallery_longer_trashbin_time" />
 
+        <fan.preference.DropDownPreference
+            android:defaultValue="365"
+            android:dependency="prefs_key_gallery_longer_trashbin_time"
+            android:key="prefs_key_gallery_longer_trashbin_time_days"
+            android:title="@string/gallery_longer_trashbin_time_days"
+            app:entries="@array/gallery_longer_trashbin_time_entries"
+            app:entryValues="@array/gallery_longer_trashbin_time_values" />
+
     </PreferenceCategory>
 
     <PreferenceCategory android:title="@string/recommend">

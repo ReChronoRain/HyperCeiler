@@ -1193,8 +1193,15 @@
     <string name="gallery_backup_server_xiaomi">Xiaomi Cloud</string>
     <string name="gallery_backup_server_google">Google</string>
     <string name="gallery_backup_server_onedrive">Google &amp; OneDrive</string>
-    <string name="gallery_longer_trashbin_time">Extend the automatic deletion time for trash bin to 365 days</string>
+    <string name="gallery_longer_trashbin_time">Extend the automatic deletion time for trash bin</string>
     <string name="gallery_longer_trashbin_time_desc">Experimental feature. Only for China Mainland users.</string>
+    <string name="gallery_longer_trashbin_time_days">Trash bin retention period</string>
+    <string name="gallery_trashbin_days_30">30 days</string>
+    <string name="gallery_trashbin_days_60">60 days</string>
+    <string name="gallery_trashbin_days_90">90 days</string>
+    <string name="gallery_trashbin_days_180">180 days</string>
+    <string name="gallery_trashbin_days_365">365 days</string>
+    <string name="gallery_trashbin_never">Never delete automatically</string>
     <!--System security components-->
     <string name="guard_provider_hyperos">System security components</string>
     <string name="guard_provider_disable_upload_applist">Prevent automatic upload of installed app list</string>

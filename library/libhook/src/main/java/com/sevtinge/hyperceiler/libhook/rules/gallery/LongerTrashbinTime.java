@@ -20,6 +20,7 @@ package com.sevtinge.hyperceiler.libhook.rules.gallery;
 
 import static com.sevtinge.hyperceiler.libhook.base.BaseHook.findAndHookConstructor;
 
+import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
 import com.sevtinge.hyperceiler.libhook.base.BaseHook;
 import io.github.lingqiqi5211.ezhooktool.xposed.java.IMethodHook;
 
@@ -31,8 +32,11 @@ public class LongerTrashbinTime extends BaseHook {
         findAndHookConstructor("com.miui.gallery.trash.TrashUtils$UserInfo", String.class, String.class, String.class, long.class, long.class, long.class, long.class, new IMethodHook() {
             @Override
             public void before(HookParam param) {
-                param.getArgs()[3] = 31536000000L;
-                param.getArgs()[6] = 31536000000L;
+                int days = PrefsBridge.getStringAsInt("gallery_longer_trashbin_time_days", 365);
+                if (days <= 0) days = 365;
+                long retentionMs = days * 86400000L;
+                param.getArgs()[3] = retentionMs;
+                param.getArgs()[6] = retentionMs;
             }
         });
     }
