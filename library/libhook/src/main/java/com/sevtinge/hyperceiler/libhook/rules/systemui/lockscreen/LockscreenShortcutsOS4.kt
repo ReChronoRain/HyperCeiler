@@ -26,6 +26,7 @@ import java.lang.ref.WeakReference
 /** Android 17 binds both buttons independently and reuses them after state changes. */
 object LockscreenShortcutsOS4 : BaseHook() {
     private const val MIUI_HOST = "LockscreenShortcutsOS4.miuiController"
+    private const val LAYOUT_FIELD = "shortcutViewLayoutController"
 
     override fun init() {
         val leftMode = PrefsBridge.getStringAsInt("system_ui_lock_screen_bottom_left_button", 0)
@@ -75,6 +76,11 @@ object LockscreenShortcutsOS4 : BaseHook() {
                 if (controller.isAvailable() || controller.isEnabled()) controller.toggleFlashlight()
             }
             return true
+        }
+
+        fun toggleForAccessibility() {
+            val accessibility = icon.context.getSystemService(AccessibilityManager::class.java)
+            if (accessibility?.isTouchExplorationEnabled == true) toggle()
         }
 
         fun restore() {
@@ -146,46 +152,49 @@ object LockscreenShortcutsOS4 : BaseHook() {
                     loader.loadClass(prefix + "controller.ShortcutMoveController").getDeclaredMethod(
                         "isTouchOnIcon", View::class.java, Float::class.java, Float::class.java
                     ).createBeforeHook {
-                        val button = left?.icon ?: return@createBeforeHook
-                        if (active && it.args[0] === button) it.result = false
+                        val button = left?.icon
+                        if (active && button != null && it.args[0] === button) it.result = false
                     }
                     layout.getDeclaredMethod("handleOnIconClick", Boolean::class.java).createBeforeHook {
-                        val button = left ?: return@createBeforeHook
-                        if (!active || it.args[0] != true ||
-                            it.thisObject.getObjectFieldOrNull("shortcutViewLeft") !== button.icon) return@createBeforeHook
-                        it.result = null
-                        if (button.icon.context.getSystemService(AccessibilityManager::class.java)
-                                ?.isTouchExplorationEnabled == true) button.toggle()
+                        val button = left
+                        if (active && it.args[0] == true && button != null) {
+                            if (it.thisObject.getObjectFieldOrNull("shortcutViewLeft") === button.icon) {
+                                it.result = null
+                                button.toggleForAccessibility()
+                            }
+                        }
                     }
                 }
+                fun connected() = active && loader in ready
                 updateView.createAfterHook {
-                    if (active && loader in ready && !it.hasThrowable && !it.isSkipped) runCatching {
-                        if (currentPlugin()?.getObjectFieldOrNull("shortcutViewLayoutController") !== it.thisObject) {
-                            return@runCatching
+                    if (connected() && !it.hasThrowable && !it.isSkipped) runCatching {
+                        if (currentPlugin()?.getObjectFieldOrNull(LAYOUT_FIELD) === it.thisObject) {
+                            update(it.thisObject, it.args[1] as? ImageView)
                         }
-                        update(it.thisObject, it.args[1] as? ImageView)
                     }.onFailure { error -> debugCallbackError("MIUI shortcut data", error) }
                 }
                 plugin.javaClass.getDeclaredMethod("inflateShortcutViews").createAfterHook {
-                    if (active && loader in ready && !it.hasThrowable && !it.isSkipped) runCatching {
-                        if (currentPlugin() !== it.thisObject) return@runCatching
-                        it.thisObject.getObjectFieldOrNull("shortcutViewLayoutController")?.let { layout -> update(layout) }
+                    if (connected() && !it.hasThrowable && !it.isSkipped) runCatching {
+                        if (currentPlugin() === it.thisObject) {
+                            it.thisObject.getObjectFieldOrNull(LAYOUT_FIELD)?.let { layout -> update(layout) }
+                        }
                     }.onFailure { error -> debugCallbackError("MIUI shortcut inflation", error) }
                 }
                 ready.add(loader)
             }
             if (loader !in ready) return
-            plugin.getObjectFieldOrNull("shortcutViewLayoutController")?.let { update(it) }
+            plugin.getObjectFieldOrNull(LAYOUT_FIELD)?.let { update(it) }
         }
 
         visibility.createAfterHook {
-            if (!active || it.hasThrowable || it.isSkipped) return@createAfterHook
-            if (host?.get() !== it.thisObject) {
-                host = WeakReference(it.thisObject)
-                putHotReloadRuntimeState(MIUI_HOST, host)
+            if (active && !it.hasThrowable && !it.isSkipped) {
+                if (host?.get() !== it.thisObject) {
+                    host = WeakReference(it.thisObject)
+                    putHotReloadRuntimeState(MIUI_HOST, host)
+                }
+                runCatching { currentPlugin()?.let(::connect) }
+                    .onFailure { error -> debugCallbackError("MIUI shortcut plugin", error) }
             }
-            runCatching { currentPlugin()?.let(::connect) }
-                .onFailure { error -> debugCallbackError("MIUI shortcut plugin", error) }
         }
         controller.getDeclaredMethod("onPluginUnloaded", findClass("com.android.systemui.plugins.Plugin"),
             findClass("com.android.systemui.plugins.PluginLifecycleManager")).createAfterHook {
@@ -209,8 +218,9 @@ object LockscreenShortcutsOS4 : BaseHook() {
         if (leftMode == 2) {
             findClass("com.android.systemui.controlcenter.policy.MiuiFlashlightControllerImpl")
                 .getDeclaredMethod("dispatchListeners", Int::class.java, Boolean::class.java).createAfterHook {
-                    val button = left ?: return@createAfterHook
-                    button.icon.post { if (active && left === button) runCatching { button.refreshTorch() } }
+                    left?.let { button ->
+                        button.icon.post { if (active && left === button) runCatching { button.refreshTorch() } }
+                    }
                 }
         }
     }
@@ -231,66 +241,17 @@ object LockscreenShortcutsOS4 : BaseHook() {
         var active = true
         if (leftMode == 1 || hideRight) {
             image.getDeclaredMethod("setVisibility", Int::class.javaPrimitiveType).createBeforeHook {
-                if (active && ((leftMode == 1 && it.thisObject === left.get()) ||
-                        (hideRight && it.thisObject === right.get()))) it.args[0] = View.GONE
+                val hideLeftIcon = leftMode == 1 && it.thisObject === left.get()
+                val hideRightIcon = hideRight && it.thisObject === right.get()
+                if (active && (hideLeftIcon || hideRightIcon)) it.args[0] = View.GONE
             }
         }
-        var updateFlashlight: ((ImageView) -> Unit)? = null
-        if (leftMode == 2) {
-            // Optional. A renamed flashlight controller must not break the right shortcut.
-            runCatching {
-                val dispatch = findClass("com.android.systemui.controlcenter.policy.MiuiFlashlightControllerImpl")
-                    .getDeclaredMethod("dispatchListeners", Int::class.javaPrimitiveType, Boolean::class.javaPrimitiveType)
-                val iconBind = findClass("com.android.systemui.common.ui.binder.IconViewBinder")
-                    .getDeclaredMethod("bind", findClass("com.android.systemui.common.shared.model.Icon"),
-                        ImageView::class.java)
-                var pressed = false
-                val touch = View.OnTouchListener { v, event ->
-                    if (!active || v !== left.get()) return@OnTouchListener false
-                    when (event.actionMasked) {
-                        MotionEvent.ACTION_DOWN -> pressed = true
-                        MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> pressed = false
-                        MotionEvent.ACTION_MOVE -> if (event.x < 0 || event.y < 0 ||
-                            event.x >= v.width || event.y >= v.height) pressed = false
-                        MotionEvent.ACTION_UP -> {
-                            if (pressed && event.eventTime - event.downTime >= ViewConfiguration.getLongPressTimeout()) {
-                                runCatching {
-                                    val torch = MiuiStub.sysUIProvider.flashlightController
-                                    if (torch.isAvailable() || torch.isEnabled()) {
-                                        torch.toggleFlashlight()
-                                        v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                                    }
-                                }
-                            }
-                            pressed = false
-                        }
-                    }
-                    true
-                }
-                fun refresh(button: ImageView) {
-                    if (!active || button !== left.get()) return
-                    runCatching {
-                        val torch = MiuiStub.sysUIProvider.flashlightController
-                        val icon = if (torch.isEnabled()) R.drawable.ic_flashlight_on_filled
-                            else R.drawable.ic_flashlight_off_filled
-                        val drawable = AppsTool.getModuleRes(button.context).getDrawable(icon, button.context.theme)
-                        button.setImageDrawable(drawable)
-                        button.setOnTouchListener(touch)
-                    }
-                }
-                iconBind.createAfterHook { param ->
-                    val button = left.get() ?: return@createAfterHook
-                    if (param.args[1] === button) button.post { refresh(button) }
-                }
-                dispatch.createAfterHook {
-                    left.get()?.let { button -> button.post { refresh(button) } }
-                }
-                updateFlashlight = ::refresh
-            }
-        }
-        bind.createAfterHook { param ->
-            if (!active) return@createAfterHook
-            val owner = param.thisObject
+        // 原生手电筒的控制器在不同版本可能更名，单独处理以保留右侧相机设置。
+        val updateFlashlight = if (leftMode == 2) runCatching {
+            installStockFlashlight { if (active) left.get() else null }
+        }.getOrNull() else null
+
+        fun bindButtons(owner: Any) {
             if (hideRight) runCatching {
                 val button = readButton(rightHandle.get(owner))
                 right = WeakReference(button)
@@ -305,11 +266,78 @@ object LockscreenShortcutsOS4 : BaseHook() {
                 }
             }
         }
+        bind.createAfterHook { if (active) bindButtons(it.thisObject) }
         registerHotReloadCleanup {
             active = false
             if (updateFlashlight != null) left.get()?.let { button -> button.post { button.setOnTouchListener(null) } }
             left.clear()
             right.clear()
+        }
+    }
+
+    private fun installStockFlashlight(current: () -> ImageView?): (ImageView) -> Unit {
+        val dispatch = findClass("com.android.systemui.controlcenter.policy.MiuiFlashlightControllerImpl")
+            .getDeclaredMethod("dispatchListeners", Int::class.javaPrimitiveType, Boolean::class.javaPrimitiveType)
+        val iconBind = findClass("com.android.systemui.common.ui.binder.IconViewBinder")
+            .getDeclaredMethod("bind", findClass("com.android.systemui.common.shared.model.Icon"),
+                ImageView::class.java)
+        val touch = stockTouchListener(current)
+        fun refresh(button: ImageView) {
+            // 系统会重新绑定图标，旧视图的排队任务不能重新挂上触摸监听。
+            if (button !== current()) return
+            runCatching {
+                val torch = MiuiStub.sysUIProvider.flashlightController
+                val icon = if (torch.isEnabled()) R.drawable.ic_flashlight_on_filled
+                    else R.drawable.ic_flashlight_off_filled
+                val drawable = AppsTool.getModuleRes(button.context).getDrawable(icon, button.context.theme)
+                button.setImageDrawable(drawable)
+                button.setOnTouchListener(touch)
+            }
+        }
+        iconBind.createAfterHook { param ->
+            current()?.let { button ->
+                if (param.args[1] === button) button.post { refresh(button) }
+            }
+        }
+        dispatch.createAfterHook {
+            current()?.let { button -> button.post { refresh(button) } }
+        }
+        return ::refresh
+    }
+
+    private fun stockTouchListener(current: () -> ImageView?): View.OnTouchListener {
+        var pressed = false
+        return View.OnTouchListener { view, event ->
+            if (view !== current()) {
+                false
+            } else {
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> pressed = true
+                    MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> pressed = false
+                    MotionEvent.ACTION_MOVE -> {
+                        val outsideX = event.x < 0 || event.x >= view.width
+                        val outsideY = event.y < 0 || event.y >= view.height
+                        if (outsideX || outsideY) pressed = false
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        if (pressed && event.eventTime - event.downTime >= ViewConfiguration.getLongPressTimeout()) {
+                            toggleStockFlashlight(view)
+                        }
+                        pressed = false
+                    }
+                }
+                true
+            }
+        }
+    }
+
+    private fun toggleStockFlashlight(view: View) {
+        runCatching {
+            val torch = MiuiStub.sysUIProvider.flashlightController
+            if (torch.isAvailable() || torch.isEnabled()) {
+                torch.toggleFlashlight()
+                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            }
         }
     }
 }
