@@ -36,6 +36,7 @@ import com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper;
 
 import io.github.lingqiqi5211.ezhooktool.xposed.java.IMethodHook;
 
+import java.lang.ref.WeakReference;
 import java.text.SimpleDateFormat;
 import java.util.Calendar;
 import java.util.Locale;
@@ -51,7 +52,7 @@ public class SelectiveHideIconForAlarmClock extends BaseHook {
     private static final String STATE_ALARM_STATE = "SelectiveHideIconForAlarmClock.alarmState";
     private boolean lastAlarmState = false;
     private boolean os4;
-    private Object boundPolicy;
+    private WeakReference<Object> boundPolicy = new WeakReference<>(null);
     private long systemAlarmTime;
 
     @Override
@@ -82,9 +83,7 @@ public class SelectiveHideIconForAlarmClock extends BaseHook {
     private class ConstructorHook implements IMethodHook {
         @Override
         public void after(HookParam param) {
-            Context context = (Context) getObjectField(param.getThisObject(), "mContext");
-            Object policy = param.getThisObject();
-            setupPolicy(policy, context);
+            setupPolicy(param.getThisObject(), null);
         }
     }
 
@@ -92,22 +91,23 @@ public class SelectiveHideIconForAlarmClock extends BaseHook {
         @Override
         public void after(HookParam param) {
             Object policy = getObjectField(param.getThisObject(), "this$0");
-            if (os4 && policy != null && policy != boundPolicy) {
-                setupPolicy(policy, (Context) getObjectField(policy, "mContext"));
-            }
+            if (os4) setupPolicy(policy, null);
             lastAlarmState = os4 ? (boolean) param.getArgs()[0] : (boolean) getObjectField(policy, "mHasAlarm");
             putHotReloadRuntimeState(STATE_ALARM_STATE, lastAlarmState);
             updateAlarmVisibility(policy, lastAlarmState);
         }
     }
 
-    private void setupPolicy(Object policy, Context context) {
-        if (policy == null || context == null || policy == boundPolicy) return;
+    private void setupPolicy(Object policy, Context restoredContext) {
+        // 监听器绑定到具体的策略实例。同一实例重复分发时不再读取上下文或注册监听。
+        if (policy == null || boundPolicy.refersTo(policy)) return;
+        Context context = restoredContext != null ? restoredContext : (Context) getObjectField(policy, "mContext");
+        if (context == null) return;
         initAlarmTime(policy, context);
         if (os4) refreshSystemAlarm(context);
         registerAlarmObserver(policy, context);
         registerTimeReceiver(policy, context);
-        boundPolicy = policy;
+        boundPolicy = new WeakReference<>(policy);
         putHotReloadRuntimeState(STATE_POLICY, policy);
         putHotReloadRuntimeState(STATE_CONTEXT, context);
         if (os4) XposedLog.d(TAG, getPackageName(), "已注册限时闹钟监听");
