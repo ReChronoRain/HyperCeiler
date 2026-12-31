@@ -39,7 +39,7 @@ public class VariousSystemApps extends BaseLoad {
     public void onPackageLoaded() {
         mPackageName = getPackageName();
         isMiuiApps = mPackageName.startsWith("com.miui") || mPackageName.startsWith("com.xiaomi") || miuiDialogCustomApps.contains(mPackageName);
-        initHook(new DialogCustom(), isMiuiDialogCustom());
+        initHook(new DialogCustom(), isMiuiDialogCustom() || (isMiuiApps && DialogCustom.hasCustomBackground()));
         initHook(new MiuiAppNoOverScroll(), isMiuiOverScrollApps());
         initHook(new CollapseMiuiTitle(), isCollapseMiuiTitleApps());
     }
