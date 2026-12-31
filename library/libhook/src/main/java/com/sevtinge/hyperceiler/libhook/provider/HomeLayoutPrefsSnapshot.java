@@ -337,6 +337,11 @@ public final class HomeLayoutPrefsSnapshot {
         return true;
     }
 
+    private static final class TitlePackage {
+        static final java.util.regex.Pattern NAME =
+            java.util.regex.Pattern.compile("[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)+");
+    }
+
     /** Existing AppEditManager records are package + ฿ + title + ฿ + random suffix. */
     public static String[][] customTitles(String packet) {
         if (packet == null) return new String[0][];
@@ -346,13 +351,13 @@ public final class HomeLayoutPrefsSnapshot {
             int first = record.indexOf('฿'), last = record.lastIndexOf('฿');
             if (first < 1 || last <= first) continue;
             String pkg = record.substring(0, first), label = record.substring(first + 1, last);
-            if (pkg.length() > 255 || !pkg.matches("[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)+")
+            if (pkg.length() > 255 || !TitlePackage.NAME.matcher(pkg).matches()
                 || label.isEmpty() || label.length() > 512 || !validTitle(label)) continue;
             if (names.containsKey(pkg)) continue;
             if (units + pkg.length() + label.length() > 32768) break;
             units += pkg.length() + label.length(); names.put(pkg, label);
         }
-        String[][] result = new String[names.size()][2]; int index = 0;
+        String[][] result = new String[names.size()][]; int index = 0;
         for (var entry : names.entrySet()) result[index++] = new String[]{entry.getKey(), entry.getValue()};
         return result;
     }
