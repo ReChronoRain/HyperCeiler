@@ -37,8 +37,10 @@ import com.sevtinge.hyperceiler.model.data.AppData;
 import com.sevtinge.hyperceiler.common.log.AndroidLog;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Author by 焕晨HChen
@@ -220,28 +222,35 @@ public class PackagesUtils {
         mainIntent.setType("*/*");
         List<ResolveInfo> packs4 = pm.queryIntentActivities(mainIntent, PackageManager.MATCH_ALL);
 
-        packs.addAll(packs2);
-        packs.addAll(packs3);
-        packs.addAll(packs4);
+        // 有些应用只接收多文件分享。选择页须保留这些应用，才能撤销隐藏。
+        Intent multiple = new Intent(Intent.ACTION_SEND_MULTIPLE).setType("*/*");
+        multiple.putExtra("HyperCeiler", true);
+        List<ResolveInfo> batch = pm.queryIntentActivities(multiple, PackageManager.MATCH_ALL);
 
-        for (ResolveInfo pack : packs) {
+        // 包管理器可能返回只读列表，同一应用也可能匹配多个入口。
+        Set<String> seen = new HashSet<>();
+        collectTargets(pm, packs, seen, appInfoList);
+        collectTargets(pm, packs2, seen, appInfoList);
+        collectTargets(pm, packs3, seen, appInfoList);
+        collectTargets(pm, packs4, seen, appInfoList);
+        collectTargets(pm, batch, seen, appInfoList);
+        return appInfoList;
+    }
+
+    private static void collectTargets(PackageManager pm, List<ResolveInfo> results,
+                                       Set<String> seen, List<AppData> targets) {
+        for (ResolveInfo match : results) {
+            if (match == null || match.activityInfo == null || match.activityInfo.applicationInfo == null) continue;
+            String pkg = match.activityInfo.applicationInfo.packageName;
+            if (pkg == null || !seen.add(pkg)) continue;
             try {
-                boolean exists = false;
-                for (AppData openWithApp : appInfoList) {
-                    if (openWithApp.packageName.equals(pack.activityInfo.applicationInfo.packageName)) {
-                        exists = true;
-                        break;
-                    }
-                }
-                if (exists) {
-                    continue;
-                }
-                appInfoList.add(addAppData(pack, pm));
+                targets.add(addAppData(match, pm));
             } catch (Throwable e) {
-                AndroidLog.e(TAG, "Failed to get open way!", e);
+                // 同包其他入口可能仍有可用的名称和图标。
+                seen.remove(pkg);
+                AndroidLog.e(TAG, "读取候选应用信息失败", e);
             }
         }
-        return appInfoList;
     }
 
     /**
