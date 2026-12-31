@@ -348,7 +348,7 @@
     <string name="link_open_mode_mi">小米瀏覽器</string>
     <string name="app_sort_running">預設排序</string>
     <string name="app_sort_name">應用程式名稱</string>
-    <string name="app_sort_frequency">使用頻率</string>
+    <string name="app_sort_frequency">最近使用時間</string>
     <string name="app_sort_storage">儲存空間佔用</string>
     <string name="app_sort_install">安裝時間</string>
     <string name="array_pa_blur_official">官方預設糢糊效果</string>
@@ -1359,6 +1359,7 @@
     <string name="quicksearchbox">全域搜尋</string>
     <!--App vault-->
     <string name="personal_assistant">智慧助理</string>
+    <string name="personal_assistant_local_widget_picker">解除小工具白名單限制</string>
     <string name="personal_assistant_unlock_widget_count_limit">解鎖小工具數量限制</string>
     <string name="personal_assistant_disable_lite_version">停用精簡版</string>
     <string name="personal_assistant_widget_widget_blur_opt">優化小工具模糊</string>
@@ -1505,6 +1506,7 @@
     <string name="trustservice_disable_mrm_desc">實驗性功能。您不得在違反當地或國家法律的情況下使用此功能。</string>
     <!--Weather-->
     <string name="weather">天氣</string>
+    <string name="weather_runtime_tips">變更後請重新啟動天氣應用程式。天氣也會根據裝置效能選擇動畫等級。只有部分天氣版本支援卡片樣式與進階材質。</string>
     <string name="weather_device_level_title">動畫等級</string>
     <string name="weather_device_level_title_low">低</string>
     <string name="weather_device_level_title_middle">中</string>

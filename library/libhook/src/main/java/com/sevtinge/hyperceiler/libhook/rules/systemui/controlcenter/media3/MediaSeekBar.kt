@@ -35,6 +35,7 @@ import com.sevtinge.hyperceiler.common.utils.PrefsBridge
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
 import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.media3.CustomBackground.isIsland
 import com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.Hardware.isDarkMode
+import com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreHyperOSVersion
 import com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreAndroidVersion
 import com.sevtinge.hyperceiler.libhook.utils.api.DisplayUtils.dp2px
 import com.sevtinge.hyperceiler.libhook.utils.api.dp
@@ -52,6 +53,8 @@ import com.sevtinge.hyperceiler.libhook.utils.hookapi.systemui.controlcenter.pro
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.systemui.controlcenter.progress.ThumbStyle
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.tool.getIdByName
 import io.github.lingqiqi5211.ezhooktool.xposed.EzXposed.appContext
+import io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam
+import io.github.lingqiqi5211.ezhooktool.xposed.java.IMethodHook
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.afterHookConstructor
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.afterHookMethod
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.beforeHookMethod
@@ -194,6 +197,18 @@ object MediaSeekBar : BaseHook() {
 
     private fun initNcDefaultProgressWidth() {
         if (hyperProgressSeekBar == null) return
+        // 部分澎湃 OS 4 固件内联了卡片构造方法，改在控制器完成绑定后更新高度。
+        val track = if (isMoreHyperOSVersion(4f)) {
+            MediaTrackHeight.probe(miuiMediaViewControllerImpl) { current, attached -> current === attached }
+        } else null
+        if (track != null && hookMethod(track.attach, object : IMethodHook {
+            override fun after(param: HookParam) {
+                if (!param.hasThrowable && !param.isSkipped) {
+                    track.apply(param.thisObject, param.args[0], ncProgressThickness)
+                }
+            }
+        }) != null) return
+
         mediaViewHolderNew?.afterHookConstructor {
             val seekBar = it.thisObject.getObjectFieldOrNullAs<SeekBar>("seekBar") ?: return@afterHookConstructor
             if (hyperProgressSeekBar?.isInstance(seekBar) != true) return@afterHookConstructor
@@ -201,7 +216,7 @@ object MediaSeekBar : BaseHook() {
         }
     }
 
-    private fun initNcCustomSeekBar() {
+    private fun initNcLegacyProgress() {
         mediaViewHolderNew?.afterHookConstructor {
             getOrCreateRealSeekBar(it.thisObject, false)
         }
@@ -242,8 +257,19 @@ object MediaSeekBar : BaseHook() {
                 it.result = null
             }
         }
+    }
 
-        val controllerClass = miuiMediaViewControllerImpl ?: return
+    private fun initNcCustomSeekBar() {
+        val controllerClass = miuiMediaViewControllerImpl
+        val bridge = if (isMoreHyperOSVersion(4f)) {
+            // 相等的渲染值可能来自已解绑的卡片，只接受当前实例。
+            MediaRenderBridge.probe(controllerClass, { current, incoming -> current === incoming }) { holder, create ->
+                if (create) getOrCreateRealSeekBar(holder, false)
+                else holder.getAdditionalInstanceField(KEY_REAL_SEEKBAR) as? SeekBar
+            }
+        } else null
+        if (bridge == null) initNcLegacyProgress()
+        if (controllerClass == null) return
 
         val fldEnableFullAod = findClassIfExists(
             "com.android.systemui.statusbar.notification.fullaod.NotifiFullAodController"
@@ -251,7 +277,32 @@ object MediaSeekBar : BaseHook() {
         val metLazyGet = findClassIfExists("dagger.Lazy")
             ?.declaredMethods?.firstOrNull { it.name == "get" }
 
-        controllerClass.apply {
+        // 系统绑定时会先更新息屏状态与颜色，此时原生监听器尚未就绪，只读已有进度条。
+        fun currentBar(holder: Any): SeekBar? = if (bridge == null) {
+            getOrCreateRealSeekBar(holder, false)
+        } else {
+            holder.getAdditionalInstanceField(KEY_REAL_SEEKBAR) as? SeekBar
+        }
+
+        fun applyColor(owner: Any, holder: Any, seekBar: SeekBar) {
+            val controller = owner.getObjectFieldOrNull("fullAodController")
+                ?.let { metLazyGet?.invoke(it) }
+            val enableFullAod = fldEnableFullAod?.get(controller) == true
+            val isDark = enableFullAod || isDarkMode() || (ncBackgroundStyle == 0 && ncAlwaysDark)
+            val mediaColor = if (ncProgressColorFromMedia) {
+                CustomBackgroundOS4.seekBarColor(holder)
+                    ?: AmbientLightOS4.seekBarColor(holder, isDark)
+            } else {
+                null
+            }
+            val color = mediaColor ?: if (isDark) Color.WHITE else Color.BLACK
+            if (!applySeekBarColor(holder, color, false)) {
+                seekBar.progressTintList = ColorStateList.valueOf(color)
+            }
+            XposedLog.d(TAG, lpparam.packageName, "updateForegroundColors: isDark=$isDark (fullAod=$enableFullAod, alwaysDark=$ncAlwaysDark, mediaColor=$mediaColor)")
+        }
+
+        if (bridge == null) controllerClass.apply {
             afterHookMethod("detach") { param ->
                 val holder = param.thisObject.getObjectFieldOrNull("holder") ?: return@afterHookMethod
                 getOrCreateRealSeekBar(holder, false)?.setOnSeekBarChangeListener(null)
@@ -262,33 +313,46 @@ object MediaSeekBar : BaseHook() {
                 val seekBarViewModel = param.thisObject.getObjectFieldOrNull("seekBarViewModel") ?: return@afterHookMethod
                 bindSeekBarListener(holder, seekBarViewModel, false)
             }
+        }
 
+        controllerClass.apply {
             afterHookMethod("onFullAodStateChanged") { param ->
                 val holder = param.thisObject.getObjectFieldOrNull("holder") ?: return@afterHookMethod
                 val toFullAod = param.args[0] as Boolean
-                getOrCreateRealSeekBar(holder, false)?.visibility = if (toFullAod) View.GONE else View.VISIBLE
+                currentBar(holder)?.visibility = if (toFullAod) View.GONE else View.VISIBLE
             }
 
             afterHookMethod("updateForegroundColors") { param ->
-                val holder = param.thisObject.getObjectFieldOrNull("holder") ?: return@afterHookMethod
-                val controller = param.thisObject.getObjectFieldOrNull("fullAodController")
-                    ?.let { metLazyGet?.invoke(it) }
-                val enableFullAod = fldEnableFullAod?.get(controller) == true
-                val isDark = enableFullAod || isDarkMode() || (ncBackgroundStyle == 0 && ncAlwaysDark)
-                val seekBar = getOrCreateRealSeekBar(holder, false) ?: return@afterHookMethod
-                val mediaColor = if (ncProgressColorFromMedia) {
-                    CustomBackgroundOS4.seekBarColor(holder)
-                        ?: AmbientLightOS4.seekBarColor(holder, isDark)
-                } else {
-                    null
-                }
-                val fallbackColor = if (isDark) Color.WHITE else Color.BLACK
-                if (!applySeekBarColor(holder, mediaColor ?: fallbackColor, false)) {
-                    seekBar.progressTintList = ColorStateList.valueOf(mediaColor ?: fallbackColor)
-                }
-                XposedLog.d(TAG, lpparam.packageName, "updateForegroundColors: isDark=$isDark (fullAod=$enableFullAod, alwaysDark=$ncAlwaysDark, mediaColor=$mediaColor)")
+                val owner = param.thisObjectOrNull
+                val holder = owner?.getObjectFieldOrNull("holder")
+                if (holder != null) currentBar(holder)?.let { applyColor(owner, holder, it) }
             }
         }
+
+        if (bridge == null) return
+        // 最后注册唯一能创建替换控件的回调，前两步失败时保留系统进度条。
+        checkNotNull(hookMethod(bridge.render, object : IMethodHook {
+            override fun after(param: HookParam) {
+                if (!param.hasThrowable && !param.isSkipped) {
+                    bridge.rendered(param.thisObject, param.args[0])
+                }
+            }
+        }))
+        checkNotNull(hookMethod(bridge.detach, object : IMethodHook {
+            override fun before(param: HookParam) {
+                bridge.detaching(param.thisObject)
+            }
+        }))
+        checkNotNull(hookMethod(bridge.attach, object : IMethodHook {
+            override fun after(param: HookParam) {
+                if (param.hasThrowable || param.isSkipped) return
+                val holder = param.args[0] ?: return
+                val owner = param.thisObjectOrNull ?: return
+                val bar = bridge.attached(owner, holder) ?: return
+                runCatching { applyColor(owner, holder, bar) }
+                    .onFailure { XposedLog.e(TAG, lpparam.packageName, "通知中心媒体进度条着色失败", it) }
+            }
+        }))
     }
 
     // ==================== 灵动岛 ====================

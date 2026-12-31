@@ -40,7 +40,7 @@ public final class HomeOS4AdaptationGate {
         "prefs_key_home_recent_vertical_task_view_card_size", "prefs_key_home_recent_text_size",
         "prefs_key_home_recent_text_color", "prefs_key_home_recent_freeform_background_color");
     private static final Set<String> ADAPTED_OTHER_KEYS = Set.of(
-        "prefs_key_home_other_share_apk_native",
+        "prefs_key_home_other_share_apk_native", "prefs_key_home_other_high_models",
         "prefs_key_home_folder_auto_close", "prefs_key_home_other_home_mode", "prefs_key_home_widget_allow_moved_to_minus_one_screen",
         "prefs_key_home_other_all_hide_app_activity",
         "prefs_key_home_other_shortcut_remove_restrictions", "prefs_key_home_other_allow_share_apk", "prefs_key_home_other_tasks_shortcut_menu", "prefs_key_home_other_freeform_shortcut_menu",

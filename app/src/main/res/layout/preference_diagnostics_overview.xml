@@ -18,13 +18,14 @@
                 <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
                     android:layout_weight="1" android:orientation="vertical" android:layout_marginStart="12dp"
                     android:layout_marginEnd="8dp">
+                    <!-- 子设置页未定义日志页的文字颜色属性，概览直接使用随深色模式切换的颜色资源。 -->
                     <TextView android:id="@android:id/title" android:layout_width="match_parent" android:layout_height="wrap_content"
                         android:text="@string/hook_diagnostics_overview" android:textSize="18sp"
                         android:fontFamily="@string/miuix_font_style_misans_demibold_font_family"
-                        android:textColor="?itemViewTitleTextColor" android:accessibilityHeading="true" android:includeFontPadding="false" />
+                        android:textColor="@color/diagnostic_title" android:accessibilityHeading="true" android:includeFontPadding="false" />
                     <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
                         android:text="@string/hook_diagnostics_scope" android:textSize="12sp" android:layout_marginTop="3dp"
-                        android:textColor="?itemViewSummaryTextColor" android:includeFontPadding="false" />
+                        android:textColor="@color/diagnostic_summary" android:includeFontPadding="false" />
                 </LinearLayout>
                 <TextView android:id="@+id/diagnostic_overview_badge" android:layout_width="wrap_content" android:layout_height="wrap_content"
                     android:maxWidth="96dp" android:textSize="11sp" android:paddingHorizontal="10dp" android:paddingVertical="5dp"
@@ -68,7 +69,7 @@
             </LinearLayout>
             <TextView android:id="@android:id/summary" android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:layout_marginTop="16dp" android:padding="12dp" android:textSize="12sp" android:lineSpacingExtra="2dp"
-                android:includeFontPadding="false" android:textColor="?itemViewSummaryTextColor"
+                android:includeFontPadding="false" android:textColor="@color/diagnostic_summary"
                 android:background="@drawable/bg_diagnostic_note" />
         </LinearLayout>
     </fan.cardview.HyperCardView>

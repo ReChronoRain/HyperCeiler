@@ -32,6 +32,7 @@ import androidx.preference.SwitchPreference;
 import com.sevtinge.hyperceiler.core.R;
 import com.sevtinge.hyperceiler.dashboard.DashboardFragment;
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
+import com.sevtinge.hyperceiler.common.utils.PrefsDataStore;
 import com.sevtinge.hyperceiler.libhook.rules.home.recent.HomeRecentsHapticOS4;
 import com.sevtinge.hyperceiler.sub.SubPickerActivity;
 
@@ -58,6 +59,33 @@ public class HomeRecentSettings extends DashboardFragment {
     @Override
     public int getPreferenceScreenResId() {
         return R.xml.home_recent;
+    }
+
+    /**
+     * 澎湃 OS 4 最近任务页的开关默认关闭。初始化时框架还会用相反的默认值判断是否需要保存。
+     * 仅在加载本页期间统一缺省读数，避免尚未设置的开关被写入，退出或异常时恢复原存储。
+     */
+    @Override
+    public void setPreferencesFromResource(int resId, String rootKey) {
+        var manager = getPreferenceManager();
+        var store = manager.getPreferenceDataStore();
+        boolean standardStore = store != null && store.getClass() == PrefsDataStore.class;
+        if (resId != R.xml.home_recent || !isHyperOSVersion(4f) || !standardStore) {
+            super.setPreferencesFromResource(resId, rootKey);
+            return;
+        }
+
+        manager.setPreferenceDataStore(new PrefsDataStore() {
+            @Override
+            public boolean getBoolean(String key, boolean defValue) {
+                return super.getBoolean(key, false);
+            }
+        });
+        try {
+            super.setPreferencesFromResource(resId, rootKey);
+        } finally {
+            manager.setPreferenceDataStore(store);
+        }
     }
 
     @Override

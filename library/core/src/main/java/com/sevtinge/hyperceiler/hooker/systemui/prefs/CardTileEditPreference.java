@@ -19,7 +19,6 @@
 package com.sevtinge.hyperceiler.hooker.systemui.prefs;
 
 import android.content.Context;
-import android.text.TextUtils;
 import android.util.AttributeSet;
 import android.view.View;
 
@@ -41,20 +40,21 @@ import fan.preference.PreferenceStyle;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
 
 public class CardTileEditPreference extends Preference implements PreferenceStyle {
 
-    GridLayoutManager mCradLayoutManager;
+    private static final String CARD_TILES = "prefs_key_systemui_plugin_card_tiles";
+    private static final String PREFIX = "List_";
+    private final ItemTouchHelper dragHelper = new ItemTouchHelper(new ItemTouchHelperCallback());
     View mItemView;
     RecyclerView mCardTiles;
     RecyclerView mAddCardTiles;
     CardTileAdapter mCardTileAdapter;
     CardTileAddAdapter mAddCardTileAdapter;
-    List<String> mCardList = new ArrayList<>();
-    List<String> mCardData = new ArrayList<>();
-    List<String> mAddCardData = new ArrayList<>();
-    List<String> mDefaultCardData = new ArrayList<>(Arrays.asList("wifi", "cell"));
+    final List<String> mCardData = new ArrayList<>();
+    final List<String> mAddCardData = new ArrayList<>();
 
     public CardTileEditPreference(@NonNull Context context) {
         this(context, null);
@@ -73,6 +73,7 @@ public class CardTileEditPreference extends Preference implements PreferenceStyl
     @Override
     public void onBindViewHolder(@NonNull PreferenceViewHolder holder) {
         super.onBindViewHolder(holder);
+        dragHelper.attachToRecyclerView(null);
         mItemView = holder.itemView;
         mItemView.setClickable(false);
         mItemView.setFocusable(false);
@@ -103,8 +104,7 @@ public class CardTileEditPreference extends Preference implements PreferenceStyl
         createCardView(mCardTiles, mCardTileAdapter);
         createCardView(mAddCardTiles, mAddCardTileAdapter);
 
-        ItemTouchHelper itemTouchHelper = new ItemTouchHelper(new ItemTouchHelperCallback());
-        itemTouchHelper.attachToRecyclerView(mCardTiles);
+        dragHelper.attachToRecyclerView(mCardTiles);
 
         mCardTileAdapter.setOnDataChangeListener((changed, tile) -> onDataSetChanged(tile, true));
 
@@ -113,13 +113,18 @@ public class CardTileEditPreference extends Preference implements PreferenceStyl
     }
 
     @Override
+    public void onDetached() {
+        dragHelper.attachToRecyclerView(null);
+        super.onDetached();
+    }
+
+    @Override
     public void onDependencyChanged(@NonNull Preference dependency, boolean disableDependent) {
         setVisibility(!disableDependent);
     }
 
     private void createCardView(RecyclerView cardView, RecyclerView.Adapter adapter) {
-        mCradLayoutManager = new GridLayoutManager(getContext(), 2);
-        cardView.setLayoutManager(mCradLayoutManager);
+        cardView.setLayoutManager(new GridLayoutManager(getContext(), 2));
         cardView.setAdapter(adapter);
         cardView.setNestedScrollingEnabled(false);
     }
@@ -130,35 +135,28 @@ public class CardTileEditPreference extends Preference implements PreferenceStyl
         }
     }
 
-    private List<String> getTileList() {
-        String str = PrefsBridge.getString("prefs_key_systemui_plugin_card_tiles", "").replace("List_", "");
-        return TextUtils.isEmpty(str) ? new ArrayList<>() : Arrays.asList(str.split("\\|"));
-    }
-
     private void initCardData() {
-        String[] cardTileList = getContext().getResources().getStringArray(R.array.card_tile_list);
-        mCardList = Arrays.asList(cardTileList);
-        List<String> tiles = getTileList();
-        if (!PrefsBridge.getString("prefs_key_systemui_plugin_card_tiles", "").isEmpty()) {
-            mCardData.clear();
-            mCardData.addAll(tiles);
+        // 从同一份配置重建两个列表。“List_”表示用户已清空选择，不能恢复为默认两项。
+        String saved = PrefsBridge.getString(CARD_TILES, "");
+        mCardData.clear();
+        if (saved == null || saved.isEmpty()) {
+            Collections.addAll(mCardData, "wifi", "cell");
         } else {
-            mCardData.addAll(mDefaultCardData);
+            String body = saved.startsWith(PREFIX) ? saved.substring(PREFIX.length()) : saved;
+            LinkedHashSet<String> selected = new LinkedHashSet<>(Arrays.asList(body.split("\\|")));
+            selected.remove("");
+            mCardData.addAll(selected);
         }
-        if (mAddCardData.isEmpty()) {
-            mAddCardData.addAll(mCardList);
-        }
+        mAddCardData.clear();
+        Collections.addAll(mAddCardData, getContext().getResources().getStringArray(R.array.card_tile_list));
         mAddCardData.removeAll(mCardData);
     }
 
-    private void onDataSetChanged(String tile, boolean isAdd) {
-        if (isAdd) {
-            mCardData.remove(tile);
-            mAddCardData.add(tile);
-        } else {
-            mCardData.add(tile);
-            mAddCardData.remove(tile);
-        }
+    private void onDataSetChanged(String tile, boolean remove) {
+        List<String> from = remove ? mCardData : mAddCardData;
+        List<String> to = remove ? mAddCardData : mCardData;
+        if (to.contains(tile) || !from.remove(tile)) return;
+        to.add(tile);
         saveList();
         mAddCardTileAdapter.notifyDataSetChanged();
         mCardTileAdapter.notifyDataSetChanged();
@@ -169,8 +167,7 @@ public class CardTileEditPreference extends Preference implements PreferenceStyl
         for (String tile : mCardData) {
             builder.append(tile).append("|");
         }
-        String mCardStyleTiles = "List_" + builder;
-        PrefsBridge.putByApp("prefs_key_systemui_plugin_card_tiles", mCardStyleTiles);
+        PrefsBridge.putByApp(CARD_TILES, PREFIX + builder);
     }
 
     public class ItemTouchHelperCallback extends ItemTouchHelper.Callback {
@@ -186,19 +183,14 @@ public class CardTileEditPreference extends Preference implements PreferenceStyl
         public boolean onMove(@NonNull RecyclerView recyclerView, @NonNull RecyclerView.ViewHolder source, @NonNull RecyclerView.ViewHolder target) {
             int fromPosition = source.getBindingAdapterPosition();
             int toPosition = target.getBindingAdapterPosition();
-            if (fromPosition < toPosition) {
-                //分别把中间所有的item的位置重新交换
-                for (int i = fromPosition; i < toPosition; i++) {
-                    Collections.swap(mCardData, i, i + 1);
-                }
-            } else {
-                for (int i = fromPosition; i > toPosition; i--) {
-                    Collections.swap(mCardData, i, i - 1);
-                }
+            if (recyclerView != mCardTiles || recyclerView.getAdapter() != mCardTileAdapter
+                || fromPosition < 0 || fromPosition >= mCardData.size()
+                || toPosition < 0 || toPosition >= mCardData.size() || fromPosition == toPosition) {
+                return false;
             }
-            recyclerView.getAdapter().notifyItemMoved(fromPosition, toPosition);
+            mCardData.add(toPosition, mCardData.remove(fromPosition));
+            mCardTileAdapter.notifyItemMoved(fromPosition, toPosition);
             saveList();
-            //返回true表示执行拖动
             return true;
         }
 

@@ -69,6 +69,10 @@ object StatusBarClockNew : BaseHook() {
     private val ssRegex by lazy { Regex("(ss|s)") }
 
     private val secondsFrameCallback = SecondsFrameCallback()
+    private val headerSize = HeaderClockSizeOS4 { controller ->
+        val context = controller.javaClass.getField("context").get(controller) as Context
+        context.resources.displayMetrics.density
+    }
 
     private val updateTimeMethodCache = ConcurrentHashMap<Class<*>, Method>()
     private val clockEntryNameCache = ConcurrentHashMap<Int, String>()
@@ -141,6 +145,7 @@ object StatusBarClockNew : BaseHook() {
     @Volatile private var pClockRightMargin: Int = 0
     @Volatile private var pClockVerticalOffset: Int = 12
     @Volatile private var clockAlign: Int = 0
+    private val clockLineAlignment = ClockLineAlignment()
 
     // 时钟格式
     @Volatile private var getFormatS: String = "HH:mm"
@@ -224,6 +229,7 @@ object StatusBarClockNew : BaseHook() {
         reloadPrefs()
         val mainLooper = Looper.getMainLooper() ?: return@OnSharedPreferenceChangeListener
         val applyAll = Runnable {
+            headerSize.refresh(clockSizeB)
             lastMainFormatSec = Long.MIN_VALUE
             mainFormatCache.clear()
             minuteTemplateCache.clear()
@@ -253,8 +259,29 @@ object StatusBarClockNew : BaseHook() {
         setMiuiClockStyle(name, textView)
     }
 
+    private fun hookHeaderSize() {
+        val name = "com.android.systemui.controlcenter.shade.NotificationHeaderExpandController"
+        val owner = loadClassOrNull(name, lpparam.classLoader) ?: return
+        val callback = loadClassOrNull("$name\$configurationControllerCallback\$1", lpparam.classLoader)
+            ?: return
+        val config = callback.declaredMethods.filter { it.name == "onConfigChanged" && it.parameterCount == 1 }
+        if (config.isEmpty()) return
+        config.createAfterHooks { param ->
+            val controller = param.thisObject.getObjectFieldOrNull("this\$0")
+            if (controller != null && owner.isInstance(controller)) {
+                headerSize.track(controller, clockSizeB)
+            }
+        }
+        owner.declaredConstructors.forEach { constructor ->
+            constructor.createAfterHook { param ->
+                param.thisObject?.let { headerSize.track(it, clockSizeB) }
+            }
+        }
+    }
+
     override fun init() {
         reloadPrefs()
+        if (isMoreHyperOSVersion(4f)) runCatching { hookHeaderSize() }
         runCatching {
             PrefsBridge.getSharedPreferences()?.registerOnSharedPreferenceChangeListener(prefChangeListener)
         }
@@ -262,6 +289,7 @@ object StatusBarClockNew : BaseHook() {
             runCatching {
                 PrefsBridge.getSharedPreferences()?.unregisterOnSharedPreferenceChangeListener(prefChangeListener)
             }
+            headerSize.clear()
             secondsFrameCallback.dispose()
             allClockViews.clear()
             lastMainFormatSec = Long.MIN_VALUE
@@ -533,7 +561,6 @@ object StatusBarClockNew : BaseHook() {
 
         val expectedTextSize = when {
             clockSizeS != 12 && name == "clock" -> clockSizeS.toFloat()
-            // TODO：通知中心大时钟无法调整字体大小，待排查
             clockSizeB != 50 && name == "big_time" -> clockSizeB.toFloat()
             clockSizeN != 12 && isSmallDate -> clockSizeN.toFloat()
             clockSizeP != 12 && name == "pad_clock" -> clockSizeP.toFloat()
@@ -599,7 +626,9 @@ object StatusBarClockNew : BaseHook() {
             }
         }
 
-        if (expectedAlign != null && text.textAlignment != expectedAlign) {
+        if (name == "clock" && isMoreHyperOSVersion(4f)) {
+            clockLineAlignment.apply(text, expectedAlign)
+        } else if (expectedAlign != null && text.textAlignment != expectedAlign) {
             text.textAlignment = expectedAlign
         }
 
@@ -633,6 +662,22 @@ object StatusBarClockNew : BaseHook() {
         }
     }
 
+    private fun findCalendarFormat(calendarClass: Class<*>): Method? {
+        fun find(patternType: Class<*>) = findMethodInHierarchy(
+            calendarClass,
+            "format",
+            Context::class.java,
+            StringBuilder::class.java,
+            patternType
+        )
+
+        // 澎湃 OS 4 的日历可用 CharSequence 接收格式串。按实际声明查找后复用已有缓存。
+        if (isMoreHyperOSVersion(4f)) {
+            find(CharSequence::class.java)?.let { return it }
+        }
+        return find(StringBuilder::class.java)
+    }
+
     private fun setMiuiClockFormat(context: Context?, name: String, textV: TextView?) {
         if (context == null || textV == null) return
 
@@ -646,13 +691,7 @@ object StatusBarClockNew : BaseHook() {
             val calendar = controller.getObjectField("mCalendar") ?: return@runCatching null
             val calClass = calendar.javaClass
             val setTime = findMethodInHierarchy(calClass, "setTimeInMillis", Long::class.java)
-            val format = findMethodInHierarchy(
-                calClass,
-                "format",
-                Context::class.java,
-                StringBuilder::class.java,
-                StringBuilder::class.java
-            )
+            val format = findCalendarFormat(calClass)
             val cd = CachedClockData(
                 WeakReference(controller),
                 WeakReference(calendar),

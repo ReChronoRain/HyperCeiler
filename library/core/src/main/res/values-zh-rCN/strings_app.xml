@@ -366,7 +366,7 @@
     <string name="link_open_mode_mi">小米浏览器</string>
     <string name="app_sort_running">默认排序</string>
     <string name="app_sort_name">应用名称</string>
-    <string name="app_sort_frequency">使用频率</string>
+    <string name="app_sort_frequency">最近使用时间</string>
     <string name="app_sort_storage">存储占用</string>
     <string name="app_sort_install">安装时间</string>
     <string name="array_pa_blur_official">官方自带模糊</string>
@@ -1477,6 +1477,7 @@
     <string name="quicksearchbox">全局搜索</string>
     <!--智能助理-->
     <string name="personal_assistant">智能助理</string>
+    <string name="personal_assistant_local_widget_picker">解除小部件白名单限制</string>
     <string name="personal_assistant_unlock_widget_count_limit">解除小部件数量限制</string>
     <string name="personal_assistant_disable_lite_version">禁止使用精简版</string>
     <string name="personal_assistant_widget_widget_blur_opt">优化小部件背景模糊</string>
@@ -1643,6 +1644,7 @@
     <string name="trustservice_disable_mrm_desc">实验性功能，不得使用此功能进行违反当地及国家法律条文规定的行为</string>
     <!--天气-->
     <string name="weather">天气</string>
+    <string name="weather_runtime_tips">修改后请重启天气应用。天气还会根据设备算力选择动画等级。仅部分天气版本支持卡片样式和高级材质。</string>
     <string name="weather_device_level_title">动画等级</string>
     <string name="weather_device_level_title_low">低</string>
     <string name="weather_device_level_title_middle">中</string>

@@ -365,7 +365,7 @@ public class VersionCard extends FrameLayout implements View.OnClickListener {
         }
     }
 
-    public void refreshUpdateStatus(View actionBar, View bgEffectView) {
+    public void refreshUpdateStatus(@Nullable View actionBar, @Nullable View bgEffectView) {
         boolean needUpdate = false;
         String updateInfo = getUpdateInfo();
         if ((TextUtils.isEmpty(updateInfo)) == mNeedUpdate) {
@@ -396,7 +396,7 @@ public class VersionCard extends FrameLayout implements View.OnClickListener {
     public void performLogoAnimation(boolean z) {
         if (mNeedStartAnim && mNeedUpdate) {
             mUpdateText.setAccessibilityTraversalBefore(R.id.version_card_click_view);
-            mActionBar.setAccessibilityTraversalBefore(R.id.update_hint_text);
+            if (mActionBar != null) mActionBar.setAccessibilityTraversalBefore(R.id.update_hint_text);
             mNeedStartAnim = false;
             AnimatorSet animatorSet = new AnimatorSet();
             if (mScrollValue == 0) {
@@ -474,19 +474,21 @@ public class VersionCard extends FrameLayout implements View.OnClickListener {
         MiuiBlurUtils.clearBackgroundBlendConfig(view);
     }
 
-    public void setCardClickView(View view, View view2) {
-        mActionBar = view2;
-        mCardClickView = view;
-        view.setOnClickListener(this);
-        boolean needUpdate = !TextUtils.isEmpty(getUpdateInfo());
-        mNeedUpdate = needUpdate;
-        if (needUpdate) {
+    public void setCardClickView(View view, @Nullable View actionBar) {
+        mActionBar = actionBar;
+        if (mCardClickView != view) {
+            mCardClickView = view;
+            view.setOnClickListener(this);
+        }
+        // 独立页面不一定有标题栏。卡片自身的无障碍说明和更新入口仍然有效。
+        if (actionBar != null) {
+            actionBar.setAccessibilityTraversalBefore(mNeedUpdate ? R.id.update_hint_text : R.id.version_card_click_view);
+        }
+        if (mNeedUpdate) {
             mUpdateText.setAccessibilityTraversalBefore(R.id.version_card_click_view);
-            view2.setAccessibilityTraversalBefore(R.id.update_hint_text);
-            mCardClickView.setContentDescription(mVersionName + " , " + getContext().getString(R.string.app_version_update));
+            view.setContentDescription(mVersionName + " , " + getContext().getString(R.string.app_version_update));
         } else {
-            view2.setAccessibilityTraversalBefore(R.id.version_card_click_view);
-            mCardClickView.setContentDescription(mVersionName);
+            view.setContentDescription(mVersionName);
         }
     }
 

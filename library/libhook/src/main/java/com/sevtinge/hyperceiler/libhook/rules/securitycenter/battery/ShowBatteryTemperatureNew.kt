@@ -24,6 +24,7 @@ import android.content.Context
 import android.content.IntentFilter
 import android.content.res.Configuration
 import android.graphics.Typeface
+import android.os.Bundle
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -33,6 +34,7 @@ import android.widget.TextView
 import androidx.core.graphics.toColorInt
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
 import com.sevtinge.hyperceiler.libhook.utils.api.DisplayUtils.dp2px
+import io.github.lingqiqi5211.ezhooktool.core.callMethod
 import io.github.lingqiqi5211.ezhooktool.core.findMethod
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.getObjectFieldAs
 import io.github.lingqiqi5211.ezhooktool.xposed.EzXposed
@@ -43,8 +45,11 @@ import java.lang.reflect.Modifier
 object ShowBatteryTemperatureNew : BaseHook() {
     override fun useDexKit() = true
 
+    private var chargeFormatter: Method? = null
+
     override fun initDexKit(): Boolean {
-        smartChargeClazz
+        chargeFormatter = findChargeFormatter()
+        if (chargeFormatter == null) smartChargeClazz
         return true
     }
     private val smartChargeClazz by lazy<Method> {
@@ -73,11 +78,78 @@ object ShowBatteryTemperatureNew : BaseHook() {
     }
 
     override fun init() {
+        chargeFormatter?.let {
+            installChargeTemperature(it)
+            return
+        }
         try {
             newBatteryTemperature()
         } catch (_: Throwable) {
             oldBatteryTemperature()
         }
+    }
+
+    // 13.8.1 在电池保护页显示温度区间。只识别读取四个阈值并返回文案的方法，排除合成转发。
+    private fun findChargeFormatter(): Method? {
+        val candidates = optionalMemberList<Method>("ChargeProtectTemperature") { bridge ->
+            bridge.findMethod {
+                searchPackages("com.miui.powercenter.nightcharge")
+                matcher {
+                    modifiers = Modifier.PRIVATE or Modifier.STATIC
+                    paramTypes("android.content.Context")
+                    returnType = "java.lang.String"
+                    addInvoke("Ljava/lang/Math;->abs(I)I")
+                    addInvoke("Landroid/content/Context;->getString(I)Ljava/lang/String;")
+                    usingNumbers(10, 31, 43, 46)
+                }
+            }
+        }
+        return BatteryTemperature.formatter(candidates)
+    }
+
+    private fun installChargeTemperature(formatter: Method) {
+        formatter.createHook {
+            after { param ->
+                if (!param.hasThrowable && !param.isSkipped) {
+                    val context = param.args.firstOrNull() as? Context
+                    val value = context?.let(BatteryTemperature::read)
+                    if (value != null) param.result = BatteryTemperature.display(value)
+                }
+            }
+        }
+        runCatching { bindUpdates(formatter.declaringClass) }
+            .onFailure { debugCallbackError("绑定电池保护页温度刷新", it) }
+    }
+
+    // 该页只在创建时读取一次温度，销毁或重载时解除订阅。
+    private fun bindUpdates(fragmentClass: Class<*>) {
+        val create = fragmentClass.getDeclaredMethod("onCreatePreferences", Bundle::class.java, String::class.java)
+        val destroy = fragmentClass.getDeclaredMethod("onDestroy")
+        val updates = ChargeTemperatureUpdates(
+            update = { row, label ->
+                if (row.callMethod("getText")?.toString() != label) row.callMethod("setText", label)
+            },
+            onError = { debugCallbackError("更新电池保护页温度", it) }
+        )
+        registerHotReloadCleanup { updates.close() }
+        destroy.createHook {
+            before { param -> updates.unbind(param.thisObject) }
+        }
+        create.createHook {
+            before { param -> updates.unbind(param.thisObject) }
+            after { param ->
+                if (!param.hasThrowable && !param.isSkipped) {
+                    runCatching { subscribe(param.thisObject, updates) }
+                        .onFailure { debugCallbackError("订阅电池保护页温度", it) }
+                }
+            }
+        }
+    }
+
+    private fun subscribe(fragment: Any, updates: ChargeTemperatureUpdates) {
+        val context = (fragment.callMethod("getContext") as? Context)?.applicationContext ?: return
+        val row = fragment.callMethod("findPreference", "reference_current_temp") ?: return
+        updates.bind(fragment, context, row)
     }
 
     private fun newBatteryTemperature() {

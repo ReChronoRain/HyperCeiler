@@ -36,6 +36,7 @@ import com.sevtinge.hyperceiler.common.utils.PrefsBridge
 import com.sevtinge.hyperceiler.libhook.R
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
 import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.StatusBarRefreshClock
+import com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreHyperOSVersion
 import com.sevtinge.hyperceiler.libhook.utils.api.ThreadPoolManager
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.tool.AppsTool.getModuleRes
 import io.github.lingqiqi5211.ezhooktool.core.findMethod
@@ -84,23 +85,19 @@ object NewNetworkSpeed : BaseHook() {
     private val allHideLow by lazy {
         PrefsBridge.getBoolean("system_ui_statusbar_network_speed_hide_all")
     }
-    //  慢速水平
+    // 首次移动滑杆前可能没有配置值，默认值和范围与设置页一致。
     private val lowLevel by lazy {
-        PrefsBridge.getInt("system_ui_statusbar_network_speed_hide_slow", 1) * 1024
+        PrefsBridge.getInt("system_ui_statusbar_network_speed_hide_slow", 64).coerceIn(1, 2048) * 1024L
     }
-    // 交换图标与网速位置
-    private val swapPlaces by lazy {
-        PrefsBridge.getBoolean("system_ui_statusbar_network_speed_swap_places")
-    }
-    // 网速图标
-    private val icons by lazy {
-        PrefsBridge.getStringAsInt("system_ui_statusbar_network_speed_icon", 2)
-    }
+    private val options = NetworkSpeedOptions()
+
     // 网速指示器样式
     private val networkStyle by lazy {
         PrefsBridge.getStringAsInt("system_ui_statusbar_network_speed_style", 0)
     }
 
+    // 澎湃四代由固定宽度规则管理外层参数，文本更新时不再覆盖其宽度。
+    private val legacyMeterWidth by lazy { !isMoreHyperOSVersion(4f) }
     private val userFixedWidth by lazy {
         PrefsBridge.getInt("system_ui_statusbar_network_speed_fixedcontent_width", 10)
     }
@@ -146,9 +143,15 @@ object NewNetworkSpeed : BaseHook() {
 
     @RequiresPermission(Manifest.permission.ACCESS_NETWORK_STATE)
     override fun init() {
+        // 仅分向显示使用网速图标，原生和合计样式无需监听。
+        if (networkStyle in 3..4 && isMoreHyperOSVersion(4f)) {
+            runCatching { options.observe(PrefsBridge.getSharedPreferences()) }
+                .onFailure { XposedLog.e(TAG, lpparam.packageName, "网速偏好暂不可用", it) }
+        }
         StatusBarRefreshClock.registerVisibilitySyncCallback(visibilitySyncCallback)
         registerHotReloadCleanup {
             StatusBarRefreshClock.unregisterVisibilitySyncCallback(visibilitySyncCallback)
+            options.close()
             dirtyMeters.clear()
             unregisterNetworkCallback()
             preparedSpeedRef.set(null)
@@ -267,9 +270,10 @@ object NewNetworkSpeed : BaseHook() {
             ensureNetworkCallback(mContext)
             updateNetworkSpeed(mContext)
 
+            val format = options.current()
             val txLow = txSpeed < lowLevel
             val rxLow = rxSpeed < lowLevel
-            val txArrow = when (icons) {
+            val txArrow = when (format.icon) {
                 2 -> if (txLow) "△" else "▲"
                 3 -> if (txLow) " ▵" else " ▴"
                 4 -> if (txLow) " ☖" else " ☗"
@@ -277,7 +281,7 @@ object NewNetworkSpeed : BaseHook() {
                 6 -> "⇧"
                 else -> ""
             }
-            val rxArrow = when (icons) {
+            val rxArrow = when (format.icon) {
                 2 -> if (rxLow) "▽" else "▼"
                 3 -> if (rxLow) " ▿" else " ▾"
                 4 -> if (rxLow) " ⛉" else " ⛊"
@@ -288,11 +292,11 @@ object NewNetworkSpeed : BaseHook() {
 
             val txStr = if (hideLow && !allHideLow && txLow) "" else {
                 val v = humanReadableByteCount(mContext, txSpeed)
-                if (swapPlaces) "$txArrow$v" else "$v$txArrow"
+                if (format.swap) "$txArrow$v" else "$v$txArrow"
             }
             val rxStr = if (hideLow && !allHideLow && rxLow) "" else {
                 val v = humanReadableByteCount(mContext, rxSpeed)
-                if (swapPlaces) "$rxArrow$v" else "$v$rxArrow"
+                if (format.swap) "$rxArrow$v" else "$v$rxArrow"
             }
             val totalStr = if (needTotal) humanReadableByteCount(mContext, txSpeed + rxSpeed) else ""
 
@@ -307,7 +311,7 @@ object NewNetworkSpeed : BaseHook() {
                     out0 = if (isLowSpeed) "" else totalStr
                 }
                 3 -> {
-                    out0 = if (isAllLowSpeed) "" else if (rxStr.isNotEmpty()) "$txStr $rxStr" else txStr
+                    out0 = if (isAllLowSpeed) "" else joinDirections(txStr, rxStr)
                 }
                 4 -> {
                     out0 = if (isAllLowSpeed) "" else "$txStr\n$rxStr"
@@ -323,6 +327,13 @@ object NewNetworkSpeed : BaseHook() {
 
             preparedSpeedRef.set(PreparedSpeed(out0, out1, hasCustom, SystemClock.elapsedRealtime()))
         }
+    }
+
+    // 单行仅显示一个方向时复用该方向的文字，不为隐藏的一侧留空格。
+    private fun joinDirections(upload: String, download: String): String = when {
+        upload.isEmpty() -> download
+        download.isEmpty() -> upload
+        else -> "$upload $download"
     }
 
     @RequiresPermission(Manifest.permission.ACCESS_NETWORK_STATE)
@@ -379,7 +390,7 @@ object NewNetworkSpeed : BaseHook() {
         val fixedW = userFixedWidth
         if (fixedW <= 10) {
             val mLp = meter.layoutParams
-            if (mLp != null && mLp.width != ViewGroup.LayoutParams.WRAP_CONTENT) {
+            if (legacyMeterWidth && mLp != null && mLp.width != ViewGroup.LayoutParams.WRAP_CONTENT) {
                 mLp.width = ViewGroup.LayoutParams.WRAP_CONTENT
                 meter.layoutParams = mLp
             }
