@@ -135,7 +135,7 @@ object ChargingCVP : BaseHook() {
                     doUpdateForHyperOS()
                     handler.postDelayed(
                         this,
-                        PrefsBridge.getInt("system_ui_statusbar_lock_screen_show_spacing", 6) / 2 * 1000L
+                        PrefsBridge.getInt("system_ui_lock_screen_show_spacing", 6) / 2 * 1000L
                     )
                 }
 
