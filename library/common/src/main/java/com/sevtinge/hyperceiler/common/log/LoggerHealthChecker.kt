@@ -21,7 +21,7 @@ package com.sevtinge.hyperceiler.common.log
 import android.os.Process.myPid
 import android.util.Log
 import com.sevtinge.hyperceiler.common.utils.ShellUtils.checkRootPermission
-import com.sevtinge.hyperceiler.common.utils.ShellUtils.rootExecCmd
+import com.sevtinge.hyperceiler.common.utils.ShellUtils.execRootCommand
 import java.io.BufferedReader
 import java.io.File
 import java.io.InputStreamReader
@@ -221,14 +221,16 @@ object LoggerHealthChecker {
 
     // ==================== 修复工具 ====================
 
+    // 仅核对本操作负责的两个日志级别。命令退出成功且读回均为 V，才能提示已修复。
+    private const val REPAIR_COMMAND =
+        "nsenter --mount=/proc/1/ns/mnt -- sh -c 'resetprop -n persist.log.tag.LSPosed V && " +
+            "resetprop -n persist.log.tag.LSPosed-Bridge V && " +
+            "getprop persist.log.tag.LSPosed && getprop persist.log.tag.LSPosed-Bridge'"
+
     @JvmStatic
     fun fixLSPosedLogService(): String {
-        return try {
-            rootExecCmd("resetprop -n persist.log.tag.LSPosed V")
-            rootExecCmd("resetprop -n persist.log.tag.LSPosed-Bridge V")
-            "SUCCESS"
-        } catch (e: Exception) {
-            e.toString()
-        }
+        val result = execRootCommand(REPAIR_COMMAND)
+        if (result.result != 0) return "日志修复命令执行失败（退出码 ${result.result}）"
+        return if (result.successMsg?.trim() == "V\nV") "SUCCESS" else "未能确认两个日志级别"
     }
 }
