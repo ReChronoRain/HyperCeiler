@@ -23,127 +23,100 @@ import android.os.Build;
 
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
 import com.sevtinge.hyperceiler.libhook.base.BaseHook;
-import com.sevtinge.hyperceiler.libhook.utils.hookapi.dexkit.IDexKit;
 
-import org.luckypray.dexkit.DexKitBridge;
 import org.luckypray.dexkit.query.FindMethod;
 import org.luckypray.dexkit.query.matchers.MethodMatcher;
-import org.luckypray.dexkit.result.MethodData;
-import org.luckypray.dexkit.result.base.BaseData;
 
 import java.lang.reflect.Method;
 
 import io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam;
 import io.github.lingqiqi5211.ezhooktool.xposed.java.IMethodHook;
 
-
 public class DeviceModify extends BaseHook {
-    private Method mSystemPropertiesGetStringWithNullMethod;
-    private Method mGetDeviceMethod;
-    private Method mGetModelMethod;
-    private Method mGetManufacturerMethod;
+    private String device;
+    private String model;
+    private String manufacturer;
+    private Method propertyGetter;
+    private Method deviceGetter;
+    private Method modelGetter;
+    private Method manufacturerGetter;
+
+    private static String configured(String key) {
+        String value = PrefsBridge.getString(key, "");
+        if (value == null) return null;
+        String text = value.strip();
+        return text.isEmpty() ? null : text;
+    }
 
     @Override
     protected boolean useDexKit() {
-        return true;
+        // 主开关由社区入口检查。三个字段都留空时，无需扫描或注册回调。
+        device = configured("community_device_modify_device");
+        model = configured("community_device_modify_model");
+        manufacturer = configured("community_device_modify_manufacturer");
+        return device != null || model != null || manufacturer != null;
     }
-
-    String mDevice;
-    String mModel;
-    String mManufacturer;
 
     @Override
     protected boolean initDexKit() {
-        mSystemPropertiesGetStringWithNullMethod = requiredMember("SystemPropertiesGetStringWithNull", new IDexKit() {
-            @Override
-            public BaseData dexkit(DexKitBridge bridge) throws ReflectiveOperationException {
-                MethodData methodData = bridge.findMethod(FindMethod.create()
-                        .matcher(MethodMatcher.create()
-                            .declaredClass("com.xiaomi.vipbase.utils.SystemProperties")
-                            .paramCount(1)
-                            .returnType(String.class)
-                        )).singleOrNull();
-                return methodData;
-            }
-        });
-        mGetDeviceMethod = requiredMember("GetDevice", new IDexKit() {
-            @Override
-            public BaseData dexkit(DexKitBridge bridge) throws ReflectiveOperationException {
-                MethodData methodData = bridge.findMethod(FindMethod.create()
-                        .matcher(MethodMatcher.create()
-                            .usingStrings("ro.product.mod_device")
-                            .returnType(String.class)
-                            .paramCount(0)
-                        )).singleOrNull();
-                return methodData;
-            }
-        });
-        mGetModelMethod = requiredMember("GetModel", new IDexKit() {
-            @Override
-            public BaseData dexkit(DexKitBridge bridge) throws ReflectiveOperationException {
-                MethodData methodData = bridge.findMethod(FindMethod.create()
-                        .matcher(MethodMatcher.create()
-                            .usingStrings("ro.product.model")
-                        )).singleOrNull();
-                return methodData;
-            }
-        });
-        mGetManufacturerMethod = requiredMember("GetManufacturer", new IDexKit() {
-            @Override
-            public BaseData dexkit(DexKitBridge bridge) throws ReflectiveOperationException {
-                MethodData methodData = bridge.findMethod(FindMethod.create()
-                        .matcher(MethodMatcher.create()
-                                .usingStrings("ro.product.manufacturer")
-                        )).singleOrNull();
-                return methodData;
-            }
-        });
+        // 社区版本之间的内部读法不同。任意方法缺失或匹配不唯一时，只略过该方法。
+        propertyGetter = optionalMember("SystemPropertiesGetStringWithNull", bridge ->
+            bridge.findMethod(FindMethod.create().matcher(MethodMatcher.create()
+                .declaredClass("com.xiaomi.vipbase.utils.SystemProperties")
+                .paramCount(1)
+                .returnType(String.class))).singleOrNull());
+        if (device != null) {
+            deviceGetter = optionalMember("GetDevice", bridge ->
+                bridge.findMethod(FindMethod.create().matcher(MethodMatcher.create()
+                    .usingStrings("ro.product.mod_device")
+                    .returnType(String.class)
+                    .paramCount(0))).singleOrNull());
+        }
+        if (model != null) {
+            modelGetter = optionalMember("GetModel", bridge ->
+                bridge.findMethod(FindMethod.create().matcher(MethodMatcher.create()
+                    .usingStrings("ro.product.model"))).singleOrNull());
+        }
+        if (manufacturer != null) {
+            manufacturerGetter = optionalMember("GetManufacturer", bridge ->
+                bridge.findMethod(FindMethod.create().matcher(MethodMatcher.create()
+                    .usingStrings("ro.product.manufacturer"))).singleOrNull());
+        }
         return true;
     }
 
     @Override
     public void init() {
+        applyField("DEVICE", device, deviceGetter);
+        applyField("MODEL", model, modelGetter);
+        applyField("MANUFACTURER", manufacturer, manufacturerGetter);
 
-        mDevice = PrefsBridge.getString("community_device_modify_device", "");
-        mModel = PrefsBridge.getString("community_device_modify_model", "");
-        mManufacturer = PrefsBridge.getString("community_device_modify_manufacturer", "");
-
-        setStaticObjectField(Build.class, "DEVICE", mDevice);
-        setStaticObjectField(Build.class, "MODEL", mModel);
-        setStaticObjectField(Build.class, "MANUFACTURER", mManufacturer);
-
-        hookMethod(mSystemPropertiesGetStringWithNullMethod, new IMethodHook() {
+        if (propertyGetter == null) return;
+        hookMethod(propertyGetter, new IMethodHook() {
             @Override
             public void before(HookParam param) {
-                if (param.getArgs()[0] == "ro.product.model") {
-                    param.setResult(mModel);
-                } else if (param.getArgs()[0] == "ro.product.mod_device") {
-                    param.setResult(mDevice);
-                } else if (param.getArgs()[0] == "ro.product.device") {
-                    param.setResult(mDevice);
-                } else if (param.getArgs()[0] == "ro.product.manufacturer") {
-                    param.setResult(mManufacturer);
+                // 属性名可能在运行时拼接。未填写的字段继续使用各自原值。
+                Object key = param.getArgs()[0];
+                String value;
+                if ("ro.product.model".equals(key)) {
+                    value = model;
+                } else if ("ro.product.device".equals(key) || "ro.product.mod_device".equals(key)) {
+                    value = device;
+                } else if ("ro.product.manufacturer".equals(key)) {
+                    value = manufacturer;
+                } else {
+                    return;
                 }
+                if (value != null) param.setResult(value);
             }
         });
-        hookMethod(mGetDeviceMethod, new IMethodHook() {
-            @Override
-            public void before(HookParam param) {
-                param.setResult(mDevice);
-            }
-        });
-        hookMethod(mGetModelMethod, new IMethodHook() {
-            @Override
-            public void before(HookParam param) {
-                param.setResult(mModel);
-            }
-        });
-        hookMethod(mGetManufacturerMethod, new IMethodHook() {
-            @Override
-            public void before(HookParam param) {
-                param.setResult(mManufacturer);
-            }
-        });
+    }
 
+    private void applyField(String field, String value, Method getter) {
+        if (value == null) return;
+        setStaticObjectField(Build.class, field, value);
+        if (getter != null && getter.getReturnType() == String.class) {
+            hookMethod(getter, returnConstant(value));
+        }
     }
 }
