@@ -18,6 +18,13 @@
 */
 package com.sevtinge.hyperceiler.libhook.rules.systemui.navigation;
 
+import android.content.Context;
+import android.view.Display;
+import android.view.WindowManager;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam;
+import io.github.lingqiqi5211.ezhooktool.xposed.java.IMethodHook;
 import com.sevtinge.hyperceiler.libhook.base.BaseHook;
 import com.sevtinge.hyperceiler.common.log.XposedLog;
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
@@ -52,5 +59,50 @@ public class NavigationCustom extends BaseHook {
             XposedLog.e(TAG, getPackageName(), "navigation_bar_frame_height_landscape error", e);
         }
 
+        if (com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isHyperOSVersion(4f)) {
+            hookLandscape(mNavigationHeightLand, mNavigationFrameHeightLand);
+        }
+    }
+
+    private static Display displayFor(Context context) {
+        try {
+            return context.getDisplay();
+        } catch (UnsupportedOperationException ignored) {
+            // 部分系统版本的导航栏上下文未绑定显示屏，改由窗口管理器获取。
+            WindowManager manager = context.getSystemService(WindowManager.class);
+            return manager == null ? null : manager.getDefaultDisplay();
+        }
+    }
+
+    private void hookLandscape(float insetDp, float frameDp) {
+        for (String name : new String[]{"com.android.systemui.navigationbar.views.NavigationBar",
+                                       "com.android.systemui.navigationbar.NavigationBar"}) {
+            Class<?> type = findClassIfExists(name);
+            if (type == null) continue;
+            try {
+                Method build = type.getDeclaredMethod("getBarLayoutParamsForRotation", int.class);
+                Field context = findFieldIfExists(type, "mContext");
+                if (context == null || context.getDeclaringClass() != type) continue;
+                if (build.getReturnType() != WindowManager.LayoutParams.class
+                    || !Context.class.isAssignableFrom(context.getType())) continue;
+                hookMethod(build, new IMethodHook() {
+                    @Override public void after(HookParam param) {
+                        try {
+                            if (param.getResult() instanceof WindowManager.LayoutParams layout
+                                && param.getArgs()[0] instanceof Integer rotation
+                                && context.get(param.getThisObject()) instanceof Context ctx) {
+                                NavigationBarLayout.apply(layout, displayFor(ctx), rotation,
+                                    ctx.getResources().getDisplayMetrics().density, insetDp, frameDp);
+                            }
+                        } catch (ReflectiveOperationException | RuntimeException ignored) {
+                            // 缺少底部插入区域的公开接口时保留系统布局。
+                        }
+                    }
+                });
+                return;
+            } catch (ReflectiveOperationException | RuntimeException ignored) {
+                // 继续匹配其他版本的导航栏，找不到时沿用尺寸资源替换。
+            }
+        }
     }
 }

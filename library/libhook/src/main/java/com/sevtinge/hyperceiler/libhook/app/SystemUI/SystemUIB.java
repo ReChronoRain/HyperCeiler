@@ -70,6 +70,7 @@ import com.sevtinge.hyperceiler.libhook.rules.systemui.lockscreen.NotificationSh
 import com.sevtinge.hyperceiler.libhook.rules.systemui.lockscreen.ScramblePIN;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.navigation.HandleLineCustom;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.navigation.HideGestureLine;
+import com.sevtinge.hyperceiler.libhook.rules.systemui.navigation.NavigationCustom;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.navigation.RotationButtonB;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.other.AutoSEffSwitchForSystemUi;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.other.BrightnessPct;
@@ -145,6 +146,7 @@ public class SystemUIB extends BaseLoad {
         if (os4) {
             // 隐藏提示线时保留自定义配置，避免两套规则同时替换颜色。
             initHook(new HandleLineCustom(), customLine && !hideLine);
+            initHook(new NavigationCustom(), PrefsBridge.getBoolean("system_ui_navigation_custom"));
         }
         initHook(new com.sevtinge.hyperceiler.libhook.rules.systemui.navigation.BackGestureWidthOS4(),
             isHyperOSVersion(4f));
