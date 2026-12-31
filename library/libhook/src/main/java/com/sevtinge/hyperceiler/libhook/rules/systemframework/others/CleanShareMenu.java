@@ -31,6 +31,7 @@ import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
 import com.sevtinge.hyperceiler.common.utils.prefs.PrefsChangeObserver;
 import com.sevtinge.hyperceiler.libhook.base.BaseHook;
 
+import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Set;
@@ -71,10 +72,14 @@ public class CleanShareMenu extends BaseHook {
                     Intent intent = (Intent) origIntent.clone();
                     if (intent.getDataString() != null && intent.getDataString().contains(":"))
                         return;
+                    if (intent.getComponent() != null || intent.getPackage() != null)
+                        return;
                     if (intent.hasExtra("HyperCeiler") && intent.getBooleanExtra("HyperCeiler", false))
                         return;
                     Set<String> selectedApps = PrefsBridge.getStringSet("system_framework_clean_share_apps");
                     List<ResolveInfo> resolved = (List<ResolveInfo>) param.getResult();
+                    if (resolved == null || resolved.isEmpty()) return;
+                    List<ResolveInfo> original = new ArrayList<>(resolved);
                     ResolveInfo resolveInfo;
                     Context mContext = (Context) getObjectField(param.getThisObject(), "mContext");
                     PackageManager pm = mContext.getPackageManager();
@@ -91,6 +96,7 @@ public class CleanShareMenu extends BaseHook {
                         if ((removeOriginal && !hasDual) || removeOriginal && hasDual && removeDual)
                             itr.remove();
                     }
+                    if (resolved.isEmpty()) resolved.addAll(original);
                     param.setResult(resolved);
                 } catch (Throwable t) {
                     if (!(t instanceof BadParcelableException))

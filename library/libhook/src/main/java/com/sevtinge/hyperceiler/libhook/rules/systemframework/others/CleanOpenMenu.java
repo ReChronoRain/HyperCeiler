@@ -35,6 +35,7 @@ import com.sevtinge.hyperceiler.common.utils.prefs.PrefsChangeObserver;
 import com.sevtinge.hyperceiler.libhook.base.BaseHook;
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.tool.AppsTool;
 
+import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Set;
@@ -90,6 +91,9 @@ public class CleanOpenMenu extends BaseHook {
                     String action = intent.getAction();
                     // XposedBridge.log(action + ": " + intent.getType() + " | " + intent.getDataString());
                     if (!Intent.ACTION_VIEW.equals(action)) return;
+                    // An explicit intent already names its target; removing it
+                    // makes the system report the activity as non-existent.
+                    if (intent.getComponent() != null || intent.getPackage() != null) return;
                     if (intent.hasExtra("HyperCeiler") && intent.getBooleanExtra("HyperCeiler", false))
                         return;
                     String scheme = intent.getScheme();
@@ -103,6 +107,8 @@ public class CleanOpenMenu extends BaseHook {
                     String key = "system_framework_clean_open_apps";
                     Set<String> selectedApps = PrefsBridge.getStringSet(key);
                     List<ResolveInfo> resolved = (List<ResolveInfo>) param.getResult();
+                    if (resolved == null || resolved.isEmpty()) return;
+                    List<ResolveInfo> original = new ArrayList<>(resolved);
                     ResolveInfo resolveInfo;
                     PackageManager pm = mContext.getPackageManager();
                     Iterator<ResolveInfo> itr = resolved.iterator();
@@ -118,6 +124,9 @@ public class CleanOpenMenu extends BaseHook {
                             itr.remove();
                     }
 
+                    // Never leave the caller with nowhere to go: if every
+                    // handler was selected for cleaning, keep the full list.
+                    if (resolved.isEmpty()) resolved.addAll(original);
                     param.setResult(resolved);
                 } catch (Throwable t) {
                     if (!(t instanceof BadParcelableException)) XposedLog.e(TAG, getPackageName(), t);
