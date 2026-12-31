@@ -145,6 +145,7 @@
 
         <SeekBarPreferenceCompat
             android:defaultValue="100"
+            app:defaultValue="100"
             android:dependency="prefs_key_home_layout_widget_scale_enable"
             android:key="prefs_key_home_layout_widget_scale"
             android:layout="@layout/miuix_preference_widget_seekbar_compat_no_title"
