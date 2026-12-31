@@ -13,6 +13,7 @@ import com.sevtinge.hyperceiler.utils.PackagesUtils;
 import java.text.Collator;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 
@@ -115,36 +116,17 @@ public class AppDataManager {
         });
     }
 
+    // 选择页已按最终显示名称排序，这里只按包名去重。
     private List<AppData> getAllApps() {
         return PackagesUtils.getPackagesByCode(new PackagesUtils.IPackageCode() {
             @Override
             public List<Parcelable> getPackageCodeList(PackageManager pm) {
-                Intent intent = new Intent(Intent.ACTION_MAIN);
-                intent.addCategory(Intent.CATEGORY_LAUNCHER);
-
-                List<ApplicationInfo> applicationInfos = pm.getInstalledApplications(0);
-
-                mPackageMap.clear();
-                List<ApplicationInfo> resolveInfoList = new ArrayList<>();
-
-                for (ApplicationInfo appInfo : applicationInfos) {
-                    String packageName = appInfo.packageName;
-                    if (!mPackageMap.containsKey(packageName)) {
-                        mPackageMap.put(packageName, 1);
-                        resolveInfoList.add(appInfo);
-                    }
+                var seen = new HashSet<String>();
+                List<Parcelable> apps = new ArrayList<>();
+                for (ApplicationInfo app : pm.getInstalledApplications(0)) {
+                    if (seen.add(app.packageName)) apps.add(app);
                 }
-
-                Collator collator = Collator.getInstance(Locale.getDefault());
-                resolveInfoList.sort((r1, r2) -> {
-                    CharSequence label1 = r1.loadLabel(pm);
-                    CharSequence label2 = r2.loadLabel(pm);
-                    return collator.compare(
-                        label1.toString(),
-                        label2.toString()
-                    );
-                });
-                return new ArrayList<>(resolveInfoList);
+                return apps;
             }
         });
     }
