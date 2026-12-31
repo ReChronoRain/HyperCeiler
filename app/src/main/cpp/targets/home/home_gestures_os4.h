@@ -125,6 +125,7 @@ inline std::optional<Targets> resolve(std::span<const std::byte> bytes) {
     auto h=owner(" Home on_touch_event , action="),b=owner(" on_swipe_stop, is_finish: ");
     auto handled=owner(" Home on_touch_event: event already handled by another handler");
     auto mid=owner(" on_swipe_stop mid_state: mid_state_swipe_outward=");
+    if(!mid)mid=owner("on_swipe_stop result: should_invoke_back=");
     if(!h||!b||!handled||!mid||h->begin!=handled->begin||b->begin!=mid->begin
         ||h->end-h->begin>0x4000||b->end-b->begin>0x5000||h->begin==b->begin)return {};
     // The original home mode gate is retained. Decode its receiver field, not a version offset.

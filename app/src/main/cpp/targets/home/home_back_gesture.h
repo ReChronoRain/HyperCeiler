@@ -16,7 +16,10 @@ template<class Read> bool read_back_gesture(Read read, BackGestureConfig &out, b
         || height < 10 || height > 100 || width < 100 || width > 400) return false;
     out = {height, width}; return true;
 }
-struct BackGestureShape { uint64_t entry = 0; uint32_t left = 0, right = 0, screen = 0; uint64_t splice = 0; };
+struct BackGestureShape {
+    uint64_t entry = 0; uint32_t left = 0, right = 0, screen = 0; uint64_t splice = 0;
+    uint8_t screen_w_reg = 24, screen_h_reg = 28;
+};
 // STP Wt,Wt2,[X19,#imm]: offsets come from the running image, not a ROM profile.
 inline std::optional<uint32_t> back_pair(uint32_t word, unsigned first, unsigned second) {
     if ((word & 0xffc003ffu) != (0x29000260u | first) || ((word >> 10) & 31) != second) return {};
@@ -29,30 +32,47 @@ inline std::optional<BackGestureShape> back_shape(const elf_targets::Image &imag
     const auto size = function.end - function.begin;
     if (size < 0x300 || size > 0x1800) return {};
     bool receiver = false;
-    std::optional<uint32_t> screen;
     std::optional<BackGestureShape> result;
     for (auto at = function.begin; at + 4 <= function.end; at += 4) {
         const auto w = image.word(at); if (!w) return {};
         if (at - function.begin < 0x60 && *w == 0xaa0003f3u) receiver = true;
-        if (auto p = back_pair(*w,24,28)) { if (screen) return {}; screen = p; }
         // Native width computation and the four stores defining two Rects.
-        if (at + 36 > function.end || *w != 0x1e2202c0u) continue; // SCVTF S0,W22
+        if (at + 44 > function.end || *w != 0x1e2202c0u) continue; // SCVTF S0,W22
         std::array<uint32_t,9> ws{};
         for (unsigned i=0;i<9;++i) {auto v=image.word(at+i*4); if(!v)return {}; ws[i]=*v;}
-        auto left = back_pair(ws[2],31,8), rb = back_pair(ws[4],24,21);
+        auto left = back_pair(ws[2],31,8);
         auto lb = back_pair(ws[8],9,21);
         // Last right-top store lies two instructions beyond this window.
         auto sub=image.word(at+36), store=image.word(at+40);
         auto right=store ? back_pair(*store,9,8) : std::nullopt;
-        if (!left || !right || !rb || !lb || !sub || *sub != 0x4b090309u
-            || *rb != *right+8 || *lb != *left+8 || *right != *left+16
+        if (!left || !right || !lb || !sub
+            || (*sub & 0xfffffc1fu) != 0x4b090009u // SUB W9, Wscreen_w, W9
+            || *lb != *left+8 || *right != *left+16
             || ws[1]!=0x52a86409u || ws[3]!=0x1e270121u
             || ws[5]!=0x1e200900u || ws[6]!=0x1e211800u || ws[7]!=0x1e380009u) continue;
+        const unsigned sw_reg = (*sub >> 5) & 31;
+        if (sw_reg < 19 || sw_reg > 28) continue;
+        auto rb = back_pair(ws[4], sw_reg, 21);
+        if (!rb || *rb != *right+8) continue;
         if(result) return {};
-        result=BackGestureShape{function.begin,*left,*right,0,at};
+        result=BackGestureShape{function.begin,*left,*right,0,at,static_cast<uint8_t>(sw_reg),0};
     }
-    if (!receiver || !screen || !result || *screen + 8 > result->left) return {};
-    result->screen = *screen; return result;
+    if (!receiver || !result) return {};
+    std::optional<uint32_t> screen;
+    uint8_t sh_reg = 0;
+    for (auto at = function.begin; at + 4 <= function.end; at += 4) {
+        const auto w = image.word(at); if (!w) return {};
+        if ((*w & 0xffc003ffu) != (0x29000260u | result->screen_w_reg)) continue;
+        const unsigned r2 = (*w >> 10) & 31;
+        const unsigned offset = (*w >> 15) & 127;
+        if (r2 < 19 || r2 > 28 || r2 == 21 || r2 == 22 || r2 == result->screen_w_reg || (offset & 64)) continue;
+        const uint32_t off = offset * 4;
+        if (off + 8 > result->left) continue;
+        if (screen) return {};
+        screen = off; sh_reg = static_cast<uint8_t>(r2);
+    }
+    if (!screen) return {};
+    result->screen = *screen; result->screen_h_reg = sh_reg; return result;
 }
 inline std::optional<BackGestureShape> resolve_back_gesture(const elf_targets::Image &image) {
     std::optional<BackGestureShape> result;
@@ -73,6 +93,7 @@ inline std::optional<BackGestureShape> resolve_back_gesture(std::span<const std:
     return image ? resolve_back_gesture(*image) : std::nullopt;
 }
 
+constexpr uint32_t kBackWindowInferSide = UINT32_MAX;
 struct BackWindowShape { uint64_t apply=0,update=0,splice=0;uint32_t rect_sp=0,side_field=0; };
 struct BackWindowRect { int32_t left,top,right,bottom; bool operator==(const BackWindowRect &)const=default; };
 inline std::optional<BackWindowShape> resolve_back_window(const elf_targets::Image &image) {
@@ -95,11 +116,17 @@ inline std::optional<BackWindowShape> resolve_back_window(const elf_targets::Ima
         if(at-apply->begin<0x60&&*a==0x2a0103f3u)param=true;
         if(*a!=0xb9401be8u)continue; // LDR W8,[SP,#24], right of copied Rect
         std::array<uint32_t,10> w{};for(unsigned i=0;i<10;++i){auto v=image.word(at+i*4);if(!v)return {};w[i]=*v;}
-        if(w[1]!=0xb94013e9u||w[2]!=0x4b090108u||w[3]!=0x7100051fu
-            ||w[4]!=0xb9002fe8u||w[6]!=0x6b080269u||(w[8]&0xffc003ffu)!=0x3940028au)continue;
-        if(result){return {};}result=BackWindowShape{apply->begin,update->begin,at,16,(w[8]>>10)&4095};
+        if(w[1]!=0xb94013e9u||w[2]!=0x4b090108u||w[3]!=0x7100051fu||w[4]!=0xb9002fe8u)continue;
+        if(w[6]==0x6b080269u&&(w[8]&0xffc003ffu)==0x3940028au) {
+            if(result){return {};}result=BackWindowShape{apply->begin,update->begin,at,16,(w[8]>>10)&4095};
+        } else if(w[6]==0x6b13011fu&&(w[7]&0xff00001fu)==0x5400000cu
+            &&w[8]==0xb94017e8u&&w[9]==0xb9401fe9u) {
+            // Newer OS4 builds apply local [0, top, width, bottom] directly without reading side.
+            if(result){return {};}result=BackWindowShape{apply->begin,update->begin,at,16,kBackWindowInferSide};
+        }
     }
-    return receiver&&param?result:std::nullopt;
+    if(!result||!param)return {};
+    return (result->side_field==kBackWindowInferSide||receiver)?result:std::nullopt;
 }
 inline std::optional<BackWindowShape> resolve_back_window(std::span<const std::byte> bytes) {
     const auto image = elf_targets::parse(bytes);
