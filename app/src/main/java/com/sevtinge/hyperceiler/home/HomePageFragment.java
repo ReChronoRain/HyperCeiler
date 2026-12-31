@@ -66,6 +66,9 @@ public class HomePageFragment extends BasePreferenceFragment implements OnComple
     private static final String TAG = "HomePageFragment";
     private static final long TIP_AUTO_REFRESH_INTERVAL_MS = 30_000L;
 
+    private static final int SEARCH_DELAY_MS = 60;
+    private volatile int mSearchGeneration;
+
     public static int getHomeHeadersResourceId() {
         return R.xml.settings_header;
     }
@@ -134,11 +137,7 @@ public class HomePageFragment extends BasePreferenceFragment implements OnComple
 
         @Override
         public void afterTextChanged(Editable s) {
-            String query = s.toString().trim();
-            updateSearch(query, false);
-            if (!TextUtils.isEmpty(query)) {
-                mSearchHistoryText = query;
-            }
+            // 已在文字变化时提交查询，避免在此重复调度。
         }
 
         @Override
@@ -146,22 +145,9 @@ public class HomePageFragment extends BasePreferenceFragment implements OnComple
 
         @Override
         public void onTextChanged(CharSequence s, int start, int before, int count) {
-            String query = (s == null) ? "" : s.toString().trim();
-            mSearchText = query;
-            if (TextUtils.isEmpty(query)) {
-                if (mSearchResultListView != null) {
-                    mSearchResultListView.setVisibility(View.GONE);
-                }
-                setSearchHistoryVisiable(mSearchHistoryLists != null && !mSearchHistoryLists.isEmpty());
-            } else {
-                if (mSearchResultListView != null) {
-                    mSearchResultListView.setVisibility(View.VISIBLE);
-                }
-                if (mListView != null) {
-                    mListView.setVisibility(View.GONE);
-                }
-            }
-           refreshSearchResult();
+            String query = s == null ? "" : s.toString().trim();
+            updateSearch(query, false);
+            if (!TextUtils.isEmpty(query)) mSearchHistoryText = query;
         }
     };
 
@@ -201,6 +187,7 @@ public class HomePageFragment extends BasePreferenceFragment implements OnComple
         public void onDestroyActionMode(ActionMode mode) {
             getSwitchManager().show();
             mIsInActionMode = false;
+            mSearchGeneration++;
             if (mSearchInput != null) {
                 mSearchInput.removeTextChangedListener(mTextWatcher);
             }
@@ -337,16 +324,10 @@ public class HomePageFragment extends BasePreferenceFragment implements OnComple
     }
 
 
-    public void updateSearch(String query, boolean z) {
-        if (!Objects.equals(mSearchText, query) || z) {
-            ensureSearchHandler();
-            mSearchHandler.removeMessages(1);
-            mSearchHandler.obtainMessage(1, query).sendToTarget();
-            if (TextUtils.isEmpty(mSearchText)) {
-                mSearchLoadingView.setVisibility(View.VISIBLE);
-            }
-            mSearchText = query;
-        }
+    public void updateSearch(String query, boolean refresh) {
+        if (!refresh && Objects.equals(mSearchText, query)) return;
+        mSearchText = query;
+        refreshSearchResult();
     }
 
     public void setSearchHistoryVisiable(boolean visiable) {
@@ -589,11 +570,21 @@ public class HomePageFragment extends BasePreferenceFragment implements OnComple
     }
 
     public void refreshSearchResult() {
-        if (!TextUtils.isEmpty(mSearchText)) {
-            ensureSearchHandler();
-            mSearchHandler.removeMessages(1);
-            mSearchHandler.obtainMessage(1, mSearchText).sendToTarget();
+        int generation = ++mSearchGeneration;
+        if (mSearchHandler != null) mSearchHandler.removeMessages(1);
+        boolean empty = TextUtils.isEmpty(mSearchText);
+        mSearchResultListView.setVisibility(empty ? View.GONE : View.VISIBLE);
+        setSearchHistoryVisiable(empty && !mSearchHistoryLists.isEmpty());
+        if (empty) {
+            mSearchLoadingView.setVisibility(View.GONE);
+            mSearchAdapter.refresh(null, "", false);
+            return;
         }
+        mListView.setVisibility(View.GONE);
+        ensureSearchHandler();
+        mSearchLoadingView.setVisibility(View.VISIBLE);
+        Message request = mSearchHandler.obtainMessage(1, generation, 0, mSearchText);
+        mSearchHandler.sendMessageDelayed(request, SEARCH_DELAY_MS);
     }
 
     public void ensureSearchHandler() {
@@ -639,35 +630,26 @@ public class HomePageFragment extends BasePreferenceFragment implements OnComple
 
         @Override
         public void handleMessage(@NonNull Message msg) {
+            // 消息会被系统回收，回到主线程的任务仅保留当前输入和序号。
+            int generation = msg.arg1;
+            if (msg.what != 1 || generation != mSearchGeneration || !mIsInActionMode) return;
+            String query = (String) msg.obj;
+            Context context = getSafeContext();
+            if (context == null) return;
+            List<ModEntity> matches;
             try {
-                if (msg.what == 1) {
-                    String query = (String) msg.obj;
-                    Context context = getSafeContext();
-                    if (mIsInActionMode && context != null) {
-                        mMainHandler.post(() -> {
-                            if (mIsInActionMode && isFragmentUiAvailable() && mSearchLoadingView != null) {
-                                mSearchLoadingView.setVisibility(View.VISIBLE);
-                            }
-                        });
-                        List<ModEntity> results = SearchHelper.search(context, query);
-
-                        boolean isChinaLocale = isChina(context);
-
-                        mMainHandler.post(() -> {
-                            if (mIsInActionMode && isFragmentUiAvailable() && mSearchAdapter != null
-                                && mSearchLoadingView != null && mListView != null) {
-                                mSearchAdapter.refresh(results, query, isChinaLocale);
-                                mSearchLoadingView.setVisibility(View.GONE);
-                                mListView.setVisibility(View.GONE);
-                                setSearchHistoryVisiable(TextUtils.isEmpty(query) && mSearchHistoryLists != null && mSearchHistoryLists.size() > 0);
-                            }
-                        });
-                    }
-                }
-            } catch (Exception e) {
-                AndroidLog.e(TAG, "SearchHandler handleMessage failed", e);
+                matches = SearchHelper.search(context, query);
+            } catch (RuntimeException e) {
+                AndroidLog.e(TAG, "搜索失败", e);
+                matches = List.of();
             }
-
+            if (generation != mSearchGeneration) return;
+            List<ModEntity> results = matches;
+            mMainHandler.post(() -> {
+                if (generation != mSearchGeneration || !mIsInActionMode || !isFragmentUiAvailable()) return;
+                mSearchLoadingView.setVisibility(View.GONE);
+                mSearchAdapter.refresh(results, query, isChina(context));
+            });
         }
     }
 
@@ -728,6 +710,8 @@ public class HomePageFragment extends BasePreferenceFragment implements OnComple
 
     @Override
     public void onDestroyView() {
+        mSearchGeneration++;
+        mIsInActionMode = false;
         super.onDestroyView();
         HomePageBannerManager.setRefreshCallback(null);
         stopTipAutoRefresh();
