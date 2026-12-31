@@ -92,6 +92,8 @@ object LockScreenDoubleTapToSleep : BaseHook() {
             val disabled = original == -1 || original == 0
             if (current != null && disabled && allowDoubleTap(current)) 1 else original
         })
+        // 第二个监听器注册失败时撤销已注册的选项监听，保留原异常供上层回退。
+        var installed = false
         try {
             checkNotNull(chain(touch) { call ->
                 if (Thread.currentThread() === main) {
@@ -106,9 +108,9 @@ object LockScreenDoubleTapToSleep : BaseHook() {
                     call.proceed()
                 }
             })
-        } catch (error: Throwable) {
-            handle.unhook()
-            throw error
+            installed = true
+        } finally {
+            if (!installed) handle.unhook()
         }
         return true
     }
