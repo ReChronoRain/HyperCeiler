@@ -7,18 +7,14 @@ import com.sevtinge.hyperceiler.common.log.AndroidLog;
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
 
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Random;
 import java.util.Set;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 public class AppEditManager implements IEditCallback {
     private static final String RANDOM_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
     private static final String SEPARATOR = "฿";
-    private static final Pattern EDIT_PATTERN = Pattern.compile(".*" + SEPARATOR + "(.*)" + SEPARATOR + ".*");
 
     private final String mKey;
     private Set<String> mSelectedApps;
@@ -31,19 +27,23 @@ public class AppEditManager implements IEditCallback {
     }
 
     public String getEdit(String packageName) {
-        if (packageName == null) return "";
+        if (packageName == null || packageName.isEmpty()) return "";
 
+        String prefix = packageName + SEPARATOR;
         for (String edit : mSelectedApps) {
-            if (edit != null && edit.contains(packageName + SEPARATOR)) {
-                Matcher matcher = EDIT_PATTERN.matcher(edit);
-                if (matcher.find()) {
-                    String editText = matcher.group(1);
-                    updateAppListEdit(packageName, editText);
-                    return editText;
-                }
+            int end = titleEnd(edit, prefix);
+            if (end > prefix.length()) {
+                String editText = edit.substring(prefix.length(), end);
+                updateAppListEdit(packageName, editText);
+                return editText;
             }
         }
         return "";
+    }
+
+    // 完整匹配包名，保留标题内部的分隔符。
+    private static int titleEnd(String record, String prefix) {
+        return record != null && record.startsWith(prefix) ? record.lastIndexOf(SEPARATOR) : -1;
     }
 
     public void addOrUpdateApp(AppData appData, TextView appNameView) {
@@ -62,24 +62,22 @@ public class AppEditManager implements IEditCallback {
 
     @Override
     public void editCallback(String label, String packageName, String newEdit) {
-        if (packageName == null || newEdit == null) return;
+        if (packageName == null || packageName.isEmpty() || newEdit == null) return;
 
         AppArrayList targetApp = findAppByPackageName(packageName);
         if (targetApp != null) {
-            String lastEdit = targetApp.mEdit;
-
             if (newEdit.equals(label)) {
                 targetApp.mEdit = null;
                 if (targetApp.mAppName != null) {
                     targetApp.mAppName.setText(label);
                 }
-                removeEditFromStorage(packageName, packageName);
+                updateEditInStorage(packageName, null);
             } else {
                 targetApp.mEdit = newEdit;
                 if (targetApp.mAppName != null) {
                     targetApp.mAppName.setText(newEdit);
                 }
-                updateEditInStorage(packageName, lastEdit, newEdit);
+                updateEditInStorage(packageName, newEdit);
             }
         }
     }
@@ -102,25 +100,13 @@ public class AppEditManager implements IEditCallback {
         }
     }
 
-    private void updateEditInStorage(String packageName, String lastEdit, String newEdit) {
-        if (lastEdit != null) {
-            removeEditFromStorage(packageName, lastEdit);
+    private void updateEditInStorage(String packageName, String newEdit) {
+        // 读取标题时列表行可能尚未绑定。按完整包名一次替换所有旧记录，避免留下重名副本。
+        String prefix = packageName + SEPARATOR;
+        mSelectedApps.removeIf(record -> titleEnd(record, prefix) >= prefix.length());
+        if (newEdit != null) {
+            mSelectedApps.add(prefix + newEdit + SEPARATOR + generateRandomString(5));
         }
-
-        String randomSuffix = generateRandomString(5);
-        String newRecord = packageName + SEPARATOR + newEdit + SEPARATOR + randomSuffix;
-        mSelectedApps.add(newRecord);
-        saveToSharedPreferences();
-    }
-
-    private void removeEditFromStorage(String packageName, String editToRemove) {
-        Set<String> toRemove = new HashSet<>();
-        for (String item : mSelectedApps) {
-            if (item != null && item.contains(packageName) && item.contains(editToRemove)) {
-                toRemove.add(item);
-            }
-        }
-        mSelectedApps.removeAll(toRemove);
         saveToSharedPreferences();
     }
 
