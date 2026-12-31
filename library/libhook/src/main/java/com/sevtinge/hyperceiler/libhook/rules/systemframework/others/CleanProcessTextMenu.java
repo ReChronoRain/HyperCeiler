@@ -82,9 +82,8 @@ public class CleanProcessTextMenu extends BaseHook {
         PackageManager pm = null;
         int index = 0;
         for (Object item : rows) {
-            String pkg = item instanceof ResolveInfo info && info.activityInfo != null
-                    ? info.activityInfo.packageName : null;
-            Boolean hide = pkg == null || decisions == null ? null : decisions.get(pkg);
+            String pkg = packageName(item);
+            Boolean hide = previousDecision(decisions, pkg);
             if (pkg != null && hide == null && originalSelected(selected, pkg, checkSuffix)) {
                 hide = checkSuffix && selected.contains(pkg + "|999");
                 if (!hide) {
@@ -99,17 +98,29 @@ public class CleanProcessTextMenu extends BaseHook {
                 decisions.put(pkg, hide);
             }
             if (Boolean.TRUE.equals(hide)) {
-                // 首次命中才复制前缀。原列表可能只读，系统仍可能复用它。
-                if (filtered == null) {
-                    filtered = new ArrayList<>(rows.size() - 1);
-                    if (index > 0) filtered.addAll(rows.subList(0, index));
-                }
+                if (filtered == null) filtered = copyPrefix(rows, index);
             } else if (filtered != null) {
                 filtered.add(item);
             }
             index++;
         }
         if (filtered != null) param.setResult(filtered);
+    }
+
+    private static Boolean previousDecision(Map<String, Boolean> decisions, String pkg) {
+        return pkg == null || decisions == null ? null : decisions.get(pkg);
+    }
+
+    private static String packageName(Object item) {
+        if (!(item instanceof ResolveInfo info) || info.activityInfo == null) return null;
+        return info.activityInfo.packageName;
+    }
+
+    // 首次命中才复制前缀。原列表可能只读，系统仍可能复用它。
+    private static ArrayList<Object> copyPrefix(List<?> rows, int end) {
+        ArrayList<Object> copy = new ArrayList<>(rows.size() - 1);
+        if (end > 0) copy.addAll(rows.subList(0, end));
+        return copy;
     }
 
     private static boolean hasUserSuffix(Set<String> selected) {
