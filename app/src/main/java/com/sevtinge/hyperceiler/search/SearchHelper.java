@@ -262,29 +262,34 @@ public class SearchHelper {
     }
 
     public static List<ModEntity> search(Context context, String keyword) {
-        if (TextUtils.isEmpty(keyword)) return new ArrayList<>();
+        if (TextUtils.isEmpty(keyword)) return List.of();
         String trimmed = keyword.trim();
+        if (trimmed.isEmpty()) return List.of();
         ModDao dao = AppDatabase.getInstance(context).modDao();
-
-        // 中文（简体/繁体）按字模糊匹配，其它语言按词汇匹配
-        if (containsChinese(trimmed)) {
-            return dao.testSearch(trimmed);
-        } else {
-            String query = trimmed.replace("'", "''") + "*";
-            return dao.search(query);
-        }
+        String prefix = prefixQuery(trimmed);
+        return prefix == null ? dao.searchTitle(trimmed) : dao.search(prefix);
     }
 
-    private static boolean containsChinese(String text) {
+    static String prefixQuery(String text) {
+        // 中文和标点按原文匹配。普通词之间连续输入空格时只分隔一次，避免产生空词。
+        StringBuilder query = null;
+        boolean betweenWords = false;
         for (int i = 0; i < text.length(); i++) {
             char c = text.charAt(i);
-            if (c >= 0x4E00 && c <= 0x9FFF  // CJK Unified Ideographs
-                || c >= 0x3400 && c <= 0x4DBF  // CJK Extension A
-                || c >= 0xF900 && c <= 0xFAFF) { // CJK Compatibility Ideographs
-                return true;
+            if (c == ' ') {
+                betweenWords = query != null;
+                continue;
             }
+            if (!Character.isLetterOrDigit(c) || Character.UnicodeScript.HAN.equals(Character.UnicodeScript.of(c))) return null;
+            if (query == null) {
+                query = new StringBuilder(text.length() + 3).append('"');
+            } else if (betweenWords) {
+                query.append("\" \"");
+                betweenWords = false;
+            }
+            query.append(c);
         }
-        return false;
+        return query == null ? null : query.append("*\"").toString();
     }
 
     public static void clearIndex() {
