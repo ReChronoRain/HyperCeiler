@@ -216,23 +216,12 @@ public class HomeRecentSettings extends DashboardFragment {
         action.setValue(disabled ? "2" : hidden ? "1" : "0");
         action.setOnPreferenceChangeListener((preference, value) -> {
             if (!(value instanceof String mode)) return false;
-            // Clear the incompatible flag first so a refresh cannot observe two enabled modes.
-            switch (mode) {
-                case "0" -> {
-                    PrefsBridge.putBoolean(HIDE_CLEAR, false);
-                    PrefsBridge.putBoolean(DISABLE_CLEAR, false);
-                }
-                case "1" -> {
-                    PrefsBridge.putBoolean(DISABLE_CLEAR, false);
-                    PrefsBridge.putBoolean(HIDE_CLEAR, true);
-                }
-                case "2" -> {
-                    PrefsBridge.putBoolean(HIDE_CLEAR, false);
-                    PrefsBridge.putBoolean(DISABLE_CLEAR, true);
-                }
-                default -> { return false; }
-            }
-            return true;
+            return switch (mode) {
+                case "0" -> PrefsBridge.putExclusiveBooleansByApp(HIDE_CLEAR, DISABLE_CLEAR, false);
+                case "1" -> PrefsBridge.putExclusiveBooleansByApp(DISABLE_CLEAR, HIDE_CLEAR, true);
+                case "2" -> PrefsBridge.putExclusiveBooleansByApp(HIDE_CLEAR, DISABLE_CLEAR, true);
+                default -> false;
+            };
         });
     }
 }
