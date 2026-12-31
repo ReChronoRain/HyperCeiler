@@ -60,24 +60,34 @@ public class DialogCustom extends BaseHook {
             return;
         }
 
+        if (PrefsBridge.getBoolean("various_dialog_window_blur")) {
+            hookWindowBlur(alertControllerCls);
+        }
+        // 后景模糊属于窗口。保留系统默认位置时，禁止注册面板重排和边距回调。
+        mDialogGravity = PrefsBridge.getStringAsInt("various_dialog_gravity", 0);
+        if (mDialogGravity != 0) hookPanel(alertControllerCls);
+    }
+
+    private void hookWindowBlur(Class<?> alertControllerCls) {
         mWindowField = findFieldIfExists(alertControllerCls, "mWindow");
         if (mWindowField != null) mWindowField.setAccessible(true);
+        final int blurRadius = Math.max(0, Math.min(300,
+            PrefsBridge.getInt("various_dialog_window_blur_radius", 60)));
+        hookAllConstructors(alertControllerCls, new IMethodHook() {
+            @Override
+            public void after(HookParam param) {
+                Window window = getWindow(param.getThisObject());
+                if (window != null) {
+                    window.getAttributes().setBlurBehindRadius(blurRadius);
+                    window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
+                }
+            }
+        });
+    }
+
+    private void hookPanel(Class<?> alertControllerCls) {
         mParentPanelField = findFieldIfExists(alertControllerCls, "mParentPanel");
         if (mParentPanelField != null) mParentPanelField.setAccessible(true);
-
-        if (PrefsBridge.getBoolean("various_dialog_window_blur")) {
-            final int blurRadius = PrefsBridge.getInt("various_dialog_window_blur_radius", 60);
-            hookAllConstructors(alertControllerCls, new IMethodHook() {
-                @Override
-                public void after(HookParam param) {
-                    Window window = getWindow(param.getThisObject());
-                    if (window != null) {
-                        window.getAttributes().setBlurBehindRadius(blurRadius);
-                        window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
-                    }
-                }
-            });
-        }
 
         boolean oldMethodFound = false;
         for (Method method : alertControllerCls.getDeclaredMethods()) {
@@ -88,7 +98,6 @@ public class DialogCustom extends BaseHook {
             }
         }
 
-        mDialogGravity = PrefsBridge.getStringAsInt("various_dialog_gravity", 0);
         mDialogHorizontalMargin = PrefsBridge.getInt("various_dialog_margin_horizontal", 0);
         mDialogBottomMargin = PrefsBridge.getInt("various_dialog_margin_bottom", 0);
 
@@ -125,13 +134,14 @@ public class DialogCustom extends BaseHook {
     }
 
     private Window getWindow(Object controller) {
-        if (mWindowField != null) {
-            try {
-                return (Window) mWindowField.get(controller);
-            } catch (IllegalAccessException ignored) {
-            }
+        try {
+            Object value = mWindowField != null ? mWindowField.get(controller)
+                : getObjectField(controller, "mWindow");
+            return value instanceof Window window ? window : null;
+        } catch (IllegalAccessException | RuntimeException ignored) {
+            // 窗口字段不可用或类型变化时保留原厂行为。
+            return null;
         }
-        return (Window) getObjectField(controller, "mWindow");
     }
 
     private View getParentPanel(Object controller) {
