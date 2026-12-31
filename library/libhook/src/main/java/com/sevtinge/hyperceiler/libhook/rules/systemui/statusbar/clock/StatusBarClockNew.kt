@@ -123,6 +123,7 @@ object StatusBarClockNew : BaseHook() {
     @Volatile private var sBold: Boolean = false
     @Volatile private var bBold: Boolean = false
     @Volatile private var nBold: Boolean = false
+    private val dateClockBold = DateClockBold()
     @Volatile private var pBold: Boolean = false
     @Volatile private var isSync: Boolean = false
     @Volatile private var isHidePClock: Boolean = false
@@ -606,7 +607,9 @@ object StatusBarClockNew : BaseHook() {
             else -> if (nClockVerticalOffset != 12) dp2px((nClockVerticalOffset - 12) * 0.5f) else 0
         }
 
-        if (shouldUseBold) {
+        if (name == "date_time" && isMoreHyperOSVersion(4f)) {
+            dateClockBold.applyBold(text, shouldUseBold)
+        } else if (shouldUseBold) {
             if (text.typeface?.isBold != true) {
                 text.typeface = Typeface.DEFAULT_BOLD
             }
