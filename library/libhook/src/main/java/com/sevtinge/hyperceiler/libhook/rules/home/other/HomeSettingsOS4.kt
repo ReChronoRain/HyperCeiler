@@ -30,6 +30,8 @@ import android.provider.Settings
 import com.sevtinge.hyperceiler.common.log.XposedLog
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
+import com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.Miui.isPad
+import com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isHyperOSVersion
 import com.sevtinge.hyperceiler.libhook.rules.home.gesture.HomeShakeOS4
 import io.github.lingqiqi5211.ezhooktool.core.findMethod
 import io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam
@@ -44,7 +46,8 @@ object HomeSettingsOS4 : BaseHook() {
 
     override fun init() {
         hookHomeMode()
-        hookMemoryInfoSetting()
+        // 澎湃 OS 4 手机的“最近任务样式”已提供“显示内存信息”，不让旧配置覆盖原生开关。
+        if (!isHyperOSVersion(4f) || isPad()) hookMemoryInfoSetting()
         BaseHook.getHotReloadRuntimeState(STATE_TITLE_RESOLVER, ContentResolver::class.java)
             ?.let(::registerTitleObserver)
         hookTitleSettings()
