@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="system_framework_volume_steps_tip">与“媒体音量阶数”只能选择一项。修改后请重启设备。</string>
+    <string-array name="volume_step_labels" translatable="false">
+        <item>@string/array_default</item>
+        <item>1.25×</item>
+        <item>1.50×</item>
+    </string-array>
+    <string-array name="volume_step_percentages" translatable="false">
+        <item>0</item>
+        <item>125</item>
+        <item>150</item>
+    </string-array>
+</resources>
