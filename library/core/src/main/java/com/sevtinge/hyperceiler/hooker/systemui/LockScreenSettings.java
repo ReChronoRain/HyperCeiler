@@ -20,6 +20,7 @@ package com.sevtinge.hyperceiler.hooker.systemui;
 
 
 import static com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.Miui.isPad;
+import static com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isHyperOSVersion;
 import static com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreHyperOSVersion;
 import static com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreSmallVersion;
 
@@ -55,8 +56,11 @@ public class LockScreenSettings extends DashboardFragment {
             setFuncHint(mHideRightButton, 1);
             setFuncHint(mBlurButton, 1);
         } else if (isMoreHyperOSVersion(3f)) {
-            setPreVisible(mHideLeftButtonNew, false);
-            setPreVisible(mHideRightButton, false);
+            // 只有澎湃 OS 4 手机的 SystemUIB 接入了新版锁屏快捷按钮。
+            if (!isHyperOSVersion(4f) || android.os.Build.VERSION.SDK_INT < 36) {
+                setPreVisible(mHideLeftButtonNew, false);
+                setPreVisible(mHideRightButton, false);
+            }
             setFuncHint(mChangeCV, 1);
             setFuncHint(mAnim, 1);
         } else if (isMoreSmallVersion(200, 2f)) {
