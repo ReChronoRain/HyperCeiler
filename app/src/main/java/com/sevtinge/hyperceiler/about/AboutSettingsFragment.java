@@ -28,7 +28,6 @@ import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.core.view.ViewCompat;
 import androidx.core.widget.NestedScrollView;
 import androidx.fragment.app.Fragment;
 import androidx.preference.Preference;
@@ -119,6 +118,8 @@ public class AboutSettingsFragment extends BasePreferenceFragment
         }
         if (mRootView == null) {
             mRootView = inflater.inflate(R.layout.about_settings, container, false);
+            // 退出首页时背景初始化可能提前结束，但父页面仍会分发边距。根视图一创建就保存原始值，避免空引用或重复累加。
+            mViewInitPadding = new ViewUtils.RelativePadding(mRootView);
 
             ViewGroup prefsContainer = mRootView.findViewById(R.id.prefs_container);
             View onCreateView = super.onCreateView(inflater, container, savedInstanceState);
@@ -334,7 +335,7 @@ public class AboutSettingsFragment extends BasePreferenceFragment
     @Override
     public void onContentInsetChanged(Rect rect) {
         super.onContentInsetChanged(rect);
-        if (mRootView != null) {
+        if (rect != null && mRootView != null && mViewInitPadding != null) {
             ViewUtils.RelativePadding relativePadding = new ViewUtils.RelativePadding(mViewInitPadding);
             boolean isLayoutRtl = ViewUtils.isLayoutRtl(mRootView);
             relativePadding.start += isLayoutRtl ? rect.right : rect.left;
@@ -473,12 +474,6 @@ public class AboutSettingsFragment extends BasePreferenceFragment
         if (context == null) {
             return;
         }
-        mViewInitPadding = new ViewUtils.RelativePadding(
-            ViewCompat.getPaddingStart(mRootView),
-            mRootView.getPaddingTop(),
-            ViewCompat.getPaddingEnd(mRootView),
-            mRootView.getPaddingBottom()
-        );
         setContentViewPadding();
         if (mBgEffectView == null && mContentView != null) {
             mBgEffectView = LayoutInflater.from(context).inflate(R.layout.app_about_bg, mContentView, false);
@@ -672,6 +667,7 @@ public class AboutSettingsFragment extends BasePreferenceFragment
         mBgEffectController = null;
         mContentView = null;
         mRootView = null;
+        mViewInitPadding = null;
         unregisterNetworkCallback();
         executor.shutdownNow();
     }
