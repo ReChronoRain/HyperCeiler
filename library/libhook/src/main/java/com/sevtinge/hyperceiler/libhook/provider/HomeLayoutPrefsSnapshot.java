@@ -32,6 +32,12 @@ public final class HomeLayoutPrefsSnapshot {
     public static final String RECENTS_BAR_VERSION = "hc_recents_bar_version";
     public static final String RECENT_CARDS_KEY = "home_recent_hide_card";
     public static final String RECENT_CARDS_VERSION = "hc_recent_cards_version";
+    /** 旧桌面弹簧响应与新版启动时长均按百分比设置，100 为原速。 */
+    public static final String LEGACY_OPEN_KEY = "home_title_animation_speed";
+    /** 新版打开应用时长开关的完整配置键。 */
+    public static final String OPEN_ENABLE_PREF = "prefs_key_home_animation_open_rate_enable";
+    /** 新版打开应用时长倍率的完整配置键。 */
+    public static final String OPEN_RATE_PREF = "prefs_key_home_animation_open_rate";
     private static final String[][] KEYS = {
         {"boolean", "home_drawer_hide_search"},
         {"integer", "task_view_corners"},
@@ -145,6 +151,11 @@ public final class HomeLayoutPrefsSnapshot {
         }
     }
 
+    /** 仅沿用新版能表达的旧倍率，越界值不截断，也不改动旧配置。 */
+    public static int legacyOpenRate(Object saved) {
+        return saved instanceof Integer rate && rate >= 30 && rate <= 200 ? rate : 100;
+    }
+
     public static Cursor cursor(SharedPreferences prefs) {
         if (prefs == null) return null;
         try { return cursorValues(prefs.getAll()); }
@@ -159,7 +170,13 @@ public final class HomeLayoutPrefsSnapshot {
     static Cursor cursorValues(Map<String, ?> snapshot, int hapticProfile) {
         if (snapshot == null) return null;
         try {
-            Map<String, ?> values = new HashMap<>(snapshot);
+            Map<String, Object> values = new HashMap<>(snapshot);
+            // 仅补本次快照缺失的字段。用户明确关闭时保留关闭，调节过的新版倍率也始终优先。
+            int inherited = legacyOpenRate(values.get("prefs_key_" + LEGACY_OPEN_KEY));
+            if (inherited != 100) {
+                values.putIfAbsent(OPEN_ENABLE_PREF, true);
+                values.putIfAbsent(OPEN_RATE_PREF, inherited);
+            }
             boolean alreadyHigh = alreadyHigh(values);
             String[] columns = new String[KEYS.length + 1];
             columns[0] = "schema";
