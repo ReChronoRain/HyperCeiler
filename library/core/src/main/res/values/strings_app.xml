@@ -1981,6 +1981,8 @@
     <string name="home_dock_bg_opacity">Opacity</string>
     <string name="home_dock_os4_window_hint">HyperOS 4 requires the System Framework scope and a reboot after updating. Soft-light glass uses the native system material, with system blur as fallback if initialization fails.</string>
     <string name="home_dock_os4_style_glass">Soft-light glass</string>
+    <string name="home_dock_hyperlight_sfg">Use HyperLight SFG API</string>
+    <string name="home_dock_hyperlight_sfg_summary">Follow the HyperLight System UI soft glass preset. If unavailable, use the original Dock material.</string>
 
     <string-array name="home_haptic_firmware_names">
         <item>Candy</item>
