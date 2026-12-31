@@ -58,9 +58,11 @@ public final class LogcatLogLoader {
                 }
             });
             errors = File.createTempFile("logcat-import-", ".err", context.getCacheDir());
-            String since=new java.text.SimpleDateFormat("MM-dd HH:mm:ss.SSS",java.util.Locale.US)
+            // 元旦前六小时可能跨年，省略年份会让 logcat 把上一年 12 月误当成未来时间。
+            String since=new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS",java.util.Locale.US)
                 .format(new java.util.Date(System.currentTimeMillis()-6L*60*60*1000));
-            String command=hookOnly?"logcat -b all -d -T '"+since+"' -v long -v epoch -v usec -v uid HyperCeiler.HookDiagnostics:I '*:S'"
+            // 桌面诊断写入主缓冲区。只在专项采集时缩小范围，避免其他缓冲区挤占读取时间。
+            String command=hookOnly?"logcat -b main -d -T '"+since+"' -v long -v epoch -v usec -v uid HyperCeiler.HookDiagnostics:I '*:S'"
                 :"logcat -b all -d -t 12000 -v long -v epoch -v usec -v uid";
             reader = new ProcessBuilder("su", "-c", command)
                 .redirectError(errors).start();
