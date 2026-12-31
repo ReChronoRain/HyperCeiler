@@ -18,7 +18,10 @@
  */
 package com.sevtinge.hyperceiler.hooker;
 
+import static com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.Miui.isPad;
+import static com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isHyperOSVersion;
 import static com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreSmallVersion;
+import static com.sevtinge.hyperceiler.libhook.utils.api.DeviceTypeUtils.isFoldable;
 import static com.sevtinge.hyperceiler.sub.SubPickerActivity.IME_MODE;
 
 import android.content.Intent;
@@ -44,6 +47,7 @@ import fan.preference.DropDownPreference;
 import fan.preference.SeekBarPreferenceCompat;
 
 public class VariousFragment extends DashboardFragment {
+    public static final String PREF_CLIPBOARD_CLEAR = "prefs_key_add_clipboard_clear";
     private static final String PREF_IME_STYLE = "prefs_key_various_unlock_ime_style";
     private static final String PREF_IME_TARGET_APPS = "prefs_key_various_unlock_ime_apps";
     private static final String PREF_IME_SHOW_ALL = "prefs_key_various_unlock_ime_show_all";
@@ -56,13 +60,17 @@ public class VariousFragment extends DashboardFragment {
     private static final int IME_STYLE_AOSP = 2;
 
     SwitchPreference mClipboard;
-    SwitchPreference mClipboardClear;
     SwitchPreference mShowAllImeList;
     SwitchPreference mImeListUiCount;
     DropDownPreference mImeStyle;
     DropDownPreference mAospImeNavBarLayoutStart;
     DropDownPreference mAospImeNavBarLayoutEnd;
     Preference mImeTargetApps;
+
+    // 澎湃 OS 4 直板手机的输入法底栏已有清空入口，保留平板和折叠屏原有逻辑。
+    public static boolean hasNativeClipboardClear() {
+        return isHyperOSVersion(4f) && !isPad() && !isFoldable();
+    }
 
     @Override
     public int getPreferenceScreenResId() {
@@ -72,7 +80,7 @@ public class VariousFragment extends DashboardFragment {
     @Override
     public void initPrefs() {
         mClipboard = findPreference("prefs_key_sogou_xiaomi_clipboard");
-        mClipboardClear = findPreference("prefs_key_add_clipboard_clear");
+        Preference clear = findPreference(PREF_CLIPBOARD_CLEAR);
         mImeStyle = findPreference(PREF_IME_STYLE);
         mImeTargetApps = findPreference(PREF_IME_TARGET_APPS);
         mShowAllImeList = findPreference(PREF_IME_SHOW_ALL);
@@ -80,8 +88,13 @@ public class VariousFragment extends DashboardFragment {
         mAospImeNavBarLayoutStart = findPreference(PREF_AOSP_IME_NAV_BAR_LAYOUT_START);
         mAospImeNavBarLayoutEnd = findPreference(PREF_AOSP_IME_NAV_BAR_LAYOUT_END);
 
-        if (isMoreSmallVersion(200, 2f)) {
-            setFuncHint(mClipboardClear, 2);
+        if (clear != null) {
+            if (hasNativeClipboardClear()) {
+                // 跳过可能重置旧配置的版本提示。
+                clear.setVisible(false);
+            } else if (isMoreSmallVersion(200, 2f)) {
+                setFuncHint(clear, 2);
+            }
         }
 
         if (mClipboard != null) {
