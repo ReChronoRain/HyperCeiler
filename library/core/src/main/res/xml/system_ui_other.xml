@@ -36,6 +36,13 @@
             android:key="prefs_key_system_ui_monet_overlay_custom_color"
             android:title="@string/system_ui_monet_overlay_custom_color" />
 
+        <fan.preference.DropDownPreference
+            android:defaultValue="SYSTEM"
+            android:key="prefs_key_system_ui_monet_theme_style"
+            android:title="@string/system_ui_monet_theme_style"
+            app:entries="@array/system_ui_monet_theme_style_entries"
+            app:entryValues="@array/system_ui_monet_theme_style_values" />
+
     </PreferenceCategory>
 
     <PreferenceCategory android:title="@string/system_ui_notification_title">

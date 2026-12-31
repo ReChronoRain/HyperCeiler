@@ -1020,6 +1020,15 @@
     <string name="system_ui_monet_overlay_custom">Customize theme color</string>
     <string name="system_ui_monet_overlay_custom_desc">Customize theme colors instead of fetching colors from system wallpaper</string>
     <string name="system_ui_monet_overlay_custom_color">Choose theme color</string>
+    <string name="system_ui_monet_theme_style">Color scheme</string>
+    <string name="system_ui_monet_theme_style_system">Follow system</string>
+    <string name="system_ui_monet_theme_style_tonal_spot">Tonal Spot</string>
+    <string name="system_ui_monet_theme_style_spritz">Spritz</string>
+    <string name="system_ui_monet_theme_style_vibrant">Vibrant</string>
+    <string name="system_ui_monet_theme_style_expressive">Expressive</string>
+    <string name="system_ui_monet_theme_style_rainbow">Rainbow</string>
+    <string name="system_ui_monet_theme_style_fruit_salad">Fruit Salad</string>
+    <string name="system_ui_monet_theme_style_monochromatic">Monochromatic</string>
     <string name="system_ui_qs_label">Quick switch tab</string>
     <string name="system_ui_notification_title">Notification</string>
     <string name="system_ui_other_notification_fix">Disable notification whitelist</string>

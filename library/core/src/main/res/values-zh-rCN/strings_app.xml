@@ -981,6 +981,15 @@
     <string name="system_ui_monet_overlay_custom">自定义主题色</string>
     <string name="system_ui_monet_overlay_custom_desc">自定义主题颜色，而不是从壁纸中提取颜色</string>
     <string name="system_ui_monet_overlay_custom_color">选择主题色</string>
+    <string name="system_ui_monet_theme_style">配色方案</string>
+    <string name="system_ui_monet_theme_style_system">跟随系统</string>
+    <string name="system_ui_monet_theme_style_tonal_spot">Tonal Spot</string>
+    <string name="system_ui_monet_theme_style_spritz">Spritz</string>
+    <string name="system_ui_monet_theme_style_vibrant">Vibrant</string>
+    <string name="system_ui_monet_theme_style_expressive">Expressive</string>
+    <string name="system_ui_monet_theme_style_rainbow">Rainbow</string>
+    <string name="system_ui_monet_theme_style_fruit_salad">Fruit Salad</string>
+    <string name="system_ui_monet_theme_style_monochromatic">Monochromatic</string>
     <string name="system_ui_qs_label">快捷开关标签</string>
     <string name="system_ui_notification_title">通知</string>
     <string name="system_ui_other_notification_fix">禁用通知白名单</string>

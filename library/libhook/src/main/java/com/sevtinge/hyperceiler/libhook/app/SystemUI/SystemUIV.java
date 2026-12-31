@@ -284,7 +284,10 @@ public class SystemUIV extends BaseLoad {
                 && PrefsBridge.getBoolean("system_framework_guided_access_block_dialog"));
         initHook(new UiLockApp(), PrefsBridge.getBoolean("system_framework_guided_access") && PrefsBridge.getBoolean("system_framework_guided_access_status"));
         initHook(new AllowManageAllNotifications(), PrefsBridge.getBoolean("system_framework_allow_manage_all_notifications"));
-        initHook(new MonetThemeOverlay(), PrefsBridge.getBoolean("system_ui_monet_overlay_custom"));
+        initHook(new MonetThemeOverlay(),
+            PrefsBridge.getBoolean(MonetThemeOverlay.PREF_CUSTOM_ENABLE)
+                || !MonetThemeOverlay.STYLE_SYSTEM.equals(
+                    PrefsBridge.getString(MonetThemeOverlay.PREF_THEME_STYLE, MonetThemeOverlay.STYLE_SYSTEM)));
         initHook(new BrightnessPct(), PrefsBridge.getBoolean("system_showpct_title"));
         initHook(new NotificationFreeform(), PrefsBridge.getBoolean("system_ui_notification_freeform"));
         initHook(DisableMiuiMultiWinSwitch.INSTANCE, PrefsBridge.getBoolean("system_ui_disable_miui_multi_win_switch"));
