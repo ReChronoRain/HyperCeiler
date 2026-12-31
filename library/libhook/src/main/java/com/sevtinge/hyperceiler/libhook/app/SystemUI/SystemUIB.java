@@ -66,6 +66,7 @@ import com.sevtinge.hyperceiler.libhook.rules.systemui.lockscreen.HideLockScreen
 import com.sevtinge.hyperceiler.libhook.rules.systemui.lockscreen.HideLockscreenZenMode;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.lockscreen.KeepNotification;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.lockscreen.LockScreenDoubleTapToSleep;
+import com.sevtinge.hyperceiler.libhook.rules.systemui.lockscreen.LockscreenShortcutsOS4;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.lockscreen.NotificationShowOnKeyguard;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.lockscreen.ScramblePIN;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.navigation.HandleLineCustom;
@@ -112,6 +113,7 @@ import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.network.Network
 import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.network.NetworkSpeedSpacing;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.network.NewNetworkSpeed;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.network.NewNetworkSpeedStyle;
+import com.sevtinge.hyperceiler.libhook.utils.hookapi.systemui.Keyguard;
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.systemui.MiuiStub;
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.systemui.controlcenter.MediaControlBgFactory;
 
@@ -168,6 +170,10 @@ public class SystemUIB extends BaseLoad {
         initHook(AllowThirdLockScreenUseFace.INSTANCE, PrefsBridge.getBoolean("system_ui_lock_screen_allow_third_face"));
         initHook(new DisableUnlockByBleToast(), PrefsBridge.getBoolean("system_ui_lock_screen_disable_unlock_by_ble_toast"));
         initHook(LockScreenDoubleTapToSleep.INSTANCE, PrefsBridge.getBoolean("system_ui_lock_screen_double_lock"));
+        if (os4 && !isPad()) {
+            initHook(LockscreenShortcutsOS4.INSTANCE, Keyguard.getLeftButtonType() != 0
+                || PrefsBridge.getBoolean("system_ui_lock_screen_hide_camera"));
+        }
 
         // 状态栏图标
         initHook(new StatusBarIcon(), true);
