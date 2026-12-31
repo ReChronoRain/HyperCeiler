@@ -169,7 +169,7 @@ public class AlwaysShowDownloadLink extends BaseHook {
 
     private void displayLink(Object owner, Object task) throws ReflectiveOperationException {
         // 必须仍绑定本次回调中的同一实例；值相同的新任务也不能沿用旧回调。
-        if (owner == null || mBoundTask.get(owner) != task) return;
+        if (owner == null || !new WeakReference<>(task).refersTo(mBoundTask.get(owner))) return;
         if (!(mGetView.invoke(owner) instanceof View root) || !resolveIds(root.getResources())) return;
         View row = root.findViewById(mRowId);
         if (row == null || !(row.findViewById(mLinkId) instanceof TextView link)) return;
