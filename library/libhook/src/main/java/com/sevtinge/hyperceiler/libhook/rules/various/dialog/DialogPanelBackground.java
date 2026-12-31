@@ -76,7 +76,7 @@ final class DialogPanelBackground {
     }
 
     // 系统视图的材质接口可以共用。圆角接口属于宿主类，只保留到面板分离。
-    private record Property(Method getter, Method write, Field fallback) {
+    private record Property(Method getter, Method write) {
         static final Property MATERIAL = resolve(View.class, "PassWindowBlurEnabled", boolean.class);
 
         static Property resolve(Class<?> type, String name, Class<?> value) {
@@ -87,14 +87,13 @@ final class DialogPanelBackground {
                 try {
                     Method getter = type.getMethod("get" + name);
                     if (getter.getReturnType() != value || Modifier.isStatic(getter.getModifiers())) return null;
-                    return new Property(getter, write, null);
+                    return new Property(getter, write);
                 } catch (NoSuchMethodException missing) {
                     // 系统设置 37 的新版面板只公开写入方法。仅读取原半径，仍由宿主刷新裁剪。
                     if (value != float.class || !"CornerRadius".equals(name)) return null;
                     Field radius = type.getDeclaredField("mRadius");
                     if (radius.getType() != float.class || Modifier.isStatic(radius.getModifiers())) return null;
-                    radius.setAccessible(true);
-                    return new Property(null, write, radius);
+                    return new Property(null, write);
                 }
             } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
                 return null;
@@ -102,7 +101,7 @@ final class DialogPanelBackground {
         }
 
         Object read(View panel) throws ReflectiveOperationException {
-            return getter != null ? getter.invoke(panel) : fallback.getFloat(panel);
+            return getter != null ? getter.invoke(panel) : BaseHook.getFloatField(panel, "mRadius");
         }
     }
 
