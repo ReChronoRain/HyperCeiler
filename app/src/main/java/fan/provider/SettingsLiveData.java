@@ -52,7 +52,7 @@ public class SettingsLiveData<T> extends LiveData<T> {
             // 从 Provider 获取原始字符串
             String raw = queryRawValue(c, u, key, null);
             // 转换为 boolean
-            return raw != null ? Boolean.parseBoolean(raw) : defValue;
+            return Settings.parseBoolean(raw, defValue);
         });
     }
 
