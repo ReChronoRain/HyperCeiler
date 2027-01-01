@@ -76,6 +76,29 @@
             app:minValue="8"
             app:stepValue="1" />
 
+        <SwitchPreference
+            android:defaultValue="false"
+            android:key="prefs_key_system_ui_statusbar_music_remove_cutout_gap"
+            android:summary="@string/system_ui_statusbar_music_remove_cutout_gap_desc"
+            android:title="@string/system_ui_statusbar_music_remove_cutout_gap_title" />
+
+        <SwitchPreference
+            android:defaultValue="false"
+            android:key="prefs_key_system_ui_statusbar_music_margin_horizontal_switch"
+            android:title="@string/system_ui_statusbar_music_margin_horizontal_title" />
+
+        <SeekBarPreferenceCompat
+            android:dependency="prefs_key_system_ui_statusbar_music_margin_horizontal_switch"
+            android:key="prefs_key_system_ui_statusbar_music_margin_horizontal"
+            android:title="@string/system_ui_statusbar_music_margin_horizontal_value_title"
+            app:defaultValue="8"
+            app:defaultValueTitle="@string/array_default"
+            app:format="%s dp"
+            app:maxValue="24"
+            app:minValue="0"
+            app:showSeekBarValue="true"
+            app:stepValue="1" />
+
     </PreferenceCategory>
 
     <PreferenceCategory

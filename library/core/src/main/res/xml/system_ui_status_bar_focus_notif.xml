@@ -31,6 +31,24 @@
             android:fragment="com.sevtinge.hyperceiler.hooker.systemui.statusbar.FocusNotificationLyricsSettings"
             android:title="@string/system_ui_statusbar_music_title" />
 
+        <SwitchPreference
+            android:defaultValue="false"
+            android:key="prefs_key_system_ui_island_pad_max_width_switch"
+            android:summary="@string/system_ui_island_pad_max_width_desc"
+            android:title="@string/system_ui_island_pad_max_width_title" />
+
+        <SeekBarPreferenceCompat
+            android:dependency="prefs_key_system_ui_island_pad_max_width_switch"
+            android:key="prefs_key_system_ui_island_pad_max_width"
+            android:title="@string/system_ui_island_pad_max_width_value_title"
+            app:defaultValue="320"
+            app:defaultValueTitle="@string/array_default"
+            app:format="%s dp"
+            app:maxValue="600"
+            app:minValue="180"
+            app:showSeekBarValue="true"
+            app:stepValue="10" />
+
     </PreferenceCategory>
 
 

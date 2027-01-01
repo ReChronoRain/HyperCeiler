@@ -42,6 +42,7 @@ import com.sevtinge.hyperceiler.libhook.rules.systemui.plugin.systemui.StartColl
 import com.sevtinge.hyperceiler.libhook.rules.systemui.plugin.systemui.UnlockCarSicknessTile
 import com.sevtinge.hyperceiler.libhook.rules.systemui.plugin.systemui.VolumeOrQSBrightnessValue
 import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.island.FocusNotifLyric
+import com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.island.IslandLyricLayout
 import com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreSmallVersion
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.PluginFactory
 import io.github.lingqiqi5211.ezhooktool.core.findMethod
@@ -73,6 +74,10 @@ object NewPluginHelperKt : BaseHook() {
         PluginFactory.PLUGIN_COMPONENT_MIUI_SYSTEMUI,
         "miui.systemui.notification.FocusNotificationPluginImpl"
     )
+    private val COMPONENT_DYNAMIC_ISLAND = ComponentName(
+        PluginFactory.PLUGIN_COMPONENT_MIUI_SYSTEMUI,
+        "miui.systemui.notification.NotificationDynamicIslandPluginImpl"
+    )
     private val COMPONENT_AOD_SHORTCUT = ComponentName(
         PluginFactory.PLUGIN_COMPONENT_MIUI_AOD,
         "com.miui.keyguard.shortcuts.ShortcutPluginImpl"
@@ -84,6 +89,7 @@ object NewPluginHelperKt : BaseHook() {
         COMPONENT_CONTROL_CENTER,
         COMPONENT_NOTIF_STAT,
         COMPONENT_FOCUS_NOTIF,
+        COMPONENT_DYNAMIC_ISLAND,
         COMPONENT_AOD_SHORTCUT
     )
 
@@ -288,9 +294,22 @@ object NewPluginHelperKt : BaseHook() {
             COMPONENT_FOCUS_NOTIF -> {
                 XposedLog.d(TAG, lpparam.packageName, "Plugin for sysui NotificationStatPluginImpl loaded.")
 
-                val enabledLoaders = ArrayList<Pair<String, (ClassLoader) -> Unit>>(1)
+                val enabledLoaders = ArrayList<Pair<String, (ClassLoader) -> Unit>>(2)
                 if (PrefsBridge.getBoolean("system_ui_statusbar_music_switch") || PrefsBridge.getBoolean("system_ui_unlock_all_focus")) {
                     enabledLoaders.add(Pair("FocusNotifLyric", FocusNotifLyric::initLoader))
+                }
+                if (IslandLyricLayout.isAnyEnabled()) {
+                    enabledLoaders.add(Pair("IslandLyricLayout", IslandLyricLayout::initLoader))
+                }
+                loadClassLoaders(componentName.toString(), classLoader, enabledLoaders)
+            }
+
+            COMPONENT_DYNAMIC_ISLAND -> {
+                XposedLog.d(TAG, lpparam.packageName, "Plugin for sysui dynamic island loaded.")
+
+                val enabledLoaders = ArrayList<Pair<String, (ClassLoader) -> Unit>>(1)
+                if (IslandLyricLayout.isAnyEnabled()) {
+                    enabledLoaders.add(Pair("IslandLyricLayout", IslandLyricLayout::initLoader))
                 }
                 loadClassLoaders(componentName.toString(), classLoader, enabledLoaders)
             }
