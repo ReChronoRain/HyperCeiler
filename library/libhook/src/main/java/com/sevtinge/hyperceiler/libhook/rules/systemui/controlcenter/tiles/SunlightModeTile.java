@@ -98,6 +98,11 @@ public class SunlightModeTile extends TileUtils {
     private ScreenOffReceiver mCustomReceiver;
     private boolean mRestoreAutoBrightness;
 
+    // 切换到手动亮度后，系统需要一段时间同步档位。连写可能把临时值记成自动亮度。
+    private int mCustomGeneration;
+    private boolean mCustomWaiting;
+    private boolean mRestorePending;
+
     // 运行时状态（使用 volatile 保证多线程可见性）
     private volatile int mLastBrightness = 0;
     private volatile int mTargetBrightness = 0;
@@ -309,11 +314,6 @@ public class SunlightModeTile extends TileUtils {
         }
     }
 
-    // 切换到手动亮度后，系统需要一段时间同步档位。连写可能把临时值记成自动亮度。
-    private int mCustomGeneration;
-    private boolean mCustomWaiting;
-    private boolean mRestorePending;
-
     private synchronized void toggleSystemCustomBrightness(Context context) {
         if (mIsListeningBroadcast) {
             updateSystemCustomBrightness(context, true);
@@ -376,23 +376,33 @@ public class SunlightModeTile extends TileUtils {
         }
         if (mCustomWaiting) return false;
 
+        return syncCustomBrightness(context);
+    }
+
+    private boolean syncCustomBrightness(Context context) {
         var resolver = context.getContentResolver();
         int current = Settings.System.getInt(resolver, SETTING_SCREEN_BRIGHTNESS, -1);
         int mode = Settings.System.getInt(resolver, SETTING_SCREEN_BRIGHTNESS_MODE, -1);
         if (current < 0 || mode < 0) return false;
         boolean active = mode == 0 && mTargetBrightness > 0 && current == mTargetBrightness;
         if (active && !mRestorePending) return true;
+
         // 外部调节优先。还原失败保留监听，下一次刷新或息屏时重试。
-        if (active && current != mLastBrightness
-            && (!Settings.System.putInt(resolver, SETTING_SCREEN_BRIGHTNESS, mLastBrightness)
-            || Settings.System.getInt(resolver, SETTING_SCREEN_BRIGHTNESS, -1) != mLastBrightness)) return false;
-        if (mRestoreAutoBrightness && mode == 0
-            && (!Settings.System.putInt(resolver, SETTING_SCREEN_BRIGHTNESS_MODE, 1)
-            || Settings.System.getInt(resolver, SETTING_SCREEN_BRIGHTNESS_MODE, -1) != 1)) return false;
+        finishCustomBrightness(context, active && current != mLastBrightness, mode);
+        return false;
+    }
+
+    private void finishCustomBrightness(Context context, boolean restoreBrightness, int mode) {
+        if (restoreBrightness && !writeAndVerify(context, SETTING_SCREEN_BRIGHTNESS, mLastBrightness)) return;
+        if (mRestoreAutoBrightness && mode == 0 && !writeAndVerify(context, SETTING_SCREEN_BRIGHTNESS_MODE, 1)) return;
         mRestorePending = false;
         mRestoreAutoBrightness = false;
         releaseCustomReceiver(context);
-        return false;
+    }
+
+    private static boolean writeAndVerify(Context context, String key, int value) {
+        var resolver = context.getContentResolver();
+        return Settings.System.putInt(resolver, key, value) && Settings.System.getInt(resolver, key, -1) == value;
     }
 
     private void registerCustomReceiver(Context context) {
