@@ -31,13 +31,12 @@ import androidx.preference.SwitchPreference;
 
 import com.sevtinge.hyperceiler.core.R;
 import com.sevtinge.hyperceiler.dashboard.DashboardFragment;
+import com.sevtinge.hyperceiler.libhook.utils.api.DeviceTypeUtils;
 import com.sevtinge.hyperceiler.prefs.RecommendPreference;
 import com.sevtinge.hyperceiler.sub.SubPickerActivity;
 
 public class HomeTitleSettings extends DashboardFragment {
 
-    SwitchPreference mDisableMonoChrome;
-    SwitchPreference mDisableMonetColor;
     SwitchPreference mDisableHideTheme;
     Preference mIconTitleCustomization;
     RecommendPreference mRecommend;
@@ -48,13 +47,20 @@ public class HomeTitleSettings extends DashboardFragment {
         return R.xml.home_title;
     }
 
+    private void resetDisabledIconSwitch(String key) {
+        if (HomeOS4AdaptationGate.isTitleKeyAdapted(key)) return;
+        SwitchPreference toggle = findPreference(key);
+        if (toggle != null && toggle.isChecked()) toggle.setChecked(false);
+    }
+
     @Override
     public void initPrefs() {
-        mDisableMonoChrome = findPreference("prefs_key_home_other_icon_mono_chrome");
-
-        mDisableMonoChrome.setOnPreferenceChangeListener((preference, o) -> true);
-        mDisableMonetColor = findPreference("prefs_key_home_other_icon_monet_color");
-        mDisableMonetColor.setOnPreferenceChangeListener((preference, o) -> true);
+        // OS4 手机桌面未接入旧图标配色规则。只关闭适配表明确禁用的开关，保留用户选色。
+        if (isHyperOSVersion(4f) && !isPad() && !DeviceTypeUtils.isFoldable()) {
+            resetDisabledIconSwitch("prefs_key_home_other_icon_mono_chrome");
+            resetDisabledIconSwitch("prefs_key_home_other_icon_monet_color");
+            resetDisabledIconSwitch("prefs_key_home_other_use_edit_color");
+        }
         mDisableHideTheme = findPreference("prefs_key_home_title_disable_hide_theme");
 
         mIconTitleCustomization = findPreference("prefs_key_home_title_title_icontitlecustomization");

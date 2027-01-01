@@ -58,6 +58,10 @@ public final class HomeOS4AdaptationGate {
 
     private HomeOS4AdaptationGate() {}
 
+    static boolean isTitleKeyAdapted(String key) {
+        return ADAPTED_TITLE_KEYS.contains(key);
+    }
+
     public static void apply(PreferenceGroup screen, int xml) {
         if (!isHyperOSVersion(4f)) return;
         HomeOS4FrameworkLabel.apply(screen);
