@@ -134,6 +134,11 @@ public class QuickManagerAccessibilityPermission extends BaseHook {
             .putExtra(Intent.EXTRA_COMPONENT_NAME, component.flattenToString())
             .putExtra(":settings:show_fragment_title", service.loadLabel(activity.getPackageManager()).toString());
 
+        postSystemDetails(activity, details);
+        return true;
+    }
+
+    private void postSystemDetails(Activity activity, Intent details) {
         // 等待小米设置完成自身的入口检查，返回或重建页面时不重复跳转。
         activity.getWindow().getDecorView().post(() -> {
             if (activity.isFinishing() || activity.isDestroyed()) return;
@@ -143,7 +148,6 @@ public class QuickManagerAccessibilityPermission extends BaseHook {
                 XposedLog.w(TAG, activity.getPackageName(), "系统未提供可用的服务详情页，保留无障碍总页", e);
             }
         });
-        return true;
     }
 
     private static ServiceInfo findSingleService(Activity activity, String caller) {
