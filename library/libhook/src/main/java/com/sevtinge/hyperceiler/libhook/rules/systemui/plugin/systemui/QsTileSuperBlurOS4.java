@@ -24,9 +24,7 @@ import android.content.res.Resources;
 import android.graphics.Point;
 import android.view.View;
 
-import com.sevtinge.hyperceiler.libhook.BuildConfig;
 import com.sevtinge.hyperceiler.libhook.base.BaseHook;
-import com.sevtinge.hyperceiler.libhook.base.HookDiagnostics;
 
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
@@ -68,48 +66,29 @@ final class QsTileSuperBlurOS4 {
     }
 
     private static Field field(Class<?> owner, String name) throws NoSuchFieldException {
-        Field f = owner.getDeclaredField(name);
-        f.setAccessible(true);
-        return f;
+        Field result = BaseHook.findFieldIfExists(owner, name);
+        if (result == null || result.getDeclaringClass() != owner) throw new NoSuchFieldException(name);
+        return result;
     }
 
     private static MethodHandle method(Class<?> owner, String name, Class<?>... parameters)
             throws ReflectiveOperationException {
-        Method m = owner.getDeclaredMethod(name, parameters);
-        m.setAccessible(true);
-        return MethodHandles.lookup().unreflect(m);
-    }
-
-    /** 仅在调试版记录普通磁贴的材质分支，不记录视图和用户数据。 */
-    private static final class Trace {
-        static final int MODE = 1, DRAWABLE = 2, ACCEPT = 4, FAILURE = 8, GLASS = 16, MISSING = 32;
-        private static volatile int seen;
-
-        static void once(int bit, String code, Object view) {
-            if ((seen & bit) != 0) return;
-            synchronized (Trace.class) {
-                if ((seen & bit) != 0) return;
-                seen |= bit;
-            }
-            if (bit == MODE) {
-                try {
-                    Class<?> style = view.getClass().getClassLoader().loadClass("miui.systemui.util.MiBackgroundStyle");
-                    code = (boolean) method(style, "isBionicsMode").invoke() ? "BLEND BIONICS"
-                        : (boolean) method(style, "isClassicMode").invoke() ? "BLEND CLASSIC" : "BLEND UNKNOWN";
-                } catch (Throwable error) {
-                    if (error instanceof VirtualMachineError fatal) throw fatal;
-                    if (error instanceof ThreadDeath fatal) throw fatal;
-                    code = "BLEND UNKNOWN";
-                }
-            }
-            HookDiagnostics.event("module.tile", "", "", "", code, "");
-        }
+        Method result = BaseHook.findMethodExactIfExists(owner, name, parameters);
+        if (result == null || result.getDeclaringClass() != owner) throw new NoSuchMethodException(name);
+        return MethodHandles.lookup().unreflect(result);
     }
 
     // 玻璃材质接口可选，保留系统当前材质模式。
     private static final class Glass {
-        private final MethodHandle mode, fromColor, toColor, fromGlass, toGlass, style;
-        private final Field lights, source, colors;
+        private final MethodHandle mode;
+        private final MethodHandle fromColor;
+        private final MethodHandle toColor;
+        private final MethodHandle fromGlass;
+        private final MethodHandle toGlass;
+        private final MethodHandle style;
+        private final Field lights;
+        private final Field source;
+        private final Field colors;
         private Tokens cached;
 
         // 插件单例提供固定的玻璃材质参数。
@@ -144,30 +123,43 @@ final class QsTileSuperBlurOS4 {
         private Tokens tokens() throws Throwable {
             Tokens known = cached;
             if (known != null) return known;
-            Object bg = source.get(null), provider = colors.get(null);
+            Object bg = source.get(null);
+            Object provider = colors.get(null);
             if (bg == null || provider == null) return null;
-            Object normal = fromGlass.invoke(bg), active = toGlass.invoke(bg);
+            Object normal = fromGlass.invoke(bg);
+            Object active = toGlass.invoke(bg);
             if (normal == null || active == null) return null;
-            return cached = new Tokens(normal, active, provider);
+            cached = new Tokens(normal, active, provider);
+            return cached;
         }
 
         // 点亮时复用收起状态下滑杆的玻璃材质。
         // 图标复用时，系统会先恢复自己的样式。
-        boolean active(View owner, View target) throws Throwable {
+        void active(View owner, View target) throws Throwable {
             Object light = lights.get(owner);
-            if (light == null) return false;
+            if (light == null) return;
             Tokens t = tokens();
-            if (t == null) return false;
-            Object off = fromColor.invoke(t.colorProvider()), on = toColor.invoke(t.colorProvider());
-            if (off == null || on == null) return false;
+            if (t == null) return;
+            Object off = fromColor.invoke(t.colorProvider());
+            Object on = toColor.invoke(t.colorProvider());
+            if (off == null || on == null) return;
             style.invoke(target, off, on, 1f, t.normal(), t.active(), 1f, true, true, 0f, light);
-            return true;
         }
     }
 
     private static final class Blend implements IMethodHook {
-        private final Field state, value, disabled, card, detail, icon, pluginContext, activeColor;
-        private final MethodHandle restricted, enabled, material, apply;
+        private final Field state;
+        private final Field value;
+        private final Field disabled;
+        private final Field card;
+        private final Field detail;
+        private final Field icon;
+        private final Field pluginContext;
+        private final Field activeColor;
+        private final MethodHandle restricted;
+        private final MethodHandle enabled;
+        private final MethodHandle material;
+        private final MethodHandle apply;
         private final Glass glass;
         private Palette palette;
 
@@ -194,63 +186,57 @@ final class QsTileSuperBlurOS4 {
         public void after(HookParam param) {
             if (param.getThrowable() != null) return;
             Object[] args = param.getArgs();
-            boolean small = icon != null;
-            if (small) {
-                if (BuildConfig.DEBUG) Trace.once(Trace.MODE, null, param.getThisObject());
-                float progress = (float) args[0];
-                if (progress != 0f && progress != 1f || (float) args[1] != 0f) return;
-            } else if (args[0] instanceof Float progress && progress != 1f) {
+            if (!atEndpoint(args)) return;
+            try {
+                update((View) param.getThisObject(), args);
+            } catch (VirtualMachineError | ThreadDeath fatal) {
+                throw fatal;
+            } catch (Throwable ignored) {
+                // 插件版本不兼容时保留系统已经绘制的背景。
+            }
+        }
+
+        private boolean atEndpoint(Object[] args) {
+            if (icon == null) return !(args[0] instanceof Float progress) || progress == 1f;
+            float progress = (float) args[0];
+            return (progress == 0f || progress == 1f) && (float) args[1] == 0f;
+        }
+
+        private boolean matches(View owner, Object current, int level, Object[] args) throws IllegalAccessException {
+            if (level != 1 && level != 2) return false;
+            if (icon == null) return true;
+            return !card.getBoolean(owner) && !detail.getBoolean(owner)
+                    && activeColor.getInt(current) != 1 && (float) args[0] == level - 1;
+        }
+
+        private boolean supportsMaterial(View owner) throws Throwable {
+            return !(boolean) restricted.invoke(owner) && (boolean) enabled.invoke(owner)
+                    && (boolean) material.invoke(owner.getContext());
+        }
+
+        private void update(View owner, Object[] args) throws Throwable {
+            Object current = state.get(owner);
+            if (current == null || disabled.getBoolean(current)) return;
+            int level = value.getInt(current);
+            if (!matches(owner, current, level, args) || !supportsMaterial(owner)) return;
+
+            View target = icon == null ? owner : (View) icon.get(owner);
+            if (target == null) return;
+            if (glass != null && (boolean) glass.mode.invoke()) {
+                if (level == 2) glass.active(owner, target);
                 return;
             }
-            try {
-                View owner = (View) param.getThisObject();
-                Object current = state.get(owner);
-                if (current == null || disabled.getBoolean(current)) return;
-                int level = value.getInt(current);
-                if (level != 1 && level != 2) return;
-                if (small && (card.getBoolean(owner) || detail.getBoolean(owner)
-                        || activeColor.getInt(current) == 1 || (float) args[0] != level - 1)) return;
-                if ((boolean) restricted.invoke(owner)) return;
-                if (!(boolean) enabled.invoke(owner)) {
-                    if (BuildConfig.DEBUG && small) Trace.once(Trace.DRAWABLE, "BLEND DRAWABLE", null);
-                    return;
-                }
-                if (!(boolean) material.invoke(owner.getContext())) return;
+            applyPalette(owner, target, level);
+        }
 
-                View target = small ? (View) icon.get(owner) : owner;
-                if (target == null) return;
-                if (glass != null && (boolean) glass.mode.invoke()) {
-                    if (level == 2) {
-                        boolean applied = glass.active(owner, target);
-                        if (BuildConfig.DEBUG) {
-                            if (applied) Trace.once(Trace.GLASS, "BLEND GLASS_RETURN", null);
-                            else Trace.once(Trace.MISSING, "BLEND GLASS_MISSING", null);
-                        }
-                    }
-                    return;
-                }
-                // 普通磁贴图标持有系统界面上下文，配色必须从插件资源读取。
-                Context plugin = small ? (Context) pluginContext.get(owner) : owner.getContext();
-                if (plugin == null) return;
-                Resources res = plugin.getResources();
-                if (palette == null || !palette.matches(res)) palette = new Palette(plugin);
-                ArrayList<Point> selected = level == 2 ? palette.active : palette.normal;
-                if (selected == null) {
-                    if (BuildConfig.DEBUG && small) Trace.once(Trace.FAILURE, "BLEND NO_PALETTE", null);
-                    return;
-                }
-                if (BuildConfig.DEBUG && small && apply.type().returnType() == boolean.class) {
-                    if ((boolean) apply.invoke(target, selected)) Trace.once(Trace.ACCEPT, "BLEND ACCEPT", null);
-                    else Trace.once(Trace.FAILURE, "BLEND DECLINE", null);
-                } else {
-                    apply.invoke(target, selected);
-                }
-            } catch (Throwable failure) {
-                if (failure instanceof VirtualMachineError fatal) throw fatal;
-                if (failure instanceof ThreadDeath fatal) throw fatal;
-                if (BuildConfig.DEBUG && small) Trace.once(Trace.FAILURE, "BLEND ERROR", null);
-                // 当前插件不支持时保留系统样式。
-            }
+        private void applyPalette(View owner, View target, int level) throws Throwable {
+            // 普通磁贴图标持有系统界面上下文，配色必须从插件资源读取。
+            Context plugin = icon == null ? owner.getContext() : (Context) pluginContext.get(owner);
+            if (plugin == null) return;
+            Resources res = plugin.getResources();
+            if (palette == null || !palette.matches(res)) palette = new Palette(plugin);
+            ArrayList<Point> selected = level == 2 ? palette.active : palette.normal;
+            if (selected != null) apply.invoke(target, selected);
         }
     }
 
@@ -258,7 +244,8 @@ final class QsTileSuperBlurOS4 {
     private static final class Palette {
         private final WeakReference<Resources> resources;
         private final Configuration configuration;
-        final ArrayList<Point> active, normal;
+        final ArrayList<Point> active;
+        final ArrayList<Point> normal;
 
         Palette(Context plugin) {
             Resources res = plugin.getResources();
