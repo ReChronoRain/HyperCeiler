@@ -173,10 +173,9 @@
             android:title="@string/system_ui_lock_screen_linkage_anim_on"
             app:defaultValue="300"
             app:defaultValueTitle="@string/array_default"
-            app:format="%.2f f"
+            app:format="%s ms"
             app:maxValue="1600"
             app:minValue="100"
-            app:dividerValue="100"
             app:stepValue="1" />
 
         <SeekBarPreferenceCompat
@@ -185,10 +184,9 @@
             android:title="@string/system_ui_lock_screen_linkage_anim_off"
             app:defaultValue="200"
             app:defaultValueTitle="@string/array_default"
-            app:format="%.2f f"
+            app:format="%s ms"
             app:maxValue="1600"
             app:minValue="100"
-            app:dividerValue="100"
             app:stepValue="1" />
 
     </PreferenceCategory>
