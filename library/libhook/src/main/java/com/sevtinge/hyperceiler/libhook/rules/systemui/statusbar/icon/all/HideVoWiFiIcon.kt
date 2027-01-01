@@ -20,9 +20,11 @@ package com.sevtinge.hyperceiler.libhook.rules.systemui.statusbar.icon.all
 
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
-import io.github.lingqiqi5211.ezhooktool.xposed.dsl.setBooleanField
+import io.github.lingqiqi5211.ezhooktool.core.findMethod
 import io.github.lingqiqi5211.ezhooktool.core.loadClass
+import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createAfterHook
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createHook
+import io.github.lingqiqi5211.ezhooktool.xposed.dsl.setBooleanField
 
 object HideVoWiFiIcon : BaseHook() {
     private val hideVoWifi by lazy {
@@ -33,11 +35,29 @@ object HideVoWiFiIcon : BaseHook() {
     }
 
     override fun init() {
-        loadClass($$"com.miui.interfaces.IOperatorCustomizedPolicy$OperatorConfig").constructors[0].createHook {
-            after {
-                it.thisObject.setBooleanField("hideVowifi", hideVoWifi)
-                it.thisObject.setBooleanField("hideVolte", hideVolte)
+        val operatorConfig = loadClass($$"com.miui.interfaces.IOperatorCustomizedPolicy$OperatorConfig")
+
+        // OS 2.x / OS 3.0: OperatorConfig still has an <init>, so keep the original
+        // constructor hook.
+        val constructors = operatorConfig.declaredConstructors
+        if (constructors.isNotEmpty()) {
+            constructors[0].createHook {
+                after { applyOperatorConfig(it.thisObject) }
             }
+            return
         }
+
+        // HyperOS 3.3 / 4.0 (Android 17): R8 inlined OperatorConfig's constructor into
+        // MiuiOperatorCustomizedPolicy#getMiuiOperatorConfig, leaving 0 constructors on
+        // OperatorConfig. Hook the factory method and overwrite fields on its return value.
+        loadClass("com.android.systemui.MiuiOperatorCustomizedPolicy")
+            .findMethod { name("getMiuiOperatorConfig") }
+            .createAfterHook { param -> applyOperatorConfig(param.result) }
+    }
+
+    private fun applyOperatorConfig(config: Any?) {
+        val target = config ?: return
+        target.setBooleanField("hideVowifi", hideVoWifi)
+        target.setBooleanField("hideVolte", hideVolte)
     }
 }
