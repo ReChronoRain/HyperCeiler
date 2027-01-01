@@ -19,6 +19,8 @@
 
 package com.sevtinge.hyperceiler.libhook.rules.camera;
 
+import android.graphics.Canvas;
+
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
 import com.sevtinge.hyperceiler.libhook.base.BaseHook;
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.dexkit.IDexKit;
@@ -36,7 +38,11 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 
+import io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam;
+import io.github.lingqiqi5211.ezhooktool.xposed.java.IMethodHook;
+
 public class CustomCameraColor extends BaseHook {
+    private Method mTintGetter;
     private Method mCameraColorGetterMethod;
     private Field mCameraColorField;
 
@@ -47,6 +53,21 @@ public class CustomCameraColor extends BaseHook {
 
     @Override
     protected boolean initDexKit() {
+        // 只匹配四种控件共同调用的取色方法。未唯一匹配时沿用旧版静态字段。
+        mTintGetter = optionalMember("CameraUiTintGetterV1", bridge ->
+            bridge.findMethod(FindMethod.create().matcher(MethodMatcher.create()
+                .modifiers(Modifier.STATIC).paramCount(0).returnType(int.class)
+                .addCaller(MethodMatcher.create().declaredClass("com.android.camera.customization.BGTintTextView")
+                    .name("onDraw").paramTypes(Canvas.class).returnType(void.class))
+                .addCaller(MethodMatcher.create().declaredClass("com.android.camera.ui.ColorActivateTextView")
+                    .name("setActivated").paramTypes(boolean.class).returnType(void.class))
+                .addCaller(MethodMatcher.create().declaredClass("com.android.camera.ui.CommonFunctionTip")
+                    .name("setActive").paramTypes(boolean.class).returnType(void.class))
+                .addCaller(MethodMatcher.create().declaredClass("com.android.camera.ui.PictureStyleView")
+                    .name("onDraw").paramTypes(Canvas.class).returnType(void.class))
+            )).singleOrNull());
+        if (mTintGetter != null) return true;
+
         mCameraColorGetterMethod = requiredMember("CameraColorGetter", new IDexKit() {
             @Override
             public BaseData dexkit(DexKitBridge bridge) throws ReflectiveOperationException {
@@ -80,6 +101,18 @@ public class CustomCameraColor extends BaseHook {
 
     @Override
     public void init() {
-        com.sevtinge.hyperceiler.libhook.base.BaseHook.setStaticIntField(mCameraColorField.getDeclaringClass(), mCameraColorField.getName(), PrefsBridge.getInt("camera_custom_theme_color_picker", -2025677));
+        int color = PrefsBridge.getInt("camera_custom_theme_color_picker", -2025677);
+        if (mTintGetter != null) {
+            hookMethod(mTintGetter, new IMethodHook() {
+                @Override
+                public void after(HookParam param) {
+                    if (!param.isSkipped() && !param.getHasThrowable() && param.getResult() instanceof Integer) {
+                        param.setResult(color);
+                    }
+                }
+            });
+            return;
+        }
+        setStaticIntField(mCameraColorField.getDeclaringClass(), mCameraColorField.getName(), color);
     }
 }
