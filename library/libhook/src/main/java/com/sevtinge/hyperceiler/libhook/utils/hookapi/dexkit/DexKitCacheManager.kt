@@ -18,10 +18,10 @@
  */
 package com.sevtinge.hyperceiler.libhook.utils.hookapi.dexkit
 
-import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.os.Build
 import com.sevtinge.hyperceiler.common.log.XposedLog
+import com.sevtinge.hyperceiler.common.utils.PrefsBridge
 import com.sevtinge.hyperceiler.libhook.base.PackageTarget
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.dexkit.DexKitCacheManager.clearAllCache
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.dexkit.DexKitCacheManager.findMember
@@ -272,30 +272,6 @@ internal object DexKitCacheManager {
         }
     }
 
-    /**
-     * 直接从磁盘删除所有缓存文件。
-     *
-     * 主要用于设置界面进程，因为那里未必初始化了 CacheBridge。
-     * [scopeList] 由上层传入（通常来自 ScopeManager.getScopeSync()）。
-     */
-    fun deleteAllCacheFiles(context: Context, scopeList: Collection<String>?) {
-        if (scopeList.isNullOrEmpty()) {
-            XposedLog.w(TAG_DEFAULT, "deleteAllCacheFiles: scopeList is null or empty, skip")
-            return
-        }
-        for (folderName in scopeList) {
-            try {
-                val baseDir = File(
-                    context.filesDir.parent,
-                    "../$folderName/cache/$DEXKIT_CACHE_DIR"
-                )
-                deleteRecursively(baseDir)
-            } catch (t: Throwable) {
-                XposedLog.w(TAG_DEFAULT, "Failed to delete cache for $folderName", t)
-            }
-        }
-    }
-
     // ======================== 内部辅助方法 ========================
 
     private fun createJsonFileCache(
@@ -314,7 +290,9 @@ internal object DexKitCacheManager {
         val isSystemUI = "com.android.systemui" == target.packageName
         val osVersion = if (isSystemUI) Build.VERSION.INCREMENTAL else null
 
-        return JsonFileCache(cacheFile, pkgVersion, osVersion, tag)
+        // 本次会话始终使用启动时的标记，旧进程写回时不会把旧数据标成新缓存。
+        val generation = PrefsBridge.getDexKitCacheGeneration()
+        return JsonFileCache(cacheFile, pkgVersion, osVersion, tag, generation)
     }
 
     private fun createRecyclableBridge(
@@ -372,13 +350,4 @@ internal object DexKitCacheManager {
             else -> throw IllegalStateException("Unknown BaseData type: ${baseData.javaClass}")
         }
     }
-
-    private fun deleteRecursively(file: File) {
-        if (!file.exists()) return
-        if (file.isDirectory) {
-            file.listFiles()?.forEach { deleteRecursively(it) }
-        }
-        file.delete()
-    }
-
 }
