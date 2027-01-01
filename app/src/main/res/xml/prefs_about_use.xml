@@ -251,6 +251,13 @@
                 android:data="https://github.com/YuKongA/Miui_XXL" />
         </Preference>
         <Preference
+            android:summary="Howard20181 | GPL-3.0"
+            android:title="HyperPasskey">
+            <intent
+                android:action="android.intent.action.VIEW"
+                android:data="https://github.com/Howard20181/HyperPasskey" />
+        </Preference>
+        <Preference
             android:summary="buffcow | Apache-2.0"
             android:title="HyperSmartCharge">
             <intent

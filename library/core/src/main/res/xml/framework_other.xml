@@ -231,6 +231,12 @@
             android:defaultValue="false"
             android:key="prefs_key_system_framework_bypass_wake_path_checker"
             android:title="@string/system_framework_bypass_wake_path_checker" />
+
+        <SwitchPreference
+            android:defaultValue="false"
+            android:key="prefs_key_hyper_passkey"
+            android:summary="@string/hyper_passkey_desc"
+            android:title="@string/hyper_passkey" />
     </PreferenceCategory>
 
     <PreferenceCategory android:title="@string/system_framework_shortcut_title">

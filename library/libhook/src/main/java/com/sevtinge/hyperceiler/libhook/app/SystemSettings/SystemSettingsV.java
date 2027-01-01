@@ -23,6 +23,7 @@ import static com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.Miui.isPad
 import com.hchen.database.HookBase;
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
 import com.sevtinge.hyperceiler.libhook.base.BaseLoad;
+import com.sevtinge.hyperceiler.libhook.rules.passkey.HyperPasskeySettings;
 import com.sevtinge.hyperceiler.libhook.rules.systemsettings.AddGoogleListHeader;
 import com.sevtinge.hyperceiler.libhook.rules.systemsettings.AllowManageAllNotifications;
 import com.sevtinge.hyperceiler.libhook.rules.systemsettings.AntiQues;
@@ -101,6 +102,7 @@ public class SystemSettingsV extends BaseLoad {
         // initHook(new BluetoothRestrict(), PrefsBridge.getBoolean("various_disable_bluetooth_restrict"));
         initHook(new ControlCenterStyle(), PrefsBridge.getBoolean("system_control_center_unlock_old"));
         initHook(NoveltyHaptic.INSTANCE, PrefsBridge.getBoolean("system_settings_novelty_haptic"));
+        initHook(new HyperPasskeySettings(), PrefsBridge.getBoolean("hyper_passkey"));
 
         if (isPad()) {
             initHook(new ShowAutoUIMode(), PrefsBridge.getBoolean("system_settings_unlock_ui_mode"));

@@ -21,6 +21,7 @@ package com.sevtinge.hyperceiler.libhook.app;
 import com.hchen.database.HookBase;
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
 import com.sevtinge.hyperceiler.libhook.base.BaseLoad;
+import com.sevtinge.hyperceiler.libhook.rules.passkey.HyperPasskeyScanner;
 import com.sevtinge.hyperceiler.libhook.rules.scanner.EnableCard;
 import com.sevtinge.hyperceiler.libhook.rules.scanner.EnableDocPpt;
 import com.sevtinge.hyperceiler.libhook.rules.scanner.EnableOcr;
@@ -41,5 +42,6 @@ public class Scanner extends BaseLoad {
         initHook(new EnableTranslation(), PrefsBridge.getBoolean("scanner_translation"));
         initHook(new EnableDocument(), PrefsBridge.getBoolean("scanner_document"));
         initHook(new EnableDocPpt(), PrefsBridge.getBoolean("scanner_doc_ppt"));
+        initHook(new HyperPasskeyScanner(), PrefsBridge.getBoolean("hyper_passkey"));
     }
 }
