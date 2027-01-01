@@ -1253,6 +1253,7 @@
     <string name="home_layout">Layout</string>
     <string name="home_layout_home_title">Home screen</string>
     <string name="home_layout_indicator_title">Desktop search</string>
+    <string name="home_layout_indicator_margin_bottom_os4_desc">Adjust the bottom margin of the page indicator. If restarting the launcher has no effect, toggle the home screen search bar and then restore its original setting.</string>
     <string name="home_layout_indicator_margin_bottom_desc">Adjust the distance between desktop search and the bottom of the screen.</string>
     <string name="home_layout_hotseats_title">Dock icons</string>
     <string name="home_layout_searchbar_title">Search bar</string>

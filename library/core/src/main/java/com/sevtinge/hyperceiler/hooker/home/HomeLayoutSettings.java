@@ -79,6 +79,16 @@ public class HomeLayoutSettings extends DashboardFragment {
         SeekBarPreferenceCompat indicatorMargin =
             findPreference("prefs_key_home_layout_indicator_margin_bottom");
         indicatorMargin.setMinValue(-300);
+        if (isHyperOSVersion(4f) && !isPad()) {
+            // OS4 手机重新布局后移动的是页面指示器，底部搜索框的位置保持不变。
+            SwitchPreference marginSwitch = findPreference("prefs_key_home_layout_indicator_margin_bottom_enable");
+            if (marginSwitch != null) {
+                marginSwitch.setSummary(R.string.home_layout_indicator_margin_bottom_os4_desc);
+                if (marginSwitch.getParent() instanceof PreferenceCategory group) {
+                    group.setTitle(R.string.home_layout_seek_points);
+                }
+            }
+        }
 
         if (isPad()) {
             if (isMoreHyperOSVersion(4f)) mSearch.setVisible(false);
