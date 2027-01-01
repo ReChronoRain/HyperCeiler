@@ -57,6 +57,7 @@ public final class HomeExtraGesturesOS4 extends BaseHook {
     private long installedAt;
     private long cancelledDown = -1;
     private int cancelledDevice;
+    private boolean longDispatched;
 
     @Override public void init() {
         if(!"com.android.systemui".equals(Application.getProcessName()))return;
@@ -104,7 +105,7 @@ public final class HomeExtraGesturesOS4 extends BaseHook {
                     monitorInput.setAccessible(true);
                 }catch(Exception ex){log("navigation contract declined",ex);}
                 tick.run();
-                bindCornerFallback();
+                bindNavigationFallback();
             }catch(Exception ex){log("platform contract declined",ex);}
         });
         worker.post(this::refresh);
@@ -159,63 +160,92 @@ public final class HomeExtraGesturesOS4 extends BaseHook {
         main.postDelayed(this,(mask&30)==0&&!nativeProbe?1000:200);
     }};
     // 澎湃 OS4 桌面重定向底边手势时会先取消独立监听。多任务窗口仍能收到
-    // 完整的斜滑序列。只在原监听已被取消时补发同一次手势，不消费窗口的事件。
-    private void bindCornerFallback() {
+    // 完整的触摸序列。只在原监听已被取消时补发同一次手势，不消费窗口的事件。
+    private void bindNavigationFallback() {
         String name = "com.android.wm.shell.multitasking.miuimultiwinswitch.miuiwindowdecor."
             + "MulWinSwitchEventController$EventReceiver";
         try {
             Class<?> owner = findClassIfExists(name, context.getClassLoader());
             if (owner == null || !InputEventReceiver.class.isAssignableFrom(owner)) return;
-            hookMethod(owner.getDeclaredMethod("onInputEvent", InputEvent.class), new CornerFallback());
+            hookMethod(owner.getDeclaredMethod("onInputEvent", InputEvent.class), new NavigationFallback());
         } catch (ReflectiveOperationException | LinkageError ex) {
             log("未找到多任务手势接收器，保留原有监听", null);
         }
     }
 
-    private final class CornerFallback implements IMethodHook {
-        private final HomeExtraGestureState corners =
+    private final class NavigationFallback implements IMethodHook {
+        private final HomeExtraGestureState gestures =
             new HomeExtraGestureState(touchSlop, doubleTimeout, longTimeout);
         private int inputDevice;
         private int finger;
         private long epoch;
+        private long lastDown = -1;
+        private long firstDown = -1;
 
         @Override public void before(HookParam param) {
-            if (closed || nativeTouchBlocked || !available || (mask & 6) == 0) return;
+            if (closed || nativeTouchBlocked || !available || (mask & 30) == 0) return;
             if (!(param.getArgs()[0] instanceof MotionEvent e) || !e.isFromSource(InputDevice.SOURCE_TOUCHSCREEN)) return;
             try {
-                if ((Integer) eventDisplay.invoke(e) == 0) sampleCorner(e);
+                if ((Integer) eventDisplay.invoke(e) == 0) sampleGesture(e);
             } catch (ReflectiveOperationException | RuntimeException ex) {
-                corners.reset();
+                gestures.reset();
             }
         }
 
-        private void sampleCorner(MotionEvent e) {
+        private void sampleGesture(MotionEvent e) {
             int action = e.getActionMasked();
             if (action == MotionEvent.ACTION_DOWN) {
+                // 两击必须来自同一设备及同一轮监听，防止交接后沿用旧点击。
+                if (inputDevice != e.getDeviceId() || finger != e.getPointerId(0) || epoch != touchEpoch) {
+                    gestures.reset();
+                }
+                firstDown = lastDown;
+                lastDown = e.getDownTime();
                 inputDevice = e.getDeviceId();
                 finger = e.getPointerId(0);
                 epoch = touchEpoch;
-            } else if (!corners.active()) {
+            } else if (!gestures.active()) {
                 return;
             }
             if (inputDevice != e.getDeviceId() || finger != e.getPointerId(0) || epoch != touchEpoch) {
-                corners.reset();
+                gestures.reset();
                 return;
             }
             long generation = revision;
             long down = e.getDownTime();
-            int event = corners.sample(action, e.getPointerCount(), e.getRawX(), e.getRawY(),
-                e.getEventTime(), down, geometry, generation, mask & 6).event();
+            int event = recognize(e, generation);
             if (event == 0) return;
             int id = inputDevice;
             long owner = epoch;
-            main.post(() -> finishCorner(event, down, id, generation, owner));
+            long first = event == HomeExtraGestureState.DOUBLE ? firstDown : -1;
+            main.post(() -> finishGesture(event, down, first, id, generation, owner));
+        }
+
+        private int recognize(MotionEvent e, long generation) {
+            int action = e.getActionMasked();
+            int enabled = mask & 30;
+            var current = geometry;
+            long time = e.getEventTime();
+            long down = e.getDownTime();
+            // 原监听被取消后，提示线长按只在松手时补发。先检查最后一段位移，
+            // 避免将停留后上滑、移出提示线或多指操作识别为长按。
+            if (action == MotionEvent.ACTION_UP && gestures.pendingLong() && time >= gestures.longDeadline()) {
+                gestures.sample(MotionEvent.ACTION_MOVE, e.getPointerCount(), e.getRawX(), e.getRawY(),
+                    time, down, current, generation, enabled);
+                int event = gestures.longPress(time, current, generation, enabled).event();
+                gestures.reset();
+                return event;
+            }
+            return gestures.sample(action, e.getPointerCount(), e.getRawX(), e.getRawY(),
+                time, down, current, generation, enabled).event();
         }
     }
 
-    private void finishCorner(int event, long down, int id, long generation, long owner) {
+    private void finishGesture(int event, long down, long first, int id, long generation, long owner) {
         if (closed || !available || nativeTouchBlocked || generation != revision || owner != touchEpoch) return;
-        if (cancelledDown != down || cancelledDevice != id) return;
+        // 双击的任一击被取消，原监听都会失去整组。完整收到两击时仍由原监听处理。
+        if (cancelledDevice != id || cancelledDown < 0) return;
+        if (cancelledDown != down && cancelledDown != first) return;
         cancelledDown = -1;
         enqueue(event);
     }
@@ -249,12 +279,12 @@ public final class HomeExtraGesturesOS4 extends BaseHook {
                     if(e.getActionMasked()==0){
                         if(device!=e.getDeviceId()||source!=e.getSource()||display!=id)touch.reset();
                         device=e.getDeviceId();source=e.getSource();display=id;pointer=e.getPointerId(0);
-                        cancelledDown = -1;
+                        longDispatched = false;
                         geometry=regions.current();
                     }else if(e.getActionMasked()==1)geometry=regions.current();
                     if(id!=0||id!=display||device!=e.getDeviceId()||source!=e.getSource()||pointer!=e.getPointerId(0)){touch.reset();main.removeCallbacks(longPress);}
                     else {
-                        if (e.getActionMasked() == MotionEvent.ACTION_CANCEL && touch.active()) {
+                        if (e.getActionMasked() == MotionEvent.ACTION_CANCEL && touch.active() && !longDispatched) {
                             cancelledDown = e.getDownTime();
                             cancelledDevice = device;
                         }
@@ -275,15 +305,21 @@ public final class HomeExtraGesturesOS4 extends BaseHook {
             if(monitor==null)throw new IllegalStateException("no input owner");
             monitor.pilferPointers();
         }catch(Exception ex){touch.reset();main.removeCallbacks(longPress);log("ownership declined",ex);return false;}
-        if(decision.event()!=0)enqueue(decision.event());
+        // 原监听在长按超时时已派发，随后收到取消也不能让松手再触发一次。
+        if (decision.event() == HomeExtraGestureState.LONG) longDispatched = true;
+        if (decision.event() != 0) enqueue(decision.event());
         return decision.handled();
     }
     private void enqueue(int event) {
         final long generation=revision,time=SystemClock.uptimeMillis(),epoch=touchEpoch;
-        worker.post(()->{
-            if(closed||nativeTouchBlocked||epoch!=touchEpoch||generation!=revision||(mask&(1<<(event-8)))==0||SystemClock.uptimeMillis()-time>750)return;
-            forwardGesture(event,time);
-        });
+        // 这版系统在提示线双击后还会收起遮罩。等系统的双击判定期结束，
+        // 再派发一次动作。等待期间锁屏、配置变化或监听交接即作废。
+        int delay = event == HomeExtraGestureState.DOUBLE ? doubleTimeout : 0;
+        worker.postDelayed(() -> {
+            if (closed || !available || nativeTouchBlocked || epoch != touchEpoch || generation != revision) return;
+            if ((mask & (1 << (event - 8))) == 0 || SystemClock.uptimeMillis() - time > 750) return;
+            forwardGesture(event, time);
+        }, delay);
     }
     private boolean forwardGesture(int event,long time) {
         Parcel data=Parcel.obtain(),reply=Parcel.obtain();
