@@ -21,8 +21,10 @@ package com.sevtinge.hyperceiler.libhook.rules.systemframework.others;
 import static com.sevtinge.hyperceiler.libhook.base.BaseHook.setBooleanField;
 
 import android.content.Context;
+import android.database.ContentObserver;
 import android.os.Binder;
 import android.os.Bundle;
+import android.os.Handler;
 import android.os.SystemClock;
 import android.provider.Settings;
 import android.view.WindowInsets;
@@ -37,7 +39,7 @@ import io.github.libxposed.api.XposedInterface;
  * @author 焕晨HChen
  */
 public class SystemLockApp extends BaseHook {
-    private static final long POWER_HOLD_EXIT_MS = 3000L;
+    private static final long POWER_HOLD_EXIT_MS = 1000L;
     private static final long SUPPRESS_POWER_MENU_AFTER_EXIT_MS = 1500L;
     private static final long TRANSIENT_BLOCK_LOG_INTERVAL_MS = 1200L;
 
@@ -60,6 +62,7 @@ public class SystemLockApp extends BaseHook {
     boolean isLock = false;
     private volatile long mLastPowerExitUptimeMs = 0L;
     private volatile long mLastTransientBlockLogUptimeMs = 0L;
+    private boolean mObserverRegistered = false;
 
     @Override
     public void init() {
@@ -83,6 +86,7 @@ public class SystemLockApp extends BaseHook {
                         mLastPowerExitUptimeMs = 0L;
                         setLockApp(context, lockTaskId);
                         applyGestureLineShielding(context, true);
+                        registerObserverIfNeeded(context);
                     } catch (Throwable e) {
                         XposedLog.e(TAG, "startSystemLockTaskMode E: " + e);
                     } finally {
@@ -161,6 +165,26 @@ public class SystemLockApp extends BaseHook {
         );
     }
 
+    private synchronized void registerObserverIfNeeded(Context context) {
+        if (mObserverRegistered || context == null) return;
+        ContentObserver observer = new ContentObserver(new Handler(context.getMainLooper())) {
+            @Override
+            public void onChange(boolean selfChange) {
+                if (getLockApp(context) == -1 && isLock) {
+                    XposedLog.d(TAG, "External unlock detected, calling stopSystemLockTaskMode");
+                    stopSystemLockTaskMode();
+                }
+            }
+        };
+        context.getContentResolver().registerContentObserver(
+            Settings.Global.getUriFor(SETTING_KEY_LOCK_APP),
+            false,
+            observer
+        );
+        mObserverRegistered = true;
+        registerContentObserverHotReloadCleanup(context.getContentResolver(), observer);
+    }
+
     private void hookMiuiPowerLongPressTimeout() {
         Class<?> ruleClass = findClassIfExists(MIUI_POWER_KEY_RULE_CLASS);
         if (ruleClass != null) {
@@ -202,7 +226,7 @@ public class SystemLockApp extends BaseHook {
                     }
                     if (!isLock) return chain.proceed(args);
 
-                    // 固定应用中统一改为 3 秒触发，并把 0.5 秒链路归并到 long_press_power_key 处理。
+                    // 固定应用中统一改为 1 秒触发，并把 0.5 秒链路归并到 long_press_power_key 处理。
                     args[1] = (int) POWER_HOLD_EXIT_MS;
                     if (ACTION_IMPERCEPTIBLE_PRESS_POWER_KEY.equals(shortcut)) {
                         args[2] = ACTION_LONG_PRESS_POWER_KEY;
@@ -261,7 +285,7 @@ public class SystemLockApp extends BaseHook {
             return true;
         }
 
-        // 3s 长按触发：沿用官方退出流程（stopSystemLockTaskMode）。
+        // 1s 长按触发：沿用官方退出流程（stopSystemLockTaskMode）。
         markPowerExitAndSuppressMenuWindow();
         stopSystemLockTaskMode();
         return true;
