@@ -79,6 +79,7 @@ import com.sevtinge.hyperceiler.libhook.rules.systemui.other.DisableMiuiMultiWin
 import com.sevtinge.hyperceiler.libhook.rules.systemui.other.ForceFreeformResize;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.other.GuidedAccessDialogBlock;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.other.MonetThemeOverlay;
+import com.sevtinge.hyperceiler.libhook.rules.systemui.other.NotificationClickWindow;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.other.NotificationFreeform;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.other.RemoveMiuiMultiWinSwitch;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.other.UiLockApp;
@@ -289,6 +290,11 @@ public class SystemUIB extends BaseLoad {
                 && PrefsBridge.getBoolean("system_framework_guided_access_block_dialog"));
         initHook(new MonetThemeOverlay(), PrefsBridge.getBoolean("system_ui_monet_overlay_custom"));
         initHook(new AllowManageAllNotifications(), PrefsBridge.getBoolean("system_framework_allow_manage_all_notifications"));
+        if (os4 && !isPad() && PrefsBridge.getBoolean("system_framework_freeform_jump")) {
+            boolean panel = PrefsBridge.getBoolean("system_framework_freeform_open_notification");
+            boolean banner = PrefsBridge.getBoolean("system_framework_freeform_open_notification_fw");
+            if (panel || banner) initHook(new NotificationClickWindow(panel, banner));
+        }
         initHook(new NotificationFreeform(), PrefsBridge.getBoolean("system_ui_notification_freeform"));
         initHook(new BrightnessPct(), PrefsBridge.getBoolean("system_showpct_title"));
         initHook(DisableMiuiMultiWinSwitch.INSTANCE, PrefsBridge.getBoolean("system_ui_disable_miui_multi_win_switch"));
