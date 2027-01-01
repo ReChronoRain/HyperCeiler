@@ -31,6 +31,7 @@ import androidx.preference.SwitchPreference;
 
 import com.sevtinge.hyperceiler.core.R;
 import com.sevtinge.hyperceiler.dashboard.DashboardFragment;
+import com.sevtinge.hyperceiler.libhook.utils.api.DeviceTypeUtils;
 import com.sevtinge.hyperceiler.prefs.RecommendPreference;
 import com.sevtinge.hyperceiler.sub.SubPickerActivity;
 
@@ -113,6 +114,17 @@ public class HomeTitleSettings extends DashboardFragment {
         }
 
         HomeOS4AdaptationGate.apply(getPreferenceScreen(), getPreferenceScreenResId());
+        resetDisabledBadgeColor();
+    }
+
+    private void resetDisabledBadgeColor() {
+        if (!isHyperOSVersion(4f) || isPad() || DeviceTypeUtils.isFoldable()) return;
+
+        // OS4 手机桌面未接入旧版角标颜色规则。只关闭仍被禁用的旧开关，保留选色。
+        SwitchPreference badgeColor = findPreference("prefs_key_home_title_notif_color");
+        if (badgeColor != null && !badgeColor.isEnabled() && badgeColor.isChecked()) {
+            badgeColor.setChecked(false);
+        }
     }
 
     /** Relocate the existing native keys, without rewriting either generation's saved values. */
