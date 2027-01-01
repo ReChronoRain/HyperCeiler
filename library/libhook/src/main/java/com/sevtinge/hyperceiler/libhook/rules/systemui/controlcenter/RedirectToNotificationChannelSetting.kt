@@ -20,6 +20,7 @@ package com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter
 
 import android.content.Context
 import android.content.Intent
+import android.os.UserHandle
 import android.provider.Settings
 import android.service.notification.StatusBarNotification
 import android.widget.ImageView
@@ -29,15 +30,16 @@ import com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreAndr
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.systemui.Dependency
 import io.github.lingqiqi5211.ezhooktool.core.findMethod
 import io.github.lingqiqi5211.ezhooktool.core.findMethodOrNull
+import io.github.lingqiqi5211.ezhooktool.xposed.EzXposed.appContext
+import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createHook
+import io.github.lingqiqi5211.ezhooktool.xposed.dsl.getIntField
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.getObjectFieldOrNull
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.getObjectFieldOrNullAs
-import io.github.lingqiqi5211.ezhooktool.xposed.EzXposed.appContext
-import io.github.lingqiqi5211.ezhooktool.xposed.EzXposed.initAppContext
-import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createHook
 
 object RedirectToNotificationChannelSetting : BaseHook() {
     // by starVoyager
     private var statusBarNotification: StatusBarNotification? = null
+    private var menuContext: Context? = null
     private val clazzMiuiNotificationMenuRow by lazy {
         findClass(
             "com.android.systemui.statusbar.notification.row.MiuiNotificationMenuRow",
@@ -47,72 +49,111 @@ object RedirectToNotificationChannelSetting : BaseHook() {
 
     override fun init() {
         // hyperos fix by yife
-        val clazzModalController = if (isMoreAndroidVersion(36)) {
-            findClass("com.android.systemui.statusbar.notification.modal.IModalController")
+        val clazzModalController = if (!isMoreAndroidVersion(36)) {
+            findClassIfExists("com.android.systemui.statusbar.notification.modal.ModalController")
         } else {
-            findClass("com.android.systemui.statusbar.notification.modal.ModalController")
+            null
         }
-        val clazzCommandQueue = findClass("com.android.systemui.statusbar.CommandQueue")
+        val clazzCommandQueue = findClassIfExists("com.android.systemui.statusbar.CommandQueue")
         clazzMiuiNotificationMenuRow.findMethod { name("createMenuViews") }
             .createHook {
                 after { param ->
-                    val mSbn =
-                        param.thisObject.getObjectFieldOrNullAs<StatusBarNotification>("mSbn") ?: return@after
-                    val mInfoItem =
-                        param.thisObject.getObjectFieldOrNull("mInfoItem") ?: return@after
-                    initAppContext(param.thisObject.getObjectFieldOrNullAs<Context>("mContext"))
-                    val mIcon = mInfoItem.getObjectFieldOrNullAs<ImageView>("mIcon") ?: return@after
-                    mIcon.setOnClickListener {
-                        startChannelNotificationSettings(mSbn)
-                        runCatching {
-                            if (!isMoreAndroidVersion(36)) {
-                                val modalController =
-                                    Dependency.getDependencyInner(clazzModalController)
-                                        ?: return@setOnClickListener
-                                callMethod(
-                                    modalController, "animExitModal", 50L, true, "MORE", false
-                                )
+                    val menuRow = param.thisObject
+                    val mSbn = menuRow.getObjectFieldOrNullAs<StatusBarNotification>("mSbn")
+                    val mInfoItem = menuRow.getObjectFieldOrNull("mInfoItem")
+                    val mIcon = mInfoItem?.getObjectFieldOrNullAs<ImageView>("mIcon")
+                    if (mSbn != null && mIcon != null) {
+                        mIcon.setOnClickListener {
+                            val currentSbn =
+                                menuRow.getObjectFieldOrNullAs<StatusBarNotification>("mSbn") ?: mSbn
+                            val context = resolveMenuContext(menuRow)
+                            runCatching {
+                                menuRow.getObjectFieldOrNull("mBlendBlurController")?.let {
+                                    callMethod(it, "onShadeActivityTransition")
+                                }
                             }
-                            val commandQueue =
-                                Dependency.getDependencyInner(clazzCommandQueue)
-                                    ?: return@setOnClickListener
-                            callMethod(
-                                commandQueue, "animateCollapsePanels",  0, false
-                            )
-                        }.onFailure {
-                            XposedLog.w(TAG, lpparam.packageName, "RedirectToNotificationChannelSetting: ", it)
+                            startChannelNotificationSettings(context, currentSbn)
+                            runCatching {
+                                val modalController =
+                                    menuRow.getObjectFieldOrNull("mModalController")
+                                        ?: clazzModalController?.let { Dependency.getDependencyInner(it) }
+                                if (modalController != null) {
+                                    callMethod(
+                                        modalController, "animExitModal", 50L, true, "MORE", false
+                                    )
+                                }
+                                val commandQueue =
+                                    modalController?.getObjectFieldOrNull("commandQueue")
+                                        ?: clazzCommandQueue?.let { Dependency.getDependencyInner(it) }
+                                if (commandQueue != null) {
+                                    callMethod(
+                                        commandQueue, "animateCollapsePanels", 0, false
+                                    )
+                                }
+                            }.onFailure {
+                                XposedLog.w(TAG, lpparam.packageName, "RedirectToNotificationChannelSetting: ", it)
+                            }
                         }
-
                     }
                 }
             }
         clazzMiuiNotificationMenuRow.findMethodOrNull { name("onClickInfoItem") }
             ?.createHook {
                 before { param ->
-                    initAppContext(param.thisObject.getObjectFieldOrNullAs<Context>("mContext"))
+                    menuContext = resolveMenuContext(param.thisObject)
                     statusBarNotification =
                         param.thisObject.getObjectFieldOrNullAs<StatusBarNotification>("mSbn")
                 }
                 after {
                     statusBarNotification = null
+                    menuContext = null
                 }
             }
-
 
         val notificationSettingsHelper =
             findClassIfExists("com.miui.systemui.notification.NotificationSettingsHelper")
-                ?: findClass("com.android.systemui.statusbar.notification.NotificationSettingsHelper")
-        notificationSettingsHelper.findMethodOrNull { name("startAppNotificationSettings") }?.createHook {
-                before { param ->
-                    statusBarNotification?.let { notification ->
-                        startChannelNotificationSettings(notification)
-                        param.result = null
-                    }
+                ?: findClassIfExists("com.android.systemui.statusbar.notification.NotificationSettingsHelper")
+        notificationSettingsHelper?.findMethodOrNull { name("startAppNotificationSettings") }?.createHook {
+            before { param ->
+                statusBarNotification?.let { notification ->
+                    val context = (param.args.firstOrNull() as? Context) ?: menuContext ?: appContext
+                    startChannelNotificationSettings(context, notification)
+                    param.result = null
                 }
             }
+        }
     }
 
-    private fun startChannelNotificationSettings(statusBarNotification: StatusBarNotification) {
+    private fun resolveMenuContext(menuRow: Any): Context {
+        val userContext = runCatching {
+            menuRow.getObjectFieldOrNull("mUserTracker")?.let {
+                callMethod(it, "getUserContext") as? Context
+            }
+        }.getOrNull()
+        return userContext
+            ?: menuRow.getObjectFieldOrNullAs<Context>("mContext")
+            ?: appContext
+    }
+
+    private fun startChannelNotificationSettings(
+        context: Context,
+        statusBarNotification: StatusBarNotification
+    ) {
+        val targetPkg = runCatching {
+            callMethod(statusBarNotification, "getTargetPackageName") as? String
+        }.getOrNull()?.takeIf { it.isNotEmpty() } ?: statusBarNotification.packageName
+        val appUid = runCatching {
+            statusBarNotification.getIntField("mAppUid")
+        }.getOrNull()?.takeIf { it >= 0 } ?: statusBarNotification.uid
+        val channelId = runCatching {
+            val opPkg = callMethod(statusBarNotification, "getOpPkg") as? String
+            if ("com.miui.systemAdSolution" == opPkg) {
+                statusBarNotification.notification.extras?.getString("xmsf_msa_channel_id")
+            } else {
+                null
+            }
+        }.getOrNull() ?: statusBarNotification.notification.channelId
+
         val intent = Intent(Intent.ACTION_MAIN).apply {
             addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -128,23 +169,29 @@ object RedirectToNotificationChannelSetting : BaseHook() {
             )
             putExtra(
                 Settings.EXTRA_APP_PACKAGE,
-                statusBarNotification.packageName
+                targetPkg
             )
             putExtra(
                 Settings.EXTRA_CHANNEL_ID,
-                statusBarNotification.notification.channelId
+                channelId
             )
-            putExtra("app_uid", statusBarNotification.uid)
-                .putExtra(
-                Settings.EXTRA_CONVERSATION_ID, statusBarNotification.notification.shortcutId
+            putExtra("app_uid", appUid)
+            putExtra(
+                Settings.EXTRA_CONVERSATION_ID,
+                statusBarNotification.notification.shortcutId
             )
         }
-        appContext.startActivity(intent)
-        /*val userHandleCurrent =
-            UserHandle::class.java.getObjectFieldOrNullAs<UserHandle>("CURRENT")
-
-        invokeMethodBestMatch(
-            appContext, "startActivityAsUser", null, intent, userHandleCurrent
-        )*/
+        val startedAsUser = runCatching {
+            val userHandleCurrent = getStaticObjectField(UserHandle::class.java, "CURRENT") as? UserHandle
+            if (userHandleCurrent != null) {
+                callMethod(context, "startActivityAsUser", intent, userHandleCurrent)
+                true
+            } else {
+                false
+            }
+        }.getOrDefault(false)
+        if (!startedAsUser) {
+            context.startActivity(intent)
+        }
     }
 }

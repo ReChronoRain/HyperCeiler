@@ -31,21 +31,37 @@ public class DisableTransparent extends BaseHook {
     @Override
     public void init() {
         // from https://www.coolapk.com/feed/52893204?shareKey=YTA3MTRkZGJmYTJmNjVlNmI4MTY~&shareUid=1499664&shareFrom=com.coolapk.app_5.3
+        IMethodHook returnFalse = new IMethodHook() {
+            @Override
+            public void before(HookParam param) {
+                param.setResult(false);
+            }
+        };
         if (isMoreAndroidVersion(36)) {
-            findAndHookMethod("com.android.systemui.statusbar.notification.row.NotificationRowContentBinderInjectorImpl", "isTransparent", Context.class,
-            new IMethodHook() {
-                @Override
-                public void before(HookParam param) {
-                    param.setResult(false);
-                }
-            });
+            findAndHookMethod(
+                    "com.android.systemui.statusbar.notification.row.NotificationRowContentBinderInjectorImpl",
+                    "isTransparent",
+                    Context.class,
+                    returnFalse
+            );
+            Class<?> headerWrapperInjector = findClassIfExists(
+                    "com.android.systemui.statusbar.notification.row.wrapper.NotificationHeaderViewWrapperInjector"
+            );
+            if (headerWrapperInjector != null) {
+                hookAllMethods(headerWrapperInjector, "shouldTransParent", returnFalse);
+            }
+            Class<?> effectUtils = findClassIfExists(
+                    "com.android.systemui.statusbar.notification.style.domain.NotificationEffectUtils"
+            );
+            if (effectUtils != null) {
+                hookAllMethods(effectUtils, "isTransparentMode", returnFalse);
+            }
         } else {
-            findAndHookMethod("com.android.systemui.statusbar.notification.row.NotificationContentInflaterInjector", "isTransparent", new IMethodHook() {
-                @Override
-                public void before(HookParam param) {
-                    param.setResult(false);
-                }
-            });
+            findAndHookMethod(
+                    "com.android.systemui.statusbar.notification.row.NotificationContentInflaterInjector",
+                    "isTransparent",
+                    returnFalse
+            );
         }
 
     }
