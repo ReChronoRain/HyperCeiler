@@ -497,7 +497,7 @@ bool layout_contract_declined(unsigned feature,unsigned stage,const char* reason
     return false;
 }
 constexpr size_t kPatchWords = 4;
-constexpr uint64_t kMaxLauncherImageBytes = 32U << 20;
+constexpr uint64_t kMaxLauncherImageBytes = 64U << 20;
 constexpr int kMaxWorkerAttempts = 8;
 /*
  * Worker cadences. The pass interval is what bounds how long a kernel-restored
