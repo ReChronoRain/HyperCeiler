@@ -613,6 +613,8 @@
     <string name="system_ui_lock_screen_show_battery_temperature">显示电池温度</string>
     <string name="system_ui_lock_screen_show_spacing">显示刷新间隔</string>
     <string name="system_ui_lock_screen_hide_camera">隐藏相机</string>
+    <string name="system_ui_lock_screen_pad_camera">锁屏相机快捷入口</string>
+    <string name="system_ui_lock_screen_pad_camera_desc">在平板锁屏右下角显示滑入相机入口（仅默认主题生效）</string>
     <string name="system_ui_lock_screen_bottom_left_button">底部左侧按钮</string>
     <string name="system_ui_lock_screen_current">当前电流</string>
     <string name="system_ui_lock_screen_blur_button">锁屏按钮背景模糊</string>
