@@ -31,10 +31,6 @@ import java.lang.reflect.Field
 
 // from YunZiA
 object CCGridForHyperOSKt {
-    private val radius by lazy {
-        PrefsBridge.getInt("system_ui_control_center_rounded_rect_radius", 72).toFloat()
-    }
-
     private fun applyCornerRadius(drawable: Drawable?, cornerRadius: Float): Drawable? {
         if (drawable == null) return null
         var current: Drawable? = drawable
@@ -53,10 +49,10 @@ object CCGridForHyperOSKt {
 
     fun initCCGridForHyperOS(classLoader: ClassLoader?) {
         val loader = classLoader ?: return
-        val targetRadius = radius
+        val targetRadius = PrefsBridge.getInt("system_ui_control_center_rounded_rect_radius", 72).toFloat()
         val iconViewClass = loadClass("miui.systemui.controlcenter.qs.tileview.QSTileItemIconView", loader)
-        // 混合背景会绕过下面的圆角设置，普通磁贴改用插件自带的形状背景。
-        QSTileShape.install(iconViewClass)
+        // 混合材质只需调整轮廓，不能关闭未点亮磁贴的系统底板。
+        QSTileShape.install(iconViewClass, targetRadius)
         val stateClass = runCatching {
             loadClass("com.android.systemui.plugins.qs.QSTile\$State", loader)
         }.getOrNull()
