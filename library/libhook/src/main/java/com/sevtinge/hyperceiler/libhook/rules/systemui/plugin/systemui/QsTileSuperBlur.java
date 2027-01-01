@@ -18,6 +18,8 @@
  */
 package com.sevtinge.hyperceiler.libhook.rules.systemui.plugin.systemui;
 
+import static com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.Miui.isPad;
+import static com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isHyperOSVersion;
 import static com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreHyperOSVersion;
 
 import android.content.Context;
@@ -49,6 +51,12 @@ public class QsTileSuperBlur{
     private static final String os1 = "MainPanelModeController$MainPanelMode";
 
     public static void initQsTileSuperBlur(@NonNull ClassLoader classLoader) {
+        // 澎湃 OS 4 手机的普通磁贴使用新的材质回调，平板和其他系统沿用原实现。
+        if (isHyperOSVersion(4f) && !isPad()) {
+            QsTileSuperBlurOS4.initQsTileSuperBlur(classLoader);
+            return;
+        }
+
         /*isOS1 = !existsClass("miui.systemui.controlcenter.panel.main.MainPanelController$Mode", classLoader);
         modeClass = findClass("miui.systemui.controlcenter.panel.main." + (isOS1 ? os1 : os2), classLoader);
 
