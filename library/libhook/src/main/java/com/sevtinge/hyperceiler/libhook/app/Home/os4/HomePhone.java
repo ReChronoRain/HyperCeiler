@@ -23,6 +23,7 @@ import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
 import com.sevtinge.hyperceiler.libhook.base.BaseLoad;
 import com.sevtinge.hyperceiler.libhook.rules.home.HomePortraitReverse;
 import com.sevtinge.hyperceiler.libhook.rules.home.gesture.HomeGestureOS4;
+import com.sevtinge.hyperceiler.libhook.rules.home.gesture.HomeSlideUpSearchOS4;
 import com.sevtinge.hyperceiler.libhook.rules.home.other.HomeSettingsOS4;
 import com.sevtinge.hyperceiler.libhook.rules.home.other.NativeHomeHooksOS4;
 
@@ -34,6 +35,7 @@ public class HomePhone extends BaseLoad {
         initHook(HomeSettingsOS4.INSTANCE, true);
         // OS4 dock background is installed by SystemFrameworkB (HomeDockWindow).
         initHook(HomeGestureOS4.INSTANCE, true);
+        initHook(new HomeSlideUpSearchOS4(), true);
         initHook(new HomePortraitReverse(), PrefsBridge.getBoolean("home_other_portrait_reverse"));
     }
 }
