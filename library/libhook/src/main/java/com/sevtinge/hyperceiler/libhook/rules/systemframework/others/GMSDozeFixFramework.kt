@@ -26,7 +26,8 @@ import android.os.Bundle
 import android.os.PowerExemptionManager
 import com.sevtinge.hyperceiler.common.log.XposedLog
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
-import io.github.lingqiqi5211.ezhooktool.core.findField
+import java.lang.reflect.Field
+import java.lang.reflect.Modifier
 import io.github.lingqiqi5211.ezhooktool.core.findMethod
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createInterceptHook
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.interceptHookMethod
@@ -178,6 +179,49 @@ object GMSDozeFixFramework : BaseHook() {
         } catch (e: Exception) {
             XposedLog.e(TAG, packageName, "Hook Failed in triggerGMSLimitAction: ", e)
         }
+
+        // HyperOS 4 tracks GMS network limit state via mGmsNetStatus (default true)
+        // and updateGmsNetStatus(boolean), which posts triggerGMSLimitAction().
+        val gmsNetStatusField = findFieldByNames(clazz, "mGmsNetStatus")
+        val gmsLimitEnabledField = findFieldByNames(clazz, "mGmsLimitEnabled")
+        if (gmsNetStatusField != null || gmsLimitEnabledField != null) {
+            try {
+                chainAllConstructors(clazz) { chain ->
+                    val result = chain.proceed()
+                    try {
+                        val thisObject = chain.thisObject ?: return@chainAllConstructors result
+                        gmsNetStatusField?.setBoolean(thisObject, false)
+                        gmsLimitEnabledField?.setBoolean(thisObject, false)
+                    } catch (e: Exception) {
+                        XposedLog.e(TAG, packageName, "Failed to reset GMS limit flags", e)
+                    }
+                    result
+                }
+            } catch (e: Exception) {
+                XposedLog.e(TAG, packageName, "Hook Failed in GreezeManagerService constructor", e)
+            }
+        }
+
+        try {
+            val updateGmsNetStatusMethod = clazz.getDeclaredMethod(
+                "updateGmsNetStatus",
+                Boolean::class.java
+            )
+            chain(updateGmsNetStatusMethod) { chain ->
+                val methodArgs = chain.args.toMutableList()
+                if (methodArgs.isNotEmpty()) {
+                    methodArgs[0] = false
+                    chain.proceed(methodArgs.toTypedArray())
+                } else {
+                    chain.proceed()
+                }
+            }
+            Deoptimizers.deoptimize(updateGmsNetStatusMethod)
+        } catch (_: NoSuchMethodException) {
+            // Older HyperOS builds do not define updateGmsNetStatus(boolean).
+        } catch (e: Exception) {
+            XposedLog.e(TAG, packageName, "Hook Failed in updateGmsNetStatus: ", e)
+        }
     }
 
     private fun hookDomesticPolicyManager(clazz: Class<*>?) {
@@ -198,19 +242,49 @@ object GMSDozeFixFramework : BaseHook() {
         }
     }
 
+    private fun findFieldByNames(clazz: Class<*>, vararg names: String): Field? {
+        for (name in names) {
+            try {
+                return clazz.getDeclaredField(name).apply { isAccessible = true }
+            } catch (_: NoSuchFieldException) {
+            }
+        }
+        return null
+    }
+
+    private fun readFieldValue(field: Field, instance: Any?): Any? {
+        return field.get(if (Modifier.isStatic(field.modifiers)) null else instance)
+    }
+
+    private fun ensureGmsWhiteList(useDataWhiteListField: Field?, instance: Any?) {
+        useDataWhiteListField ?: return
+        @Suppress("UNCHECKED_CAST")
+        val whiteList = readFieldValue(useDataWhiteListField, instance) as? MutableSet<String>
+        whiteList?.add(GMS_PACKAGE_NAME)
+    }
+
+    private fun removeGmsFromSystemBlackList(systemBlackListField: Field?, instance: Any?) {
+        systemBlackListField ?: return
+        val blackList = readFieldValue(systemBlackListField, instance) as? MutableCollection<Any?>
+        blackList?.remove(GMS_PACKAGE_NAME)
+    }
+
     private fun hookListAppsManager(clazz: Class<*>?) {
         clazz ?: return
+        // HyperOS 4 converted mSystemBlackList/mUseDataWhiteList into static fields
+        // SYSTEM_BLACK_LIST and USE_DATA_WHITE_LIST.
+        val systemBlackListField = findFieldByNames(clazz, "mSystemBlackList", "SYSTEM_BLACK_LIST")
+        val useDataWhiteListField = findFieldByNames(clazz, "mUseDataWhiteList", "USE_DATA_WHITE_LIST")
+
         try {
             chainAllConstructors(clazz) { chain ->
                 val result = chain.proceed()
                 try {
                     val thisObject = chain.thisObject ?: return@chainAllConstructors result
-                    val blackList = getObjectField(thisObject, "mSystemBlackList")
-                        as? MutableCollection<Any?>
-                        ?: return@chainAllConstructors result
-                    blackList.remove(GMS_PACKAGE_NAME)
+                    removeGmsFromSystemBlackList(systemBlackListField, thisObject)
+                    ensureGmsWhiteList(useDataWhiteListField, thisObject)
                 } catch (e: Exception) {
-                    XposedLog.e(TAG, packageName, "Failed to modify mSystemBlackList", e)
+                    XposedLog.e(TAG, packageName, "Failed to update ListAppsManager lists", e)
                 }
                 result
             }
@@ -222,24 +296,21 @@ object GMSDozeFixFramework : BaseHook() {
         }
 
         try {
-            val useDataWhiteListField = clazz.findField {
-                name("mUseDataWhiteList")
-            }.apply {
-                isAccessible = true
-            }
             val isInWhiteListMethod = clazz.findMethod {
                 name("isInWhiteList")
             }
             isInWhiteListMethod.createInterceptHook { chain ->
                 try {
-                    @Suppress("UNCHECKED_CAST")
-                    val whiteList = useDataWhiteListField.get(chain.thisObject)
-                        as? MutableSet<String>
-                    whiteList?.add(GMS_PACKAGE_NAME)
+                    ensureGmsWhiteList(useDataWhiteListField, chain.thisObject)
                 } catch (e: Exception) {
-                    XposedLog.e(TAG, packageName, "Failed to modify mUseDataWhiteList", e)
+                    XposedLog.e(TAG, packageName, "Failed to modify use-data whitelist", e)
                 }
-                chain.proceed()
+                val name = chain.args.firstOrNull() as? String
+                if (name == GMS_PACKAGE_NAME || name == GMS_PERSISTENT_PROCESS_NAME) {
+                    true
+                } else {
+                    chain.proceed()
+                }
             }
             Deoptimizers.deoptimize(isInWhiteListMethod)
         } catch (e: Exception) {
