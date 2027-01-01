@@ -68,9 +68,14 @@ public class TileSettings extends DashboardFragment implements Preference.OnPref
         mSunshineModeHighBrightness = findPreference("prefs_key_system_control_center_sunshine_mode_brightness");
         handler = new Handler(Looper.getMainLooper());
 
-        try {
-            mMaxBrightness = Integer.parseInt(rootExecCmd("cat /sys/class/backlight/panel0-backlight/max_brightness"));
-        } catch (Exception ignore) {}
+        boolean useSystemBrightness = android.os.Build.VERSION.SDK_INT >= 37 && isHyperOSVersion(4f);
+        if (!useSystemBrightness) {
+            try {
+                mMaxBrightness = Integer.parseInt(rootExecCmd("cat /sys/class/backlight/panel0-backlight/max_brightness"));
+            } catch (Exception ignored) {
+                // 旧系统读取不到量程时仅显示基础模式。
+            }
+        }
 
         // 仅在澎湃 OS 4 且 SDK 至少为 36 时放开原先受限的入口。
         if (!isMoreHyperOSVersion(3f) || (isHyperOSVersion(4f) && isMoreAndroidVersion(36))) {
@@ -84,11 +89,28 @@ public class TileSettings extends DashboardFragment implements Preference.OnPref
             setFuncHint(mTaplus, 1);
         }
 
-        if (getWhoAmI().equals("root") && mMaxBrightness > 2048) {
+        if (useSystemBrightness || (getWhoAmI().equals("root") && mMaxBrightness > 2048)) {
             mSunshineModeHigh.setVisible(true);
             mSunshineMode.setVisible(false);
             mSunshineModeHigh.setOnPreferenceChangeListener(this);
-            mSunshineModeHighBrightness.setMaxValue(mMaxBrightness);
+            if (useSystemBrightness) {
+                // 系统界面与设置页权限不同。澎湃 OS 4 使用系统亮度值，不再要求背光节点权限。
+                CharSequence[] entries = mSunshineModeHigh.getEntries().clone();
+                entries[3] = mSunshineModeHighBrightness.getTitle();
+                mSunshineModeHigh.setEntries(entries);
+                int saved = getSharedPreferences().getInt(mSunshineModeHighBrightness.getKey(), 128);
+                // 打开页面不能覆盖旧版的面板档位。仅在用户调节后保存新值。
+                mSunshineModeHighBrightness.setPersistent(false);
+                try {
+                    mSunshineModeHighBrightness.setMinValue(1);
+                    mSunshineModeHighBrightness.setMaxValue(255);
+                    mSunshineModeHighBrightness.setCurrentValue(saved >= 1 && saved <= 255 ? saved : 128);
+                } finally {
+                    mSunshineModeHighBrightness.setPersistent(true);
+                }
+            } else {
+                mSunshineModeHighBrightness.setMaxValue(mMaxBrightness);
+            }
         } else {
             mSunshineMode.setVisible(true);
             mSunshineModeHigh.setVisible(false);
