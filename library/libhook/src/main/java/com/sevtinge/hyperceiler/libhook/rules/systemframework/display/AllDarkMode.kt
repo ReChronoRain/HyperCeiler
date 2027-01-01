@@ -85,28 +85,34 @@ class AllDarkMode : BaseHook() {
         val write = data.getMethod("setDarkModeAppDetailInfoList", List::class.java)
         val packageName = detail.returnType.getMethod("getPkgName")
 
+        fun appendMissingApps(service: Any?, result: Any, user: Int) {
+            val original = read.invoke(result)
+            val configured = settings.get(service)
+            if (original !is List<*> || configured !is Map<*, *>) return
+            val packages = installed.invoke(service) as? List<*> ?: return
+
+            val names = original.mapTo(HashSet()) { packageName.invoke(it) as String }
+            val entries = ArrayList<Any?>(original)
+            val fallback = constructor.newInstance()
+            for (pkg in packages) {
+                val info = (pkg as? PackageInfo)?.applicationInfo ?: continue
+                if (!isCandidate(info) || configured.containsKey(info.packageName)
+                    || !names.add(info.packageName)) continue
+                detail.invoke(service, fallback, info, user)?.let(entries::add)
+            }
+            if (entries.size != original.size && read.invoke(result) === original) {
+                write.invoke(result, entries)
+            }
+        }
+
         query.createHook {
             after { param ->
                 // 客户端时间戳与服务一致时返回 null，保持系统的缓存命中语义。
-                val result = param.result ?: return@after
-                val service = param.thisObject
-                val user = param.args[1] as? Int ?: return@after
-                runCatching {
-                    val original = read.invoke(result) as? List<*> ?: return@after
-                    val configured = settings.get(service) as? Map<*, *> ?: return@after
-                    val packages = installed.invoke(service) as? List<*> ?: return@after
-                    val names = original.mapTo(HashSet()) { packageName.invoke(it) as String }
-                    val entries = ArrayList<Any?>(original)
-                    val fallback = constructor.newInstance()
-                    for (pkg in packages) {
-                        val info = (pkg as? PackageInfo)?.applicationInfo ?: continue
-                        if (!isCandidate(info) || configured.containsKey(info.packageName)
-                            || !names.add(info.packageName)) continue
-                        detail.invoke(service, fallback, info, user)?.let(entries::add)
-                    }
-                    if (entries.size != original.size && read.invoke(result) === original) {
-                        write.invoke(result, entries)
-                    }
+                val result = param.result
+                val user = param.args[1]
+                if (result != null && user is Int) {
+                    // 接口不匹配或枚举中断时保留原厂列表。
+                    runCatching { appendMissingApps(param.thisObject, result, user) }
                 }
             }
         }
