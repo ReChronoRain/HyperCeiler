@@ -1407,6 +1407,8 @@
     <string name="home_other_freeform_shortcut_menu_desc">在快捷菜单中添加小窗菜单</string>
     <string name="home_other_tasks_shortcut_menu">多开模式</string>
     <string name="home_other_tasks_shortcut_menu_desc">在快捷菜单中添加多开菜单</string>
+    <string name="home_other_force_stop_shortcut_menu">强制停止应用</string>
+    <string name="home_other_force_stop_shortcut_menu_desc">在快捷菜单中添加强制停止应用菜单</string>
     <string name="home_other_allow_share_apk">允许分享应用</string>
     <string name="home_other_share_apk_native">使用桌面原生分享（实验性）</string>
     <string name="home_other_share_apk_native_desc">开启后用系统分享面板转发桌面提供的内容。关闭后由 HyperCeiler 导出 APK 或 APKS 文件。</string>

@@ -1457,6 +1457,8 @@
     <string name="home_other_freeform_shortcut_menu_desc">Add Freeform menu to the shortcut menu</string>
     <string name="home_other_tasks_shortcut_menu">More tasks mode</string>
     <string name="home_other_tasks_shortcut_menu_desc">Add More tasks mode to the shortcut menu</string>
+    <string name="home_other_force_stop_shortcut_menu">Force stop app</string>
+    <string name="home_other_force_stop_shortcut_menu_desc">Add Force stop app menu to the shortcut menu</string>
     <string name="home_other_allow_share_apk">Allow share app</string>
     <string name="home_other_share_apk_native">Use launcher sharing (experimental)</string>
     <string name="home_other_share_apk_native_desc">Open the system share sheet with the file provided by the launcher. Turn off to export an APK or APKS with HyperCeiler.</string>
