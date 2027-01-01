@@ -55,6 +55,8 @@ public final class HomeExtraGesturesOS4 extends BaseHook {
     private volatile boolean nativeTouchBlocked;
     private volatile long touchEpoch;
     private long installedAt;
+    private long cancelledDown = -1;
+    private int cancelledDevice;
 
     @Override public void init() {
         if(!"com.android.systemui".equals(Application.getProcessName()))return;
@@ -158,9 +160,6 @@ public final class HomeExtraGesturesOS4 extends BaseHook {
     }};
     // 澎湃 OS4 桌面重定向底边手势时会先取消独立监听。多任务窗口仍能收到
     // 完整的斜滑序列。只在原监听已被取消时补发同一次手势，不消费窗口的事件。
-    private long cancelledDown = -1;
-    private int cancelledDevice;
-
     private void bindCornerFallback() {
         String name = "com.android.wm.shell.multitasking.miuimultiwinswitch.miuiwindowdecor."
             + "MulWinSwitchEventController$EventReceiver";
