@@ -32,6 +32,10 @@ import java.lang.reflect.Modifier
 
 // from https://github.com/Art-Chen/MIUI-Extra-YukiAPI/blob/f5a3ba5d17e0e62114fc355c3ff1a8daa9da94ff/app/src/main/java/moe/chenxy/miuiextra/hooker/entity/systemui/LinkageAnimCustomer.kt
 class LinkageAnimCustomer : BaseHook() {
+    private companion object {
+        const val SET_DURATION = "setDuration"
+    }
+
 
     var listener: Any? = null
     var animConfig: Any? = null
@@ -64,7 +68,7 @@ class LinkageAnimCustomer : BaseHook() {
                     timing.apply(param.thisObject, param.args.firstOrNull())
                 } catch (failure: ReflectiveOperationException) {
                     debugCallbackError("澎湃 OS 4 壁纸联动时长", failure)
-                } catch (failure: RuntimeException) {
+                } catch (failure: IllegalArgumentException) {
                     debugCallbackError("澎湃 OS 4 壁纸联动时长", failure)
                 }
             }
@@ -80,7 +84,7 @@ class LinkageAnimCustomer : BaseHook() {
         private val ease = resolve("miuix.animation.utils.EaseManager\$EaseStyle")
         private val interpolation = resolve("miuix.animation.utils.EaseManager\$InterpolateEaseStyle")
         private val create = interpolation.getDeclaredConstructor(Int::class.java, FloatArray::class.java)
-        private val duration = interpolation.getDeclaredMethod("setDuration", Long::class.java)
+        private val duration = interpolation.getDeclaredMethod(SET_DURATION, Long::class.java)
         private val setEase = config.getDeclaredMethod("setEase", ease)
         private val show = listener.getDeclaredField("\$show").apply { isAccessible = true }
         val addListeners = config.getDeclaredMethod(
@@ -137,11 +141,11 @@ class LinkageAnimCustomer : BaseHook() {
                 if (toAod) {
                     val mWallpaperHideEase =
                         param.thisObject.getObjectField("mWallpaperHideEase")
-                    mWallpaperHideEase?.callMethod("setDuration", off.toLong())
+                    mWallpaperHideEase?.callMethod(SET_DURATION, off.toLong())
                 } else {
                     initAnim()
 
-                    showEase?.callMethod("setDuration", on.toLong())
+                    showEase?.callMethod(SET_DURATION, on.toLong())
                     val stateStyle = callStaticMethod(
                         findClass("miuix.animation.Folme"),
                         "useValue",
