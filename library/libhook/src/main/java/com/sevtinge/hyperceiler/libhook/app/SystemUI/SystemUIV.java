@@ -38,7 +38,7 @@ import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.DisableDevi
 import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.DisableTransparent;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.ExpandNotificationKt;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.HideDelimiter;
-import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.MuteVisibleNotifications;
+import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.NotificationAlertPolicy;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.HideNotificationDismissButton;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.NotificationColor;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.NotificationImportanceHyperOSFix;
@@ -50,7 +50,6 @@ import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.RedirectToN
 import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.RemoveNotifNumLimit;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.ShadeHeaderGradientBlur;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.UnimportantNotification;
-import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.ZenModeFix;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.media3.AlwaysDark;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.media3.AmbientLight;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.media3.CustomBackground;
@@ -247,7 +246,11 @@ public class SystemUIV extends BaseLoad {
             PrefsBridge.getStringAsInt("system_control_center_sunshine_new_mode_high", 0) != 0 ||
                 PrefsBridge.getStringAsInt("system_control_center_sunshine_new_mode", 0) != 0
         );
-        initHook(new MuteVisibleNotifications(), PrefsBridge.getBoolean("system_ui_control_center_mute_visible_notice"));
+        boolean muteInteractive = PrefsBridge.getBoolean("system_ui_control_center_mute_visible_notice");
+        boolean respectZen = PrefsBridge.getBoolean("system_ui_control_center_zen_fix");
+        if (muteInteractive || respectZen) {
+            initHook(new NotificationAlertPolicy(muteInteractive, respectZen));
+        }
         initHook(OldWeather.INSTANCE, PrefsBridge.getBoolean("system_ui_control_center_show_weather"));
         initHook(NotificationWeather.INSTANCE, PrefsBridge.getBoolean("system_ui_control_center_show_weather"));
         initHook(new QSGrid(), PrefsBridge.getBoolean("system_control_center_old_enable"));
@@ -263,7 +266,6 @@ public class SystemUIV extends BaseLoad {
         initHook(new DisableDeviceManaged(), PrefsBridge.getBoolean("system_ui_control_center_disable_device_managed"));
         initHook(new RemoveNotifNumLimit(), PrefsBridge.getBoolean("system_ui_control_center_remove_notif_num_limit"));
         initHook(new NotificationColor(), PrefsBridge.getBoolean("system_ui_control_center_opt_notification_element_background_color"));
-        initHook(new ZenModeFix(), PrefsBridge.getBoolean("system_ui_control_center_zen_fix"));
 
         // Media Card
         int ncBgMode = PrefsBridge.getStringAsInt("system_ui_control_center_media_control_background_mode", 0);
