@@ -33,13 +33,13 @@ import java.lang.reflect.Method;
 import io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam;
 
 public class SoGouClipboard extends BaseHook {
+    private final ClipboardWriteScope writeScope = new ClipboardWriteScope();
     private Method mSogouMethod;
 
     @Override
     protected boolean useDexKit() {
         return true;
     }
-    public boolean clipboard;
 
     @Override
     protected boolean initDexKit() {
@@ -93,19 +93,20 @@ public class SoGouClipboard extends BaseHook {
         hookMethod(mSogouMethod, new IMethodHook() {
             @Override
             public void before(HookParam param) {
-                clipboard = true;
+                writeScope.enter();
             }
 
             @Override
             public void after(HookParam param) {
-                clipboard = false;
+                writeScope.exit();
             }
         });
         findAndHookMethod("org.greenrobot.greendao.query.QueryBuilder",
             "list", new IMethodHook()  {
                     @Override
                     public void before(HookParam param) {
-                        if (clipboard) {
+                        // 同进程其他线程的查询不得受剪贴板写入影响。
+                        if (writeScope.active()) {
                             param.setResult(null);
 
                         }
