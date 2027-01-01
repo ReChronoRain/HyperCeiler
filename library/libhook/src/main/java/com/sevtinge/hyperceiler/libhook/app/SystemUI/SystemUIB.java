@@ -39,6 +39,7 @@ import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.Notificatio
 import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.NotificationWeather;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.OldWeather;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.RedirectToNotificationChannelSetting;
+import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.ShadeHeaderGradientBlur;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.RemoveNotifNumLimitOS4;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.UnimportantNotification;
 import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.ZenModeFix;
@@ -247,6 +248,9 @@ public class SystemUIB extends BaseLoad {
         initHook(ControlCenterStyle.INSTANCE, PrefsBridge.getBoolean("system_control_center_unlock_old"));
         initHook(CustomCarrierText.INSTANCE, PrefsBridge.getStringAsInt("system_ui_control_center_hide_operator", 0) != 0);
         initHook(new NotificationColor(), PrefsBridge.getBoolean("system_ui_control_center_opt_notification_element_background_color"));
+        if (os4) {
+            initHook(new ShadeHeaderGradientBlur(), PrefsBridge.getBoolean("system_ui_shade_header_gradient_blur"));
+        }
 
         // 磁贴
         initHook(new AutoCollapse(), PrefsBridge.getBoolean("system_ui_control_auto_close"));
