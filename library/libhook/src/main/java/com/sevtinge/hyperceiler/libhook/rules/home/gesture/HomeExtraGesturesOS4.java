@@ -29,7 +29,7 @@ import io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam;
 import io.github.lingqiqi5211.ezhooktool.xposed.java.IMethodHook;
 import java.lang.reflect.Method;
 
-/** Default-display OS4 gestures through a private platform monitor, never a guessed vendor hook. */
+/** Default-display OS4 navigation gestures. */
 public final class HomeExtraGesturesOS4 extends BaseHook {
     private static final String TAG_LOG="HyperCeiler.ExtraGesture";
     private static final Uri ROOT=Uri.parse("content://com.sevtinge.hyperceiler.provider.sharedprefs");
@@ -44,8 +44,8 @@ public final class HomeExtraGesturesOS4 extends BaseHook {
     private HomeExtraGestureState touch;
     private InputMonitor monitor;
     private Receiver receiver;
-    private HomeExtraGestureState.Geometry geometry;
-    private boolean available;
+    private volatile HomeExtraGestureState.Geometry geometry;
+    private volatile boolean available;
     private int device,source,display,pointer;
     private Method eventDisplay,monitorInput;
     private volatile HomeExtraGestureEndpointOS4 nativeEndpoint;
@@ -55,6 +55,8 @@ public final class HomeExtraGesturesOS4 extends BaseHook {
     private volatile boolean nativeTouchBlocked;
     private volatile long touchEpoch;
     private long installedAt;
+    private long cancelledDown = -1;
+    private int cancelledDevice;
 
     @Override public void init() {
         if(!"com.android.systemui".equals(Application.getProcessName()))return;
@@ -102,6 +104,7 @@ public final class HomeExtraGesturesOS4 extends BaseHook {
                     monitorInput.setAccessible(true);
                 }catch(Exception ex){log("navigation contract declined",ex);}
                 tick.run();
+                bindCornerFallback();
             }catch(Exception ex){log("platform contract declined",ex);}
         });
         worker.post(this::refresh);
@@ -155,6 +158,68 @@ public final class HomeExtraGesturesOS4 extends BaseHook {
         }
         main.postDelayed(this,(mask&30)==0&&!nativeProbe?1000:200);
     }};
+    // 澎湃 OS4 桌面重定向底边手势时会先取消独立监听。多任务窗口仍能收到
+    // 完整的斜滑序列。只在原监听已被取消时补发同一次手势，不消费窗口的事件。
+    private void bindCornerFallback() {
+        String name = "com.android.wm.shell.multitasking.miuimultiwinswitch.miuiwindowdecor."
+            + "MulWinSwitchEventController$EventReceiver";
+        try {
+            Class<?> owner = findClassIfExists(name, context.getClassLoader());
+            if (owner == null || !InputEventReceiver.class.isAssignableFrom(owner)) return;
+            hookMethod(owner.getDeclaredMethod("onInputEvent", InputEvent.class), new CornerFallback());
+        } catch (ReflectiveOperationException | LinkageError ex) {
+            log("未找到多任务手势接收器，保留原有监听", null);
+        }
+    }
+
+    private final class CornerFallback implements IMethodHook {
+        private final HomeExtraGestureState corners =
+            new HomeExtraGestureState(touchSlop, doubleTimeout, longTimeout);
+        private int inputDevice;
+        private int finger;
+        private long epoch;
+
+        @Override public void before(HookParam param) {
+            if (closed || nativeTouchBlocked || !available || (mask & 6) == 0) return;
+            if (!(param.getArgs()[0] instanceof MotionEvent e) || !e.isFromSource(InputDevice.SOURCE_TOUCHSCREEN)) return;
+            try {
+                if ((Integer) eventDisplay.invoke(e) == 0) sampleCorner(e);
+            } catch (ReflectiveOperationException | RuntimeException ex) {
+                corners.reset();
+            }
+        }
+
+        private void sampleCorner(MotionEvent e) {
+            int action = e.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                inputDevice = e.getDeviceId();
+                finger = e.getPointerId(0);
+                epoch = touchEpoch;
+            } else if (!corners.active()) {
+                return;
+            }
+            if (inputDevice != e.getDeviceId() || finger != e.getPointerId(0) || epoch != touchEpoch) {
+                corners.reset();
+                return;
+            }
+            long generation = revision;
+            long down = e.getDownTime();
+            int event = corners.sample(action, e.getPointerCount(), e.getRawX(), e.getRawY(),
+                e.getEventTime(), down, geometry, generation, mask & 6).event();
+            if (event == 0) return;
+            int id = inputDevice;
+            long owner = epoch;
+            main.post(() -> finishCorner(event, down, id, generation, owner));
+        }
+    }
+
+    private void finishCorner(int event, long down, int id, long generation, long owner) {
+        if (closed || !available || nativeTouchBlocked || generation != revision || owner != touchEpoch) return;
+        if (cancelledDown != down || cancelledDevice != id) return;
+        cancelledDown = -1;
+        enqueue(event);
+    }
+
     private void reconcile() {
         if(context==null||touch==null||closed)return;
         boolean startup=HomeExtraGestureEndpointOS4.handoffSelected()
@@ -184,10 +249,15 @@ public final class HomeExtraGesturesOS4 extends BaseHook {
                     if(e.getActionMasked()==0){
                         if(device!=e.getDeviceId()||source!=e.getSource()||display!=id)touch.reset();
                         device=e.getDeviceId();source=e.getSource();display=id;pointer=e.getPointerId(0);
+                        cancelledDown = -1;
                         geometry=regions.current();
                     }else if(e.getActionMasked()==1)geometry=regions.current();
                     if(id!=0||id!=display||device!=e.getDeviceId()||source!=e.getSource()||pointer!=e.getPointerId(0)){touch.reset();main.removeCallbacks(longPress);}
                     else {
+                        if (e.getActionMasked() == MotionEvent.ACTION_CANCEL && touch.active()) {
+                            cancelledDown = e.getDownTime();
+                            cancelledDevice = device;
+                        }
                         var decision=touch.sample(e.getActionMasked(),e.getPointerCount(),e.getRawX(),e.getRawY(),
                             e.getEventTime(),e.getDownTime(),geometry,revision,mask);
                         handled=apply(decision);
