@@ -24,7 +24,6 @@ import static com.sevtinge.hyperceiler.libhook.utils.hookapi.effect.EffectItem.S
 import static com.sevtinge.hyperceiler.libhook.utils.hookapi.effect.EffectItem.SETTINGS_KEY_CONFIG_REMEMBER_DEVICE;
 import static com.sevtinge.hyperceiler.common.utils.ShellUtils.rootExecCmd;
 
-import androidx.preference.Preference;
 import androidx.preference.SwitchPreference;
 
 import com.sevtinge.hyperceiler.core.R;
@@ -52,8 +51,12 @@ public class MiSoundFragment extends DashboardFragment {
         mRememberDevices = findPreference("prefs_key_misound_bluetooth_remember_device");
         mDefaultEffect = findPreference("prefs_key_misound_bluetooth_default_effect");
 
-        Preference samplingRate = findPreference("prefs_key_misound_increase_sampling_rate");
+        SwitchPreference samplingRate = findPreference("prefs_key_misound_increase_sampling_rate");
         if (samplingRate != null && isMoreHyperOSVersion(4f)) {
+            // 澎湃 OS 4 起不再加载旧的采样率规则，清除升级或导入配置遗留的开启状态。
+            if (samplingRate.isChecked()) {
+                samplingRate.setChecked(false);
+            }
             samplingRate.setEnabled(false);
             samplingRate.setSummary(R.string.unsupported_system_func);
         }
