@@ -12,6 +12,7 @@ import android.content.res.ColorStateList
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
@@ -150,6 +151,7 @@ object CustomBackgroundOS4 : BaseHook() {
         var overlay = WeakReference<ImageView>(null)
         var drawable = WeakReference<CustomBackgroundDrawableOS4>(null)
         val colors = ArrayList<OwnedColor>()
+        var fadingText = false
         var preDraw: ViewTreeObserver.OnPreDrawListener? = null
         var observer = WeakReference<ViewTreeObserver>(null)
         var ownsTransition = false
@@ -550,7 +552,28 @@ object CustomBackgroundOS4 : BaseHook() {
             }
             followBounds(slot)
             drawer.setActive(playing && interactive && !aod && (!session.dragging || slot.role != 0) && view.isAttachedToWindow && view.isShown && view.alpha > 0f)
+            if (slot.fadingText) advanceText(slot, drawer)
         }
+    }
+
+    // 复用现有预绘制监听和弱引用，不在绘制中写控件，也不逐帧反射查找文字。
+    private fun advanceText(slot: Slot, drawer: CustomBackgroundDrawableOS4) {
+        val now = SystemClock.uptimeMillis()
+        slot.fadingText = false
+        for (entry in slot.colors) {
+            val fade = entry.fade ?: continue
+            val view = entry.target.get()
+            // 系统中途改色后立即放弃旧过渡，保留系统的新值。
+            if (!entry.owns || view == null || entry.get(view) !== entry.applied) {
+                entry.fade = null
+                continue
+            }
+            val next = drawer.textColor(fade.from, fade.to, fade.start, now)
+            if (next == fade.to) entry.fade = null else slot.fadingText = true
+            if ((entry.applied as ColorStateList).defaultColor != next) entry.apply(ColorStateList.valueOf(next))
+        }
+        // 背景可能在本次绘制时恰好结束，确保下一次预绘制写入文字终色。
+        if (slot.fadingText) slot.overlay.get()?.postInvalidateOnAnimation()
     }
 
     // ROM calls and rollback can throw arbitrary runtime failures; preserve the host and cleanup boundary.
@@ -657,11 +680,13 @@ object CustomBackgroundOS4 : BaseHook() {
 
     // The journal holds weak view identities and value-only colors. No lambda
     // closes over a holder/controller, including alternate module SeekBars.
+    private class TextFade(val from: Int, val to: Int, val start: Long)
     private class OwnedColor(target: Any, val kind: Int, val read: Field? = null, val write: Method? = null) {
         val target = WeakReference(target)
         var before: Any? = null
         var applied: Any? = null
         var owns = false
+        var fade: TextFade? = null
         fun get(value: Any): Any? = when (kind) {
             0 -> (value as TextView).textColors
             1 -> (value as ImageView).imageTintList
@@ -698,10 +723,23 @@ object CustomBackgroundOS4 : BaseHook() {
     }
     // This immutable contract records the complete validated ROM shape or captured invocation.
     @Suppress("LongParameterList")
-    private fun tint(slot: Slot, target: Any, kind: Int, color: Any, read: Field? = null, write: Method? = null) {
+    private fun tint(
+        slot: Slot, target: Any, kind: Int, color: Any, read: Field? = null, write: Method? = null, textStart: Long = -1L
+    ) {
         val entry = slot.colors.firstOrNull { it.target.get() === target && it.kind == kind }
             ?: OwnedColor(target, kind, read, write).also(slot.colors::add)
-        entry.apply(color)
+        val previous = if (textStart >= 0L) entry.applied as? ColorStateList else null
+        if (previous != null && color is ColorStateList && previous.defaultColor != color.defaultColor) {
+            // 重复绑定同一目标色不重置进度。快速切歌从屏幕当前颜色继续。
+            if (entry.fade?.to != color.defaultColor) {
+                entry.fade = TextFade(previous.defaultColor, color.defaultColor, textStart)
+            }
+            slot.fadingText = true
+            if (entry.get(target) !== previous) entry.apply(previous)
+        } else {
+            entry.fade = null
+            entry.apply(color)
+        }
     }
     private fun applyForeground(session: Session) {
         val frames = session.frames ?: return
@@ -715,7 +753,13 @@ object CustomBackgroundOS4 : BaseHook() {
             val color = frames[index].colors
             val primary = ColorStateList.valueOf(color.textPrimary)
             val secondary = ColorStateList.valueOf(color.textSecondary)
-            group.textFields.forEachIndexed { i, field -> (field.get(holder) as? TextView)?.let { tint(slot, it, 0, if (i == 1) secondary else primary) } }
+            val start = slot.drawable.get()?.albumStart ?: -1L
+            group.textFields.forEachIndexed { i, field ->
+                val text = field.get(holder) as? TextView
+                if (text != null) {
+                    tint(slot, text, 0, if (i == 1) secondary else primary, textStart = start)
+                }
+            }
             group.iconFields.forEach { field -> (field.get(holder) as? ImageView)?.let { tint(slot, it, 1, primary) } }
             val seek = group.seek.get(holder)
             if (seek != null) {
@@ -780,6 +824,7 @@ object CustomBackgroundOS4 : BaseHook() {
     }
 
     private fun restoreColors(slot: Slot) {
+        slot.fadingText = false
         cleanAll(slot.colors.asReversed().map { entry -> { entry.restore() } })
         slot.colors.clear()
     }
