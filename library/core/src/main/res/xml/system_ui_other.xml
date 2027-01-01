@@ -184,13 +184,13 @@
             android:key="prefs_key_system_ui_move_log_to_miui"
             android:title="@string/system_ui_move_log_to_miui" />
 
-    </PreferenceCategory>
-
-    <PreferenceCategory app:isPreferenceVisible="false">
+        <!-- OS4 可在“通知与状态栏 → 控制中心”关闭无字模式来显示标签。
+             搜索按子项读取可见性，直接隐藏旧开关，避免搜到无法操作的入口。 -->
         <SwitchPreference
             android:defaultValue="false"
             android:key="prefs_key_system_ui_qs_label"
-            android:title="@string/system_ui_qs_label" />
+            android:title="@string/system_ui_qs_label"
+            app:isPreferenceVisible="false" />
 
     </PreferenceCategory>
 
