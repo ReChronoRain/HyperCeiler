@@ -30,12 +30,15 @@ import android.widget.Toast;
 import androidx.annotation.NonNull;
 import androidx.preference.Preference;
 
+import com.sevtinge.hyperceiler.common.utils.ShellUtils;
 import com.sevtinge.hyperceiler.core.R;
 import com.sevtinge.hyperceiler.dashboard.SettingsPreferenceFragment;
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.dexkit.DexKit;
 import com.sevtinge.hyperceiler.provision.activity.DefaultActivity;
 import com.sevtinge.hyperceiler.utils.DialogHelper;
 import com.sevtinge.hyperceiler.utils.ScopeManager;
+
+import java.util.concurrent.CompletableFuture;
 
 import fan.appcompat.app.AlertDialog;
 import fan.provision.OobeUtils;
@@ -86,14 +89,9 @@ public class DevelopmentFragment extends SettingsPreferenceFragment implements P
                     Toast.makeText(getActivity(), getString(R.string.failed) + ": " + fixReturn, Toast.LENGTH_LONG).show();
                 }
             }
-            case "prefs_key_development_clear_app_properties" -> {
-                DialogHelper.showDialog(getActivity(), com.sevtinge.hyperceiler.core.R.string.warn, R.string.clear_app_properties_desc, (dialog, which) -> {
-                    rootExecCmd("resetprop -p --delete persist.hyperceiler.log.level");
-                    rootExecCmd("resetprop -p --delete persist.service.hyperceiler.crash.report");
-                    rootExecCmd("resetprop -p --delete persist.hyperceiler.crash.report");
-                    Toast.makeText(getActivity(), R.string.clear_app_properties_success, Toast.LENGTH_LONG).show();
-                });
-            }
+            case "prefs_key_development_clear_app_properties" ->
+                DialogHelper.showDialog(requireActivity(), R.string.warn, R.string.clear_app_properties_desc,
+                    (dialog, which) -> requestPropertyReset(preference));
             case "prefs_key_development_oobe" -> {
                 Intent intent = new Intent(requireContext(), DefaultActivity.class);
                 intent.putExtra(OobeUtils.EXTRA_DEBUG_OOBE, true);
@@ -101,6 +99,49 @@ public class DevelopmentFragment extends SettingsPreferenceFragment implements P
             }
         }
         return true;
+    }
+
+    private void requestPropertyReset(Preference preference) {
+        View page = getView();
+        if (page == null || !isResumed() || !preference.isEnabled()) return;
+        preference.setEnabled(false);
+        CompletableFuture.supplyAsync(DevelopmentFragment::clearAppProperties)
+            .whenCompleteAsync((cleared, error) -> {
+                preference.setEnabled(true);
+                if (getView() != page || !isResumed()) return;
+                int message = error == null && Boolean.TRUE.equals(cleared)
+                    ? R.string.clear_app_properties_success : R.string.failed;
+                Toast.makeText(requireContext(), message, Toast.LENGTH_LONG).show();
+            }, requireContext().getMainExecutor());
+    }
+
+    private static boolean clearAppProperties() {
+        // 只请求一次授权。按属性名判断是否存在，空字符串也要清理。
+        // 读取结果必须包含系统基准键，避免将读取失败误判为已清空。
+        String command = """
+            nsenter --mount=/proc/1/ns/mnt -- sh -c '
+                set -o pipefail || exit 1
+                keys="persist.hyperceiler.log.level persist.service.hyperceiler.crash.report persist.hyperceiler.crash.report"
+                read_names() {
+                    names=$(resetprop -p | cut -d: -f1) || exit 1
+                    [[ "$names" == *"[ro.build.version.sdk]"* ]] || exit 1
+                }
+                read_names
+                failed=0
+                for key in $keys; do
+                    if [[ "$names" == *"[$key]"* ]]; then
+                        resetprop -p --delete "$key" || failed=1
+                    fi
+                done
+                read_names
+                for key in $keys; do
+                    [[ "$names" != *"[$key]"* ]] || exit 1
+                done
+                [ "$failed" -eq 0 ] && echo cleared
+            '
+            """;
+        ShellUtils.CommandResult result = ShellUtils.execRootCommand(command);
+        return result.result == 0 && "cleared".equals(result.successMsg.trim());
     }
 
     private void showInDialog(DevelopmentKillFragment.EditDialogCallback callback) {
