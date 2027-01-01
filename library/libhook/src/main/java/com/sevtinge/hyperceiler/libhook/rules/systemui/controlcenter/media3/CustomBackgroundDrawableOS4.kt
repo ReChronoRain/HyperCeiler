@@ -36,7 +36,8 @@ class CustomBackgroundDrawableOS4(
     private var targetColors = colors
     private var currentBgStartColor = colors.bgStartColor
     private var currentBgEndColor = colors.bgEndColor
-    private var albumStart = -1L
+    internal var albumStart = -1L
+        private set
     private var resizeStart = -1L
     private var currentSize = 0f
     private var sourceSize = 0f
@@ -209,10 +210,17 @@ class CustomBackgroundDrawableOS4(
         }
     }
 
+    private fun albumFraction(start: Long, now: Long): Float =
+        ((now - start) / 333f).coerceIn(0f, 1f)
+
+    // 文字在预绘制阶段更新。背景暂停或隐藏时，文字也直接到达终点。
+    internal fun textColor(from: Int, to: Int, start: Long, now: Long): Int =
+        if (albumStart < 0L) to else blend(from, to, albumFraction(start, now))
+
     private fun advanceAnimations(now: Long): Float {
         var progress = 0f
         if (albumStart >= 0) {
-            progress = ((now - albumStart) / 333f).coerceIn(0f, 1f)
+            progress = albumFraction(albumStart, now)
             currentBgStartColor = blend(sourceColors.bgStartColor, targetColors.bgStartColor, progress)
             currentBgEndColor = blend(sourceColors.bgEndColor, targetColors.bgEndColor, progress)
             if (progress >= 1f) {
