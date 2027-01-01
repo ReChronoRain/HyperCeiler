@@ -113,13 +113,17 @@ object BlurButton : BaseHook() {
         }
     }
 
-    fun setNewBackgroundBlur(imageView: ImageView): LayerDrawable {
-        val blurDrawable = createBlurDrawable(
-            imageView, 40, 100, Color.argb(60, 255, 255, 255)
-        )
-        val layoutDrawable = LayerDrawable(arrayOf(blurDrawable))
-        layoutDrawable.setLayerInset(0, radius, radius, radius, radius)
-        return layoutDrawable
+    fun setNewBackgroundBlur(imageView: ImageView, useRadius: Boolean = false): LayerDrawable? {
+        // 澎湃系统 4 的按钮尺寸由宿主确定，两种材质使用同一个半径，旧系统保留原内缩。
+        val size = if (useRadius) mapValueToRange(radius) else 100
+        val left = if (useRadius) (imageView.width / 2 - size).coerceAtLeast(0) else radius
+        val top = if (useRadius) (imageView.height / 2 - size).coerceAtLeast(0) else radius
+        val background = createBlurDrawable(
+            imageView, 40, size, Color.argb(60, 255, 255, 255)
+        ) ?: return null
+        return LayerDrawable(arrayOf(background)).apply {
+            setLayerInset(0, left, top, left, top)
+        }
     }
 
     fun addHyBlur(view: ImageView) {
