@@ -26,6 +26,7 @@ import android.content.pm.ApplicationInfo;
 import android.database.ContentObserver;
 import android.os.Handler;
 import android.provider.Settings;
+import android.view.SurfaceControl;
 import android.view.View;
 import android.widget.FrameLayout;
 
@@ -33,6 +34,7 @@ import com.sevtinge.hyperceiler.common.log.XposedLog;
 import com.sevtinge.hyperceiler.libhook.base.BaseHook;
 
 import java.lang.ref.WeakReference;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
@@ -80,6 +82,8 @@ public class UiLockApp extends BaseHook {
     private static final String[] DECORATION_DOT_CLASS_CANDIDATES = new String[] {
         "com.android.wm.shell.multitasking.miuimultiwinswitch.miuiwindowdecor.decoration.MiuiDecorationDot"
     };
+    private static final String CLASS_MIUI_DECORATION_BASE =
+        "com.android.wm.shell.multitasking.miuimultiwinswitch.miuiwindowdecor.decoration.MiuiDecorationBase";
 
     private boolean mObserverRegistered = false;
     private View mStatusBarView;
@@ -429,8 +433,54 @@ public class UiLockApp extends BaseHook {
     }
 
     private void hookDecorationDotClass(String className) {
-        Class<?> dotClass = findClassIfExists(className);
+        Class<?> dotClass = findClassIfExists(className, getClassLoader());
         if (dotClass == null) return;
+
+        chainAllConstructors(dotClass, new XposedInterface.Hooker() {
+            @Override
+            public Object intercept(XposedInterface.Chain chain) throws Throwable {
+                Object result = chain.proceed();
+                try {
+                    registerWindowDecoration(chain.getThisObject());
+                } catch (Throwable e) {
+                    XposedLog.w(TAG, "registerWindowDecoration(dot) E: " + e);
+                }
+                return result;
+            }
+        });
+
+        chainAllMethods(dotClass, "shouldShowCaption", new XposedInterface.Hooker() {
+            @Override
+            public Object intercept(XposedInterface.Chain chain) throws Throwable {
+                if (isLocked(chain.getThisObject())) {
+                    return false;
+                }
+                return chain.proceed();
+            }
+        });
+
+        chainAllMethods(dotClass, "updateVisibility", new XposedInterface.Hooker() {
+            @Override
+            public Object intercept(XposedInterface.Chain chain) throws Throwable {
+                if (!chain.getArgs().isEmpty()
+                    && chain.getArgs().get(0) instanceof SurfaceControl.Transaction tx
+                    && isLocked(chain.getThisObject())) {
+                    hideDecorationDotSurface(chain.getThisObject(), tx);
+                    return null;
+                }
+                return chain.proceed();
+            }
+        });
+
+        chainAllMethods(dotClass, "isTouchedInCaption", new XposedInterface.Hooker() {
+            @Override
+            public Object intercept(XposedInterface.Chain chain) throws Throwable {
+                if (isLocked(chain.getThisObject())) {
+                    return false;
+                }
+                return chain.proceed();
+            }
+        });
 
         chainAllMethods(dotClass, "createHandleMenu", new XposedInterface.Hooker() {
             @Override
@@ -441,6 +491,75 @@ public class UiLockApp extends BaseHook {
                 return chain.proceed();
             }
         });
+
+        chainAllMethods(dotClass, "handleCaptionClicked", new XposedInterface.Hooker() {
+            @Override
+            public Object intercept(XposedInterface.Chain chain) throws Throwable {
+                if (isLocked(chain.getThisObject())) {
+                    return null;
+                }
+                return chain.proceed();
+            }
+        });
+
+        hookDecorationBaseForDot(dotClass);
+    }
+
+    private void hookDecorationBaseForDot(Class<?> dotClass) {
+        Class<?> baseClass = findClassIfExists(CLASS_MIUI_DECORATION_BASE, getClassLoader());
+        if (baseClass == null) return;
+
+        chainAllMethods(baseClass, "setVisibility", new XposedInterface.Hooker() {
+            @Override
+            public Object intercept(XposedInterface.Chain chain) throws Throwable {
+                if (!chain.getArgs().isEmpty()
+                    && chain.getArgs().get(0) instanceof Boolean
+                    && dotClass.isInstance(chain.getThisObject())
+                    && isLocked(chain.getThisObject())) {
+                    Object[] args = chain.getArgs().toArray();
+                    args[0] = false;
+                    return chain.proceed(args);
+                }
+                return chain.proceed();
+            }
+        });
+
+        chainAllMethods(baseClass, "relayout", new XposedInterface.Hooker() {
+            @Override
+            public Object intercept(XposedInterface.Chain chain) throws Throwable {
+                if (dotClass.isInstance(chain.getThisObject()) && isLocked(chain.getThisObject())) {
+                    try {
+                        setObjectField(chain.getThisObject(), "mCaptionVisible", false);
+                    } catch (Throwable ignored) {
+                    }
+                }
+                return chain.proceed();
+            }
+        });
+
+        chainAllMethods(baseClass, "pointInView", new XposedInterface.Hooker() {
+            @Override
+            public Object intercept(XposedInterface.Chain chain) throws Throwable {
+                if (dotClass.isInstance(chain.getThisObject()) && isLocked(chain.getThisObject())) {
+                    return false;
+                }
+                return chain.proceed();
+            }
+        });
+    }
+
+    private void hideDecorationDotSurface(Object decor, SurfaceControl.Transaction tx) {
+        try {
+            setObjectField(decor, "mCaptionVisible", false);
+        } catch (Throwable ignored) {
+        }
+        try {
+            Object surface = getObjectField(decor, "mCaptionContainerSurface");
+            if (surface instanceof SurfaceControl sc && sc.isValid()) {
+                tx.setVisibility(sc, false);
+            }
+        } catch (Throwable ignored) {
+        }
     }
 
     private void updateWindowDecorVisibility(boolean isLocked) {
@@ -452,7 +571,31 @@ public class UiLockApp extends BaseHook {
                 continue;
             }
             try {
-                callMethod(decor, "setCaptionVisibility", !isLocked);
+                Method setCaptionVisibility = findMethodExactIfExists(
+                    decor.getClass(), "setCaptionVisibility", new Class<?>[]{boolean.class});
+                if (setCaptionVisibility != null) {
+                    callMethod(decor, "setCaptionVisibility", !isLocked);
+                    continue;
+                }
+                boolean visible = !isLocked;
+                if (visible) {
+                    Method shouldShowCaption = findMethodExactIfExists(
+                        decor.getClass(), "shouldShowCaption", new Class<?>[0]);
+                    if (shouldShowCaption != null) {
+                        visible = Boolean.TRUE.equals(callMethod(decor, "shouldShowCaption"));
+                    }
+                }
+                try {
+                    Method setVisibilityTx = decor.getClass().getMethod(
+                        "setVisibility", boolean.class, SurfaceControl.Transaction.class);
+                    try (SurfaceControl.Transaction tx = new SurfaceControl.Transaction()) {
+                        setVisibilityTx.invoke(decor, visible, tx);
+                        tx.apply();
+                    }
+                    continue;
+                } catch (NoSuchMethodException ignored) {
+                }
+                callMethod(decor, "setVisibility", visible);
             } catch (Throwable e) {
                 XposedLog.w(TAG, "updateWindowDecorVisibility error: " + e);
             }

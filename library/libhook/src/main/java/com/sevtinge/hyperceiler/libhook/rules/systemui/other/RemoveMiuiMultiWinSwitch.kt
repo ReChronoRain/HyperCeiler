@@ -18,26 +18,52 @@
 */
 package com.sevtinge.hyperceiler.libhook.rules.systemui.other
 
+import com.sevtinge.hyperceiler.common.log.XposedLog
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
 import com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreAndroidVersion
-import io.github.lingqiqi5211.ezhooktool.core.findMethod
-import io.github.lingqiqi5211.ezhooktool.core.loadClass
+import io.github.lingqiqi5211.ezhooktool.core.findMethodOrNull
+import io.github.lingqiqi5211.ezhooktool.core.loadClassOrNull
 import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createHook
 
 // by ljlvink
 object RemoveMiuiMultiWinSwitch : BaseHook() {
-    override fun init() {
-        if (isMoreAndroidVersion(36)) {
-            loadClass("com.android.wm.shell.multitasking.miuimultiwinswitch.miuiwindowdecor.decoration.MiuiDecorationDot").findMethod { name("createHandleMenu") }.createHook {
-                    returnConstant(null)
-                }
+    private const val CLASS_MIUI_DECORATION_DOT =
+        "com.android.wm.shell.multitasking.miuimultiwinswitch.miuiwindowdecor.decoration.MiuiDecorationDot"
+    private const val CLASS_MIUI_BASE_WINDOW_DECORATION =
+        "com.android.wm.shell.multitasking.miuimultiwinswitch.miuiwindowdecor.MiuiBaseWindowDecoration"
 
-        } else {
-            loadClass("com.android.wm.shell.multitasking.miuimultiwinswitch.miuiwindowdecor.MiuiBaseWindowDecoration").findMethod { name("shouldHideCaption") }.createHook {
-                    returnConstant(true)
-                }
+    override fun init() {
+        val decorationDotClass = loadClassOrNull(CLASS_MIUI_DECORATION_DOT, classLoader)
+        if (decorationDotClass != null) {
+            val targetMethod = decorationDotClass.findMethodOrNull { name("createHandleMenu") }
+                ?: decorationDotClass.findMethodOrNull { name("handleCaptionClicked") }
+            if (targetMethod == null) {
+                XposedLog.e(
+                    TAG, packageName,
+                    "Target method not found on $CLASS_MIUI_DECORATION_DOT"
+                )
+                return
+            }
+            targetMethod.createHook {
+                returnConstant(null)
+            }
+            return
         }
 
+        if (!isMoreAndroidVersion(36)) {
+            val baseDecorClass = loadClassOrNull(CLASS_MIUI_BASE_WINDOW_DECORATION, classLoader)
+            val shouldHideCaption = baseDecorClass?.findMethodOrNull { name("shouldHideCaption") }
+            if (shouldHideCaption != null) {
+                shouldHideCaption.createHook {
+                    returnConstant(true)
+                }
+                return
+            }
+        }
 
+        XposedLog.e(
+            TAG, packageName,
+            "Target class not found for RemoveMiuiMultiWinSwitch, classLoader=$classLoader"
+        )
     }
 }
