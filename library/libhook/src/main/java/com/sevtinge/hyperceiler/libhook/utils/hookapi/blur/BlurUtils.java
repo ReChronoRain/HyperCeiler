@@ -32,6 +32,7 @@ import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
 import com.sevtinge.hyperceiler.libhook.base.BaseHook;
 import com.sevtinge.hyperceiler.libhook.utils.api.DisplayUtils;
 
+import io.github.lingqiqi5211.ezhooktool.core.MemberNotFoundException;
 import io.github.lingqiqi5211.ezhooktool.core.java.Methods;
 
 public class BlurUtils {
@@ -76,7 +77,12 @@ public class BlurUtils {
             if (mViewRootImpl == null) return null;
             Drawable blurDrawable = (Drawable) Methods.callMethod(mViewRootImpl, "createBackgroundBlurDrawable");
             Methods.callMethod(blurDrawable, "setBlurRadius", blurRadius);
-            Methods.callMethod(blurDrawable, "setCornerRadius", cornerRadius);
+            // 锁屏窗口的模糊背景使用浮点圆角，仅在旧实现缺少该重载时回退。
+            try {
+                Methods.callMethod(blurDrawable, "setCornerRadius", (float) cornerRadius);
+            } catch (MemberNotFoundException noFloatSetter) {
+                Methods.callMethod(blurDrawable, "setCornerRadius", cornerRadius);
+            }
             if (color != -1) Methods.callMethod(blurDrawable, "setColor", color);
             return blurDrawable;
         } catch (Throwable e) {
