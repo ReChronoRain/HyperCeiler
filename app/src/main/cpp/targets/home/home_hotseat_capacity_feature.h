@@ -10,6 +10,38 @@ struct CapacityFeature {
     struct Site { uint32_t owner=0; CapacityResolved word{}; };
     std::array<Site,kCapacitySiteCount> sites{};
 };
+// 部分桌面版本的动画进度判断和底栏拖入判断使用相同的四条比较指令。
+// 逐项核对图标数量的来源、用途和设备类型，避免误选动画逻辑，导致整组底栏规则失效。
+inline bool capacity_drag_source(const Code& code,const CapacityFeature::Site& site,
+    uint32_t fixed_count,uint32_t max_count) {
+    using namespace home_dynamic;
+    Body b,limit,fixed;
+    if(!code.body(site.owner,b)||!frame_size(b)||site.word.offset%4||fixed_count==max_count
+        ||!code.body(max_count,limit)||limit.size()!=12||!code.prefix(fixed_count,33,fixed))return false;
+    const size_t compare=site.word.offset/4;
+    if(compare<14||compare+5!=b.size())return false;
+    const size_t call=compare-8;
+    uint32_t getter=0;
+    // 列表长度保存后，必须从同一栈槽读回并解包到 X2，比较完直接返回。
+    if(!movz(b[call-6],17)||(b[call-5]&0xffe0001fu)!=0xf2a00011u
+        ||b[call-4]!=0x8b11001eu||b[call-3]!=0xf87e7abeu||b[call-2]!=0xd63f03c0u
+        ||!stx(b[call-1],29,0)||!frame_slot(b,imm9(b[call-1]))
+        ||!target(b[call],site.owner+uint32_t(call*4),getter)||getter!=fixed_count
+        ||!ldx(b[call+1],29,1)||imm9(b[call+1])!=imm9(b[call-1])
+        ||b[call+2]!=0x93417c22u||b[call+3]!=0x36000041u||b[call+4]!=0xf8407022u
+        ||b[compare+1]!=0xaa0103e0u||b[compare+2]!=0xaa1d03efu
+        ||b[compare+3]!=0xa8c179fdu||b[compare+4]!=0xd65f03c0u)return false;
+    // 两处调用的相对偏移不同，设备类型判断的目标和手机分支的返回逻辑必须一致。
+    uint32_t mode=0,phone_mode=0;
+    constexpr uint32_t phone[]={0xf27c001fu,0x9a9f07e1u,0xd1000421u,0x927ff821u,
+        0x91002821u,0x93417c20u,0xaa1d03efu,0xa8c179fdu,0xd65f03c0u};
+    return limit[0]==0xa9bf79fdu&&limit[1]==0xaa0f03fdu
+        &&fixed[0]==limit[0]&&fixed[1]==limit[1]&&fixed[11]==0x6b10001fu
+        &&fixed[12]==0x54000161u&&target(limit[2],max_count+8,mode)
+        &&target(fixed[23],fixed_count+23*4,phone_mode)&&mode==phone_mode
+        &&std::equal(std::begin(phone),std::end(phone),limit.begin()+3)
+        &&std::equal(std::begin(phone),std::end(phone),fixed.begin()+24);
+}
 // Join the live-count spacing division, list-load truncation, database reset
 // and drag capacity decisions through their shared max-count producer. Names,
 // symbol indexes, saved VAs and remembered field offsets are not identities.
@@ -49,6 +81,7 @@ inline std::optional<CapacityFeature> capacity_feature(const Code& code) {
             unsigned hits=0;
             for(const auto& part:found[kind])if((kind==3||part.root==first.root)
                 && (kind==2 || part.site.owner!=first.site.owner)) {
+                if(kind==3&&!capacity_drag_source(code,part.site,part.root,first.root))continue;
                 candidate.sites[kind]=part.site;++hits;
             }
             if(hits!=1){complete=false;break;}
