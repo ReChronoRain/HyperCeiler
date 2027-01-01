@@ -21,56 +21,74 @@ package com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter;
 import com.sevtinge.hyperceiler.libhook.base.BaseHook;
 import io.github.lingqiqi5211.ezhooktool.xposed.java.IMethodHook;
 
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 
 import io.github.lingqiqi5211.ezhooktool.xposed.common.HookParam;
 
 public class UnimportantNotification extends BaseHook {
-    Class clazz;
+    private static final String FOLD_COORDINATOR_CLASS =
+            "com.android.systemui.statusbar.notification.collection.coordinator.FoldCoordinator";
+    private static final String NOTIFICATION_ENTRY_CLASS =
+            "com.android.systemui.statusbar.notification.collection.NotificationEntry";
+    private static final String SHOULD_IGNORE_ENTRY = "shouldIgnoreEntry";
 
     @Override
     public void init() {
-        findAndHookMethod("com.android.systemui.statusbar.notification.collection.coordinator.FoldCoordinator$shadeExpansionListener$1",
-                "onPanelExpansionChanged$1", "com.android.systemui.shade.ShadeExpansionChangeEvent",
+        findAndHookMethod(
+                FOLD_COORDINATOR_CLASS + "$shadeExpansionListener$1",
+                "onPanelExpansionChanged$1",
+                "com.android.systemui.shade.ShadeExpansionChangeEvent",
                 new IMethodHook() {
                     @Override
                     public void before(HookParam param) {
-                        Object FoldCoordinator = getObjectField(param.getThisObject(), "this$0");
-                        setObjectField(FoldCoordinator, "mPendingNotifications", new ArrayList<>());
+                        Object foldCoordinator = getObjectField(param.getThisObject(), "this$0");
+                        setObjectField(foldCoordinator, "mPendingNotifications", new ArrayList<>());
                     }
                 }
         );
 
-        try {
-            findAndHookMethod("com.android.systemui.statusbar.notification.collection.coordinator.FoldCoordinator",
-                    "access$shouldIgnoreEntry",
-                    "com.android.systemui.statusbar.notification.collection.coordinator.FoldCoordinator",
-                    "com.android.systemui.statusbar.notification.collection.NotificationEntry",
-                    new IMethodHook() {
-                        @Override
-                        public void after(HookParam param) {
-                            // Object mSbn = getObjectField(param.args[1], "mSbn");
-                            // String getPackageName = (String) callMethod(mSbn, "getPackageName");
-                            // logE(TAG, "after: " + param.getResult() + " pkg: " + getPackageName);
-                            param.setResult(true);
-                        }
-                    }
-            );
-        } catch (Throwable ignore) {
-            clazz = findClassIfExists("com.android.systemui.statusbar.notification.utils.NotificationUtil");
-            if (clazz == null) {
-                clazz = findClassIfExists("com.android.systemui.statusbar.notification.NotificationUtil");
-            }
-
-            hookAllMethods(clazz, "shouldIgnoreEntry", new IMethodHook() {
-                @Override
-                public void after(HookParam param) {
-                    // Object mSbn = getObjectField(param.args[1], "mSbn");
-                    // String getPackageName = (String) callMethod(mSbn, "getPackageName");
-                    // logE(TAG, "after: " + param.getResult() + " pkg: " + getPackageName);
-                    param.setResult(true);
-                }
-            });
+        IMethodHook ignoreHook = createIgnoreEntryHook();
+        Method coordinatorMethod = findCoordinatorShouldIgnoreMethod();
+        if (coordinatorMethod != null) {
+            hookMethod(coordinatorMethod, ignoreHook);
+            return;
         }
+
+        Class<?> utilClass = findNotificationUtilClass();
+        if (utilClass != null) {
+            hookAllMethods(utilClass, SHOULD_IGNORE_ENTRY, ignoreHook);
+        }
+    }
+
+    private Method findCoordinatorShouldIgnoreMethod() {
+        Class<?> coordinatorClass = findClassIfExists(FOLD_COORDINATOR_CLASS);
+        Class<?> entryClass = findClassIfExists(NOTIFICATION_ENTRY_CLASS);
+        if (coordinatorClass == null || entryClass == null) {
+            return null;
+        }
+        return findMethodExactIfExists(
+                coordinatorClass,
+                "access$" + SHOULD_IGNORE_ENTRY,
+                coordinatorClass,
+                entryClass
+        );
+    }
+
+    private Class<?> findNotificationUtilClass() {
+        Class<?> utilClass = findClassIfExists("com.android.systemui.statusbar.notification.utils.NotificationUtil");
+        if (utilClass != null) {
+            return utilClass;
+        }
+        return findClassIfExists("com.android.systemui.statusbar.notification.NotificationUtil");
+    }
+
+    private IMethodHook createIgnoreEntryHook() {
+        return new IMethodHook() {
+            @Override
+            public void after(HookParam param) {
+                param.setResult(true);
+            }
+        };
     }
 }
