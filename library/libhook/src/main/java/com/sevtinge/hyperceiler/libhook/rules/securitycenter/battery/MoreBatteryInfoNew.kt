@@ -159,11 +159,7 @@ object MoreBatteryInfoNew : BaseHook() {
     private const val FULL_CAPACITY_KEY = "reference_battery_full_capacity"
     private const val MAX_CAPACITY_KEY = "reference_battery_max_capacity"
     private const val VOLTAGE_KEY = "reference_battery_voltage"
-    private const val TECHNOLOGY_KEY = "reference_battery_technology"
-    private const val STATUS_KEY = "reference_battery_status"
     private const val CURRENT_NOW_KEY = "reference_battery_current_now"
-    private const val CAPACITY_LEVEL_KEY = "reference_battery_capacity_level"
-    private const val TIME_TO_FULL_KEY = "reference_battery_time_to_full"
     private const val DAYS_TO_FULL_CHARGE_KEY = "reference_days_to_full_charge"
     private const val BATTERY_PROTECT_MODE_KEY = "security_pc_secure_protect_mode_key"
     private const val BATTERY_LAST_FULLY_CHARGE_TIME_KEY = "pc_security_center_last_fully_charge_time"
@@ -217,11 +213,7 @@ object MoreBatteryInfoNew : BaseHook() {
         FULL_CAPACITY_KEY,
         MAX_CAPACITY_KEY,
         VOLTAGE_KEY,
-        TECHNOLOGY_KEY,
-        STATUS_KEY,
         CURRENT_NOW_KEY,
-        CAPACITY_LEVEL_KEY,
-        TIME_TO_FULL_KEY,
         DAYS_TO_FULL_CHARGE_KEY
     )
 
@@ -233,11 +225,7 @@ object MoreBatteryInfoNew : BaseHook() {
     private var fullCapacityPreference: Any? = null
     private var maxCapacityPreference: Any? = null
     private var voltagePreference: Any? = null
-    private var technologyPreference: Any? = null
-    private var statusPreference: Any? = null
     private var currentNowPreference: Any? = null
-    private var capacityLevelPreference: Any? = null
-    private var timeToFullPreference: Any? = null
     private var cycleCountPreference: Any? = null
     private var todayChargePreference: Any? = null
     private var currentTempPreference: Any? = null
@@ -420,11 +408,7 @@ object MoreBatteryInfoNew : BaseHook() {
         fullCapacityPreference = findPreferenceByKey(FULL_CAPACITY_KEY)
         maxCapacityPreference = findPreferenceByKey(MAX_CAPACITY_KEY)
         voltagePreference = findPreferenceByKey(VOLTAGE_KEY)
-        technologyPreference = findPreferenceByKey(TECHNOLOGY_KEY)
-        statusPreference = findPreferenceByKey(STATUS_KEY)
         currentNowPreference = findPreferenceByKey(CURRENT_NOW_KEY)
-        capacityLevelPreference = findPreferenceByKey(CAPACITY_LEVEL_KEY)
-        timeToFullPreference = findPreferenceByKey(TIME_TO_FULL_KEY)
         daysToFullChargePreference = findPreferenceByKey(DAYS_TO_FULL_CHARGE_KEY)
     }
 
@@ -472,10 +456,6 @@ object MoreBatteryInfoNew : BaseHook() {
             cycleCountPreference, category, context, CYCLE_COUNT_KEY,
             modRes.getString(R.string.security_center_battery_cycle_count), 40
         )
-        statusPreference = updateOrEnsurePref(
-            statusPreference, category, context, STATUS_KEY,
-            modRes.getString(R.string.security_center_battery_status), 50
-        )
         currentNowPreference = updateOrEnsurePref(
             currentNowPreference, category, context, CURRENT_NOW_KEY,
             modRes.getString(R.string.security_center_battery_current_now), 60
@@ -483,18 +463,6 @@ object MoreBatteryInfoNew : BaseHook() {
         voltagePreference = updateOrEnsurePref(
             voltagePreference, category, context, VOLTAGE_KEY,
             modRes.getString(R.string.security_center_battery_voltage), 70
-        )
-        timeToFullPreference = updateOrEnsurePref(
-            timeToFullPreference, category, context, TIME_TO_FULL_KEY,
-            modRes.getString(R.string.security_center_battery_time_to_full), 90
-        )
-        capacityLevelPreference = updateOrEnsurePref(
-            capacityLevelPreference, category, context, CAPACITY_LEVEL_KEY,
-            modRes.getString(R.string.security_center_battery_capacity_level), 100
-        )
-        technologyPreference = updateOrEnsurePref(
-            technologyPreference, category, context, TECHNOLOGY_KEY,
-            modRes.getString(R.string.security_center_battery_technology), 110
         )
         daysToFullChargePreference = updateOrEnsureDaysToFullPref(
             category, context, modRes, 150
@@ -568,28 +536,8 @@ object MoreBatteryInfoNew : BaseHook() {
         )
 
         setPreferenceText(
-            technologyPreference,
-            resolveTechnologyText(batteryIntent)
-        )
-
-        setPreferenceText(
-            statusPreference,
-            resolveStatusText(batteryIntent, modRes)
-        )
-
-        setPreferenceText(
             currentNowPreference,
             resolveCurrentNowText(batteryManager)
-        )
-
-        setPreferenceText(
-            capacityLevelPreference,
-            resolveCapacityLevelText(batteryIntent, modRes)
-        )
-
-        setPreferenceText(
-            timeToFullPreference,
-            resolveTimeToFullText(batteryManager)
         )
 
         val daysToFullText = if (isAlwaysProtectMode(context)) {
@@ -959,31 +907,6 @@ object MoreBatteryInfoNew : BaseHook() {
         return if (voltage > 0) "$voltage mV" else CAPACITY_EMPTY_TEXT
     }
 
-    private fun resolveTechnologyText(batteryIntent: Intent?): String {
-        val tech = batteryIntent?.getStringExtra(BatteryManager.EXTRA_TECHNOLOGY)
-        if (!tech.isNullOrBlank()) {
-            return tech
-        }
-        val sysfsTech = readFirstLine("$BATTERY_SYSFS_DIR/technology")
-            ?: readFirstLine("$BATTERY_BMS_SYSFS_DIR/technology")
-        return if (!sysfsTech.isNullOrBlank()) sysfsTech.trim() else "Li-poly"
-    }
-
-    private fun resolveStatusText(batteryIntent: Intent?, modRes: Resources): String {
-        val status = batteryIntent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
-        return when (status) {
-            BatteryManager.BATTERY_STATUS_CHARGING -> modRes.getString(R.string.security_center_battery_status_charging)
-            BatteryManager.BATTERY_STATUS_DISCHARGING -> modRes.getString(R.string.security_center_battery_status_discharging)
-            BatteryManager.BATTERY_STATUS_FULL -> modRes.getString(R.string.security_center_battery_status_full)
-            BatteryManager.BATTERY_STATUS_NOT_CHARGING -> modRes.getString(R.string.security_center_battery_status_not_charging)
-            else -> {
-                val sysfsStatus = readFirstLine("$BATTERY_SYSFS_DIR/status")
-                    ?: readFirstLine("$BATTERY_BMS_SYSFS_DIR/status")
-                if (!sysfsStatus.isNullOrBlank()) sysfsStatus.trim() else "Discharging"
-            }
-        }
-    }
-
     private fun resolveCurrentNowText(batteryManager: BatteryManager?): String {
         var current = try {
             batteryManager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
@@ -1000,37 +923,6 @@ object MoreBatteryInfoNew : BaseHook() {
         }
         val currentMa = if (abs(current) >= 10000) current / 1000 else current
         return "$currentMa mA"
-    }
-
-    private fun resolveCapacityLevelText(batteryIntent: Intent?, modRes: Resources): String {
-        val sysfsLevel = readFirstLine("$BATTERY_SYSFS_DIR/capacity_level")
-            ?: readFirstLine("$BATTERY_BMS_SYSFS_DIR/capacity_level")
-        if (!sysfsLevel.isNullOrBlank()) {
-            return sysfsLevel.trim()
-        }
-        val health = batteryIntent?.getIntExtra(BatteryManager.EXTRA_HEALTH, -1) ?: -1
-        return when (health) {
-            BatteryManager.BATTERY_HEALTH_GOOD -> modRes.getString(R.string.security_center_battery_health_good)
-            BatteryManager.BATTERY_HEALTH_OVERHEAT -> modRes.getString(R.string.security_center_battery_health_overheat)
-            BatteryManager.BATTERY_HEALTH_DEAD -> modRes.getString(R.string.security_center_battery_health_dead)
-            BatteryManager.BATTERY_HEALTH_OVER_VOLTAGE -> modRes.getString(R.string.security_center_battery_health_over_voltage)
-            BatteryManager.BATTERY_HEALTH_COLD -> modRes.getString(R.string.security_center_battery_health_cold)
-            else -> "Normal"
-        }
-    }
-
-    private fun resolveTimeToFullText(batteryManager: BatteryManager?): String {
-        val remainingMs = try {
-            batteryManager?.computeChargeTimeRemaining()
-        } catch (_: Throwable) {
-            null
-        } ?: -1L
-
-        if (remainingMs > 0) {
-            val minutes = remainingMs / 60000L
-            return "$minutes min"
-        }
-        return "0 min"
     }
 
     private fun setPreferenceText(preference: Any?, text: String) {
@@ -1121,11 +1013,7 @@ object MoreBatteryInfoNew : BaseHook() {
         fullCapacityPreference = null
         maxCapacityPreference = null
         voltagePreference = null
-        technologyPreference = null
-        statusPreference = null
         currentNowPreference = null
-        capacityLevelPreference = null
-        timeToFullPreference = null
         cycleCountPreference = null
         todayChargePreference = null
         currentTempPreference = null
