@@ -1108,6 +1108,8 @@
     <string name="home_layout_seek_points">頁面指示器</string>
     <string name="home_layout_unlock_grids">解鎖佈局</string>
     <string name="home_layout_unlock_grids_desc">解鎖主螢幕圖示佈局大小限制</string>
+    <string name="home_layout_unlock_grids_os4">解鎖佈局（含無字模式）</string>
+    <string name="home_layout_unlock_grids_os4_desc">自訂桌面行列數，重新啟動桌面後生效。減少行列數可能會將圖示移到其他頁面，調回原值後圖示不一定會歸位。</string>
     <string name="home_layout_unlock_grids_new_x">列數</string>
     <string name="home_layout_unlock_grids_new_y">行數</string>
     <string name="home_layout_unlock_grids_no_words">解鎖佈局（無字模式）</string>
