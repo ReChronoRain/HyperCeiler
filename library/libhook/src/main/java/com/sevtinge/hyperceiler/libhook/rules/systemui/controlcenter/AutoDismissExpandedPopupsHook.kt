@@ -48,10 +48,11 @@ object AutoDismissExpandedPopupsHook : BaseHook() {
             loadClass($$"com.android.systemui.statusbar.phone.HeadsUpManagerPhone$HeadsUpEntryPhone")
         }
         owner.findMethod { name("updateEntry") }.createAfterHook {
-            if (it.hasThrowable || it.isSkipped) return@createAfterHook
-            val head = it.thisObject
-            val expanded = head.expanded() == true
-            update(head, if (expanded) head.getObjectFieldOrNull("mEntry") else null, expanded)
+            if (!it.hasThrowable && !it.isSkipped) {
+                val head = it.thisObject
+                val expanded = head.expanded() == true
+                update(head, if (expanded) head.getObjectFieldOrNull("mEntry") else null, expanded)
+            }
         }
         loadClass("com.android.systemui.statusbar.phone.StatusBarNotificationPresenter")
             .findAllMethods { name("onExpandClicked") }.createHooks {
@@ -94,8 +95,7 @@ object AutoDismissExpandedPopupsHook : BaseHook() {
         val action = if (expanded && entry != null && head.eligible(entry)) head.removal() else null
         val extended = action != null && head.getBooleanFieldOrNull("extended") == true
         if (previous != null) {
-            if (action != null && previous.action === action && previous.entry === entry &&
-                previous.extended == extended) return
+            if (previous.action === action && previous.entry === entry && previous.extended == extended) return
             pending.remove(head)
             handler.removeCallbacks(previous)
         }
@@ -111,9 +111,9 @@ object AutoDismissExpandedPopupsHook : BaseHook() {
         override fun run() {
             if (pending[head] !== this) return
             pending.remove(head)
-            // SystemUI can pool this object, collapse the row, or start a reply while waiting.
-            if (head.getObjectFieldOrNull("mEntry") === entry && head.removal() === action &&
-                head.expanded() != false && head.eligible(entry)) action.run()
+            // 系统界面可能复用悬浮通知对象，先排除已换绑的通知和回调。
+            if (head.getObjectFieldOrNull("mEntry") !== entry || head.removal() !== action) return
+            if (head.expanded() != false && head.eligible(entry)) action.run()
         }
     }
 }
