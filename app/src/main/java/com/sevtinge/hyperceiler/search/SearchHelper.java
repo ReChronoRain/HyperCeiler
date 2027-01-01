@@ -19,6 +19,7 @@ import com.sevtinge.hyperceiler.BuildConfig;
 import com.sevtinge.hyperceiler.common.log.AndroidLog;
 import com.sevtinge.hyperceiler.dashboard.DashboardFragment;
 import com.sevtinge.hyperceiler.home.HomePageFragment;
+import com.sevtinge.hyperceiler.hooker.framework.OtherSettings;
 import com.sevtinge.hyperceiler.hooker.home.HomeOS4EntryVisibility;
 import com.sevtinge.hyperceiler.libhook.utils.api.ThreadPoolManager;
 import com.sevtinge.hyperceiler.prefs.LayoutPreference;
@@ -267,12 +268,16 @@ public class SearchHelper {
         ModDao dao = AppDatabase.getInstance(context).modDao();
 
         // 中文（简体/繁体）按字模糊匹配，其它语言按词汇匹配
+        List<ModEntity> results;
         if (containsChinese(trimmed)) {
-            return dao.testSearch(trimmed);
+            results = dao.testSearch(trimmed);
         } else {
             String query = trimmed.replace("'", "''") + "*";
-            return dao.search(query);
+            results = dao.search(query);
         }
+        // 保留搜索索引，运行时等待配置变化后仍可找到该设置。
+        results.removeIf(item -> OtherSettings.isHiddenQuickScreenshot(item.key));
+        return results;
     }
 
     private static boolean containsChinese(String text) {
