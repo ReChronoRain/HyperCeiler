@@ -21,6 +21,7 @@ private object FrozenFilter {
     @JvmStatic fun forceHideOnKeyguard(entry: FrozenEntry): Boolean = entry.mSbn == null
 }
 
+/** 校验通知历史记录的字段类型、锁屏显示条件及重复检查时的写入次数。 */
 fun main() {
     val type = Entry::class.java
     val history = checkNotNull(KeyguardHistory.resolve(Filter::class.java, type))
