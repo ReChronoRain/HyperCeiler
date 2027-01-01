@@ -28,6 +28,7 @@ import com.sevtinge.hyperceiler.libhook.rules.packageinstaller.DisableAd;
 import com.sevtinge.hyperceiler.libhook.rules.packageinstaller.DisableAppInfoUpload;
 import com.sevtinge.hyperceiler.libhook.rules.packageinstaller.DisableCloudCheck;
 import com.sevtinge.hyperceiler.libhook.rules.packageinstaller.DisableCountChecking;
+import com.sevtinge.hyperceiler.libhook.rules.packageinstaller.DisableDeveloperVerification;
 import com.sevtinge.hyperceiler.libhook.rules.packageinstaller.DisableInstallerFullSafeVersion;
 import com.sevtinge.hyperceiler.libhook.rules.packageinstaller.DisableRegistrationCheck;
 import com.sevtinge.hyperceiler.libhook.rules.packageinstaller.DisableSafeModelTip;
@@ -53,6 +54,9 @@ public class PackageInstaller extends BaseLoad {
 
         // 禁用 ICP 备案提示
         initHook(new DisableRegistrationCheck(), PrefsBridge.getBoolean("miui_package_installer_disable_registration_check"));
+
+        // 禁用未验证应用提醒（开发者验证二次确认弹窗与提示条）
+        initHook(new DisableDeveloperVerification(), PrefsBridge.getBoolean("miui_package_installer_disable_developer_verification"));
 
         // 阻断云端配置下发
         initHook(DisableCloudCheck.INSTANCE, PrefsBridge.getBoolean("miui_package_installer_disable_cloud_check"));

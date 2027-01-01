@@ -1502,6 +1502,8 @@
     <string name="miui_package_installer_disable_ad">Disable ads</string>
     <string name="miui_package_installer_install_risk">Disable risk detection</string>
     <string name="miui_package_installer_disable_registration_check">Disable ICP registration warning</string>
+    <string name="miui_package_installer_disable_developer_verification">Disable unverified app reminder</string>
+    <string name="miui_package_installer_disable_developer_verification_desc">Skip the \"Unverified app\" second confirmation dialog and hint shown when installing apps from unverified developers</string>
     <string name="miui_package_installer_disable_cloud_check">Block cloud config fetch</string>
     <string name="miui_package_installer_disable_cloud_check_desc">Intercepts cloud configuration requests during app installation and spoofs an empty response. This improves loading speed and bypasses offline installation restrictions</string>
     <string name="miui_package_installer_safe_model_tip">Disable the security guard prompt</string>

@@ -43,6 +43,12 @@
             android:defaultValue="false" />
 
         <SwitchPreference
+            android:key="prefs_key_miui_package_installer_disable_developer_verification"
+            android:title="@string/miui_package_installer_disable_developer_verification"
+            android:summary="@string/miui_package_installer_disable_developer_verification_desc"
+            android:defaultValue="false" />
+
+        <SwitchPreference
             android:key="prefs_key_miui_package_installer_disable_cloud_check"
             android:title="@string/miui_package_installer_disable_cloud_check"
             android:summary="@string/miui_package_installer_disable_cloud_check_desc"
