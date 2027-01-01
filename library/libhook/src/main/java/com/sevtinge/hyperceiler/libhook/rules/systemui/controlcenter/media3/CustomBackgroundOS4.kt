@@ -728,8 +728,8 @@ object CustomBackgroundOS4 : BaseHook() {
     ) {
         val entry = slot.colors.firstOrNull { it.target.get() === target && it.kind == kind }
             ?: OwnedColor(target, kind, read, write).also(slot.colors::add)
-        val previous = entry.applied as? ColorStateList
-        if (textStart >= 0L && previous != null && color is ColorStateList && previous.defaultColor != color.defaultColor) {
+        val previous = if (textStart >= 0L) entry.applied as? ColorStateList else null
+        if (previous != null && color is ColorStateList && previous.defaultColor != color.defaultColor) {
             // 重复绑定同一目标色不重置进度。快速切歌从屏幕当前颜色继续。
             if (entry.fade?.to != color.defaultColor) {
                 entry.fade = TextFade(previous.defaultColor, color.defaultColor, textStart)
@@ -755,8 +755,10 @@ object CustomBackgroundOS4 : BaseHook() {
             val secondary = ColorStateList.valueOf(color.textSecondary)
             val start = if (group.island) slot.drawable.get()?.albumStart ?: -1L else -1L
             group.textFields.forEachIndexed { i, field ->
-                val text = field.get(holder) as? TextView ?: return@forEachIndexed
-                tint(slot, text, 0, if (i == 1) secondary else primary, textStart = start)
+                val text = field.get(holder) as? TextView
+                if (text != null) {
+                    tint(slot, text, 0, if (i == 1) secondary else primary, textStart = start)
+                }
             }
             group.iconFields.forEach { field -> (field.get(holder) as? ImageView)?.let { tint(slot, it, 1, primary) } }
             val seek = group.seek.get(holder)
