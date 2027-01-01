@@ -38,12 +38,18 @@ object VersionCodeNew : BaseHook() {
     override fun useDexKit() = true
 
     override fun initDexKit(): Boolean {
-        mBigMethod = optionalMember("VersionCodeNew1") {
-            it.findMethod {
+        mBigMethod = optionalMember("VersionCodeNew1") { bridge ->
+            val candidates = bridge.findMethod {
                 matcher {
                     usingEqStrings("ro.miui.ui.version.name")
+                    returnType = "java.lang.String"
+                    paramCount = 0
                 }
-            }.singleOrNull()
+            }
+            candidates.singleOrNull()
+                ?: candidates.firstOrNull { data ->
+                    data.invokes.none { it.name == "startsWith" }
+                }
         }
         mOSMethod = optionalMemberList<Method>("VersionCodeNew2") {
             it.findMethod {
