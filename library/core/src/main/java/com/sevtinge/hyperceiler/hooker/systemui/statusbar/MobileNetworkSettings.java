@@ -27,13 +27,26 @@ import androidx.preference.SwitchPreference;
 import com.sevtinge.hyperceiler.core.R;
 import com.sevtinge.hyperceiler.dashboard.DashboardFragment;
 
+import java.util.List;
+
 import fan.preference.DropDownPreference;
 
 public class MobileNetworkSettings extends DashboardFragment {
 
-    DropDownPreference mNewHD;
-    DropDownPreference mSmallHD;
-    DropDownPreference mBigHD;
+    private static final List<String> HD_KEYS = List.of(
+        "prefs_key_system_ui_status_bar_icon_small_hd",
+        "prefs_key_system_ui_status_bar_icon_big_hd",
+        "prefs_key_system_ui_status_bar_icon_new_hd"
+    );
+
+    public static boolean hideHdIcons() {
+        return isMoreHyperOSVersion(3f);
+    }
+
+    public static boolean isHiddenHdKey(String key) {
+        return key != null && HD_KEYS.contains(key) && hideHdIcons();
+    }
+
     DropDownPreference mShowSignal;
     SwitchPreference mHideCard1;
     SwitchPreference mHideCard2;
@@ -50,22 +63,18 @@ public class MobileNetworkSettings extends DashboardFragment {
     public void initPrefs() {
         mSignalMode = Integer.parseInt(getSharedPreferences().getString("prefs_key_system_ui_status_bar_icon_mobile_network_signal_mode", "0"));
 
-        mSmallHD = findPreference("prefs_key_system_ui_status_bar_icon_small_hd");
-        mBigHD = findPreference("prefs_key_system_ui_status_bar_icon_big_hd");
-        mNewHD = findPreference("prefs_key_system_ui_status_bar_icon_new_hd");
         mShowSignal = findPreference("prefs_key_system_ui_status_bar_icon_mobile_network_signal_mode");
         mHideCard1 = findPreference("prefs_key_system_ui_status_bar_icon_mobile_network_hide_card_1");
         mHideCard2 = findPreference("prefs_key_system_ui_status_bar_icon_mobile_network_hide_card_2");
         mDoubleMobile = findPreference("prefs_key_system_ui_statusbar_iconmanage_mobile_network");
 
-        if (isMoreHyperOSVersion(3f)) {
-            setPreVisible(mSmallHD, false);
-            setPreVisible(mBigHD, false);
-            setPreVisible(mNewHD, false);
-        } else if (isMoreSmallVersion(200, 2f)) {
-            setFuncHint(mSmallHD, 1);
-            setFuncHint(mBigHD, 1);
-            setFuncHint(mNewHD, 1);
+        for (String key : HD_KEYS) {
+            DropDownPreference hd = findPreference(key);
+            if (hideHdIcons()) {
+                setPreVisible(hd, false);
+            } else if (isMoreSmallVersion(200, 2f)) {
+                setFuncHint(hd, 1);
+            }
         }
 
         updateMobileState(mSignalMode, mHideCard1.isChecked(), mHideCard2.isChecked());
