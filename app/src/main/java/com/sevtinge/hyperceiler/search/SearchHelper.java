@@ -19,6 +19,7 @@ import com.sevtinge.hyperceiler.BuildConfig;
 import com.sevtinge.hyperceiler.common.log.AndroidLog;
 import com.sevtinge.hyperceiler.dashboard.DashboardFragment;
 import com.sevtinge.hyperceiler.home.HomePageFragment;
+import com.sevtinge.hyperceiler.hooker.home.HomeLayoutSettings;
 import com.sevtinge.hyperceiler.hooker.home.HomeOS4EntryVisibility;
 import com.sevtinge.hyperceiler.libhook.utils.api.ThreadPoolManager;
 import com.sevtinge.hyperceiler.prefs.LayoutPreference;
@@ -239,7 +240,8 @@ public class SearchHelper {
 
                         if (!TextUtils.isEmpty(modTitle) && !TextUtils.isEmpty(keyAttr) && !isHidden) {
                             ModEntity mod = new ModEntity();
-                            mod.title = modTitle;
+                            mod.title = HomeLayoutSettings.GRID_KEY.equals(keyAttr)
+                                    ? res.getString(HomeLayoutSettings.gridTitle()) : modTitle;
                             mod.key = keyAttr;
                             mod.xmlResId = xmlResId;
                             mod.order = order;

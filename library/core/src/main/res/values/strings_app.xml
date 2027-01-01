@@ -1261,6 +1261,8 @@
     <string name="home_layout_seek_points">Page indicator</string>
     <string name="home_layout_unlock_grids">Unlock layout</string>
     <string name="home_layout_unlock_grids_desc">Unlock Home screen icon layout size limit</string>
+    <string name="home_layout_unlock_grids_os4">@string/home_layout_unlock_grids</string>
+    <string name="home_layout_unlock_grids_os4_desc">@string/home_layout_unlock_grids_desc</string>
     <string name="home_layout_unlock_grids_new_x">Columns</string>
     <string name="home_layout_unlock_grids_new_y">Rows</string>
     <string name="home_layout_unlock_grids_no_words">Unlock layout (no word mode)</string>
