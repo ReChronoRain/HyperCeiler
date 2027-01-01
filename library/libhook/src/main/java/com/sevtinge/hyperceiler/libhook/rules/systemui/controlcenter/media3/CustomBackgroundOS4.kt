@@ -753,7 +753,7 @@ object CustomBackgroundOS4 : BaseHook() {
             val color = frames[index].colors
             val primary = ColorStateList.valueOf(color.textPrimary)
             val secondary = ColorStateList.valueOf(color.textSecondary)
-            val start = if (group.island) slot.drawable.get()?.albumStart ?: -1L else -1L
+            val start = slot.drawable.get()?.albumStart ?: -1L
             group.textFields.forEachIndexed { i, field ->
                 val text = field.get(holder) as? TextView
                 if (text != null) {
