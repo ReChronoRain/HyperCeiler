@@ -20,6 +20,7 @@ package com.sevtinge.hyperceiler.hooker.systemui;
 
 
 import static com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.Miui.isPad;
+import static com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isHyperOSVersion;
 import static com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreHyperOSVersion;
 import static com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreSmallVersion;
 
@@ -58,7 +59,10 @@ public class LockScreenSettings extends DashboardFragment {
             setPreVisible(mHideLeftButtonNew, false);
             setPreVisible(mHideRightButton, false);
             setFuncHint(mChangeCV, 1);
-            setFuncHint(mAnim, 1);
+            // 只开放已接入新版系统界面的联动设置，其余锁屏入口沿用原判断。
+            if (!isHyperOSVersion(4f) || android.os.Build.VERSION.SDK_INT < 36) {
+                setFuncHint(mAnim, 1);
+            }
         } else if (isMoreSmallVersion(200, 2f)) {
             setFuncHint(mHideLeftButtonNew, 2);
             setFuncHint(mHideRightButton, 2);
