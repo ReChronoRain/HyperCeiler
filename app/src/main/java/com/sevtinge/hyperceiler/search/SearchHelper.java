@@ -20,6 +20,7 @@ import com.sevtinge.hyperceiler.common.log.AndroidLog;
 import com.sevtinge.hyperceiler.dashboard.DashboardFragment;
 import com.sevtinge.hyperceiler.home.HomePageFragment;
 import com.sevtinge.hyperceiler.hooker.home.HomeOS4EntryVisibility;
+import com.sevtinge.hyperceiler.hooker.systemui.statusbar.MobileNetworkSettings;
 import com.sevtinge.hyperceiler.libhook.utils.api.ThreadPoolManager;
 import com.sevtinge.hyperceiler.prefs.LayoutPreference;
 import com.sevtinge.hyperceiler.prefs.PreferenceHeader;
@@ -92,7 +93,8 @@ public class SearchHelper {
         return BuildConfig.VERSION_CODE + "|" + BuildConfig.GIT_HASH + "|"
             + installation + "|"
             + LanguageHelper.getCurrentLocale(context).toLanguageTag() + "|"
-            + isHyperOSVersion(4f);
+            + isHyperOSVersion(4f)
+            + "|" + MobileNetworkSettings.hideHdIcons();
     }
 
     private static void populateGroupMapsOnly(Context context) {
@@ -222,11 +224,13 @@ public class SearchHelper {
                     } else if (!shouldSkipTag(tag)) {
                         String titleAttr = xml.getAttributeValue(ANDROID_NS, "title");
                         String keyAttr = xml.getAttributeValue(ANDROID_NS, "key");
+                        // 移动网络页从澎湃 OS 3 起隐藏三个旧 HD 选项，搜索也应遵循相同规则。
+                        boolean hiddenHd = MobileNetworkSettings.isHiddenHdKey(keyAttr);
                         String isVisibleAttr = xml.getAttributeValue(APP_NS, "isPreferenceVisible");
                         String childFragment = xml.getAttributeValue(ANDROID_NS, "fragment");
 
                         String modTitle = resolveStringRef(res, titleAttr);
-                        boolean isHidden = HomeOS4EntryVisibility.isHidden(
+                        boolean isHidden = hiddenHd || HomeOS4EntryVisibility.isHidden(
                             xmlResId, keyAttr, "false".equals(isVisibleAttr), isHyperOSVersion(4f));
 
                         if (childFragment != null) {
