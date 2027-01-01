@@ -19,6 +19,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 public class PrefsBridge {
@@ -28,6 +29,7 @@ public class PrefsBridge {
     public static final String REMOTE_PREFS_GROUP = PREFS_NAME + "_remote";
     private static final Set<String> sWarnedHookWrites = Collections.synchronizedSet(new HashSet<>());
     private static final Map<String, Object> sHookCache = new ConcurrentHashMap<>();
+    private static final String DEXKIT_CACHE_GENERATION = "prefs_key_dexkit_cache_generation";
     private static final Object sFrameworkStatusWriteLock = new Object();
 
     // App 进程本地存储句柄
@@ -90,6 +92,29 @@ public class PrefsBridge {
      */
     public static SharedPreferences getSharedPreferences() {
         return getImpl();
+    }
+
+    /** 与服务绑定时的全量同步互斥，仅在本地与远程都提交成功后确认请求。 */
+    public static boolean requestDexKitCacheReset() {
+        if (isHookProcess) return false;
+        String generation = UUID.randomUUID().toString();
+        synchronized (sFrameworkStatusWriteLock) {
+            return mRemotePrefs != null
+                && commitPut(mPhysicalPrefs, DEXKIT_CACHE_GENERATION, generation, "physical")
+                && commitPut(mRemotePrefs, DEXKIT_CACHE_GENERATION, generation, "remote");
+        }
+    }
+
+    /** 首次请求前沿用旧缓存，兼容没有清理标记的配置。 */
+    public static String getDexKitCacheGeneration() {
+        SharedPreferences prefs = getImpl();
+        if (prefs == null) return "";
+        try {
+            return prefs.getString(DEXKIT_CACHE_GENERATION, "");
+        } catch (ClassCastException e) {
+            AndroidLog.w(TAG, "DexKit 清理标记类型异常", e);
+            return "";
+        }
     }
 
     public static boolean isHookProcess() {

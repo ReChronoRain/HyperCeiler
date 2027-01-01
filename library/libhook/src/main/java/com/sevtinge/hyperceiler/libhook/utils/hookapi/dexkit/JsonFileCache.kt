@@ -61,11 +61,13 @@ internal class JsonFileCache(
     private val pkgVersion: String?,
     private val osVersion: String?,
     private val tag: String,
+    private val generation: String,
 ) : DexKitCacheBridge.Cache {
 
     companion object {
         private const val CACHE_VERSION = 11
         private const val KEY_VERSION = "version"
+        private const val KEY_GENERATION = "generation"
         private const val KEY_PKG_VERSION = "pkgVersion"
         private const val KEY_OS_VERSION = "osVersion"
         private const val KEY_STRINGS = "strings"
@@ -204,6 +206,12 @@ internal class JsonFileCache(
                     needClear = true
                 }
 
+                // 宿主只处理自己的 DexKit 文件。首次清理前，旧格式没有标记也可复用。
+                if (root.optString(KEY_GENERATION, "") != generation) {
+                    XposedLog.d(tag, "JsonFileCache: generation changed")
+                    needClear = true
+                }
+
                 if (needClear) {
                     dirty.set(true)
                     return
@@ -253,6 +261,7 @@ internal class JsonFileCache(
 
             val root = JSONObject()
             root.put(KEY_VERSION, CACHE_VERSION)
+            root.put(KEY_GENERATION, generation)
             if (pkgVersion != null) root.put(KEY_PKG_VERSION, pkgVersion)
             if (osVersion != null) root.put(KEY_OS_VERSION, osVersion)
 

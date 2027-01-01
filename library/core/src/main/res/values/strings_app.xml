@@ -80,7 +80,8 @@
     <string name="about_device_info_os">OS version</string>
     <string name="hyperceiler_notice">Pull down the status bar to display shortcut switches and system notifications</string>
     <string name="debug_info">Cannot get debug info.</string>
-    <string name="delete_all_dexkit_cache_desc">Are you sure you want to clear all DexKit cache?</string>
+    <string name="delete_all_dexkit_cache_desc">Clear all DexKit caches? Each app will rebuild its cache the next time it starts.</string>
+    <string name="delete_all_dexkit_cache_scheduled">Each app will rebuild its DexKit cache the next time it starts.</string>
     <string name="delete_all_dexkit_cache_success">Successfully cleared all DexKit cache</string>
     <string name="clear_app_properties_desc">Are you sure you want to reset the Props for HyperCeiler-related services?</string>
     <string name="clear_app_properties_success">Props for HyperCeiler-related services have been reset</string>

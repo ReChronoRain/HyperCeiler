@@ -18,13 +18,10 @@
  */
 package com.sevtinge.hyperceiler.libhook.utils.hookapi.dexkit;
 
-import android.content.Context;
-
 import androidx.annotation.NonNull;
 
 import com.sevtinge.hyperceiler.libhook.base.PackageTarget;
 
-import java.util.Collection;
 import java.util.List;
 
 /**
@@ -67,15 +64,5 @@ public class DexKit {
      */
     public static void close() {
         DexKitCacheManager.INSTANCE.releaseBridge();
-    }
-
-    /**
-     * 删除所有缓存文件（从设置界面调用）
-     *
-     * @param scopeList 作用域包名列表，通常来自 ScopeManager.getScopeSync()
-     */
-    public static void deleteAllCache(Context context, Collection<String> scopeList) {
-        if (context == null) return;
-        DexKitCacheManager.INSTANCE.deleteAllCacheFiles(context, scopeList);
     }
 }
