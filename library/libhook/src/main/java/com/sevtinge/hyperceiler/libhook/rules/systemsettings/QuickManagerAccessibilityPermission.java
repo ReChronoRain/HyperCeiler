@@ -19,16 +19,19 @@
 package com.sevtinge.hyperceiler.libhook.rules.systemsettings;
 
 import static com.sevtinge.hyperceiler.libhook.utils.hookapi.tool.AppsTool.getModuleRes;
+import static com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isHyperOSVersion;
 import static io.github.lingqiqi5211.ezhooktool.core.ClassUtils.loadClassOrNull;
 
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.text.TextUtils;
@@ -46,6 +49,7 @@ import java.util.List;
 import java.util.Set;
 
 public class QuickManagerAccessibilityPermission extends BaseHook {
+    private static final String MIUI_ACCESSIBILITY = "com.android.settings.accessibility.MiuiAccessibilitySettingsActivity";
     private static final String PREF_WHITELIST_KEY = "system_settings_permission_accessibility_whitelist";
 
     private boolean tryAutoGrantAccessibility(
@@ -111,8 +115,61 @@ public class QuickManagerAccessibilityPermission extends BaseHook {
         }
     }
 
+    // 澎湃 OS 4 由设置自己的详情入口校验服务和设备策略，用户仍在系统页面手动操作。
+    private boolean handleSystemDetails(Activity activity, boolean recreated) {
+        if (!MIUI_ACCESSIBILITY.equals(activity.getClass().getName())) return false;
+        if (recreated) return true;
+        String caller = activity.getLaunchedFromPackage();
+        if (TextUtils.isEmpty(caller) || caller.equals(activity.getPackageName())) return true;
+
+        // 不改变原有名单逻辑，也不将新获取的来源用于授予权限。
+        Set<String> whitelist = PrefsBridge.getStringSet(PREF_WHITELIST_KEY);
+        if (whitelist != null && whitelist.contains(caller)) return false;
+
+        ServiceInfo service = findSingleService(activity, caller);
+        if (service == null) return true;
+        ComponentName component = new ComponentName(caller, service.name);
+        Intent details = new Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS")
+            .setPackage(activity.getPackageName())
+            .putExtra(Intent.EXTRA_COMPONENT_NAME, component.flattenToString())
+            .putExtra(":settings:show_fragment_title", service.loadLabel(activity.getPackageManager()).toString());
+
+        postSystemDetails(activity, details);
+        return true;
+    }
+
+    private void postSystemDetails(Activity activity, Intent details) {
+        // 等待小米设置完成自身的入口检查，返回或重建页面时不重复跳转。
+        activity.getWindow().getDecorView().post(() -> {
+            if (activity.isFinishing() || activity.isDestroyed()) return;
+            try {
+                activity.startActivity(details);
+            } catch (ActivityNotFoundException | SecurityException e) {
+                XposedLog.w(TAG, activity.getPackageName(), "系统未提供可用的服务详情页，保留无障碍总页", e);
+            }
+        });
+    }
+
+    private static ServiceInfo findSingleService(Activity activity, String caller) {
+        int uid = activity.getLaunchedFromUid();
+        if (uid < 0) return null;
+        AccessibilityManager manager = activity.getSystemService(AccessibilityManager.class);
+        if (manager == null) return null;
+        ServiceInfo match = null;
+        for (AccessibilityServiceInfo item : manager.getInstalledAccessibilityServiceList()) {
+            if (item.getResolveInfo() == null) continue;
+            ServiceInfo info = item.getResolveInfo().serviceInfo;
+            if (info == null || !caller.equals(info.packageName)) continue;
+            // 多服务应用留在系统列表供用户选择，拒绝跨用户或不匹配的组件。
+            if (match != null || info.applicationInfo == null || info.applicationInfo.uid != uid) return null;
+            match = info;
+        }
+        return match;
+    }
+
     @Override
     public void init() {
+        boolean systemDetails = Build.VERSION.SDK_INT >= 37 && isHyperOSVersion(4f);
         findAndHookMethod("com.android.settings.SettingsActivity", "onCreate", Bundle.class, new IMethodHook() {
             @Override
             public void after(HookParam param) {
@@ -123,7 +180,8 @@ public class QuickManagerAccessibilityPermission extends BaseHook {
                         return;
                     }
                     String action = intent.getAction();
-                    if (action != null && action.equals("android.settings.ACCESSIBILITY_SETTINGS")) {
+                    if (Settings.ACTION_ACCESSIBILITY_SETTINGS.equals(action)) {
+                        if (systemDetails && handleSystemDetails(activity, param.getArgs()[0] != null)) return;
                         // 获取打开此 Activity 的应用包名
                         String packageName = (String) getObjectField(intent, "mSenderPackageName");
                         if (packageName == null) {
