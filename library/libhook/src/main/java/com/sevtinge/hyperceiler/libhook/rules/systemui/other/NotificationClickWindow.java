@@ -29,6 +29,7 @@ import android.view.View;
 import com.sevtinge.hyperceiler.libhook.base.BaseHook;
 
 import java.lang.ref.WeakReference;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Map;
 import java.util.WeakHashMap;
@@ -60,8 +61,7 @@ public final class NotificationClickWindow extends BaseHook {
         Class<?> starter = findClassIfExists(BAR + "phone.StatusBarNotificationActivityStarter");
         Class<?> options = findClassIfExists(BAR + "phone.ActivityStarterUtilsKt");
         Class<?> animation = findClassIfExists("android.view.RemoteAnimationAdapter");
-        if (row == null || entry == null || adapter == null || starter == null
-            || options == null || animation == null) return;
+        if (Arrays.asList(row, entry, adapter, starter, options, animation).contains(null)) return;
 
         findAndChainMethod(adapter, "onEntryClicked", row, (XposedInterface.Hooker) chain -> {
             if (chain.getArg(0) instanceof View view) remember(view);
