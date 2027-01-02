@@ -15,11 +15,18 @@ internal data class BatteryDetailStyle(
     val fixedWidth: Int,
     val leftMargin: Int,
     val rightMargin: Int,
-    val verticalOffset: Int
+    val verticalOffset: Int,
+    val fixCurrentRatio: Boolean
 ) {
-    // 顺序和单位只改变文字，保留当前字体与布局。
+    // 顺序、单位和电流倍率只改变读数，保留当前字体与布局。
     fun needsLayout(previous: BatteryDetailStyle): Boolean =
-        copy(reverseOrder = previous.reverseOrder, hideUnit = previous.hideUnit) != previous
+        copy(
+            reverseOrder = previous.reverseOrder,
+            hideUnit = previous.hideUnit,
+            fixCurrentRatio = previous.fixCurrentRatio
+        ) != previous
+
+    fun currentMilliAmps(raw: Int): Int = -Math.round(raw / if (fixCurrentRatio) 1f else 1000f)
 
     companion object {
         private const val PREF_KEY_PREFIX = "prefs_key_"
@@ -27,7 +34,7 @@ internal data class BatteryDetailStyle(
         private val fields = setOf(
             "content", "hide_unit", "reverse_order", "single_row", "font_size_enable",
             "font_size", "spacing_margin", "bold", "align", "fixed_width",
-            "left_margin", "right_margin", "vertical_offset_v2"
+            "left_margin", "right_margin", "vertical_offset_v2", "fix_current_ratio"
         )
 
         fun observes(key: String?): Boolean {
@@ -53,7 +60,8 @@ internal data class BatteryDetailStyle(
             integer(PREFIX + "fixed_width", 10),
             integer(PREFIX + "left_margin", 0),
             integer(PREFIX + "right_margin", 0),
-            integer(PREFIX + "vertical_offset_v2", 40)
+            integer(PREFIX + "vertical_offset_v2", 40),
+            flag(PREFIX + "fix_current_ratio")
         )
 
         // 缺少的设置沿用 XML 默认值。类型或范围异常时保留上一份完整样式。

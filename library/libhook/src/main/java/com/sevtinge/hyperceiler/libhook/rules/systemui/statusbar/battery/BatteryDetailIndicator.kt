@@ -156,9 +156,6 @@ object BatteryDetailIndicator : BaseHook() {
     private var positive: Boolean = false
     @Volatile
     private var wattPositive: Boolean = false
-    private val fixCurrentRatio by lazy {
-        PrefsBridge.getBoolean("system_ui_statusbar_battery_detail_fix_current_ratio")
-    }
     private val inCharge by lazy {
         PrefsBridge.getBoolean("system_ui_statusbar_battery_detail_in_charge")
     }
@@ -1568,11 +1565,10 @@ object BatteryDetailIndicator : BaseHook() {
             return formatTemperature(tempC)
         }
 
-        private fun computeCurrent(props: Properties): Pair<String, Int> {
-            val currentRatio = if (fixCurrentRatio) 1f else 1000f
+        private fun computeCurrent(props: Properties, format: BatteryDetailStyle): Pair<String, Int> {
             val curProp = props.getProperty(PROP_POWER_SUPPLY_CURRENT_NOW)
             val curReadVal = if (!TextUtils.isEmpty(curProp)) curProp.toIntOrNull() ?: 0 else 0
-            val signedRawCurr = -1 * Math.round(curReadVal / currentRatio)
+            val signedRawCurr = format.currentMilliAmps(curReadVal)
             val displayCurr = if (positive) Math.abs(signedRawCurr) else signedRawCurr
             val currVal = if (Math.abs(displayCurr) > 999) {
                 String.format(Locale.getDefault(), "%.2f", displayCurr / 1000f)
@@ -1597,7 +1593,7 @@ object BatteryDetailIndicator : BaseHook() {
 
         fun buildBatteryInfoText(props: Properties, format: BatteryDetailStyle): String {
             val tempStr = computeTemperature(props) + if (format.hideUnit == 1 || format.hideUnit == 2) "" else UNIT_CELSIUS
-            val (currValue, rawCurr) = computeCurrent(props)
+            val (currValue, rawCurr) = computeCurrent(props, format)
             val preferred = if (Math.abs(rawCurr) > 999) UNIT_A else UNIT_MA
             val currStr = currValue + if (format.hideUnit == 1 || format.hideUnit == 3) "" else preferred
             val wattStr = computeWattage(props, rawCurr) + if (format.hideUnit == 1 || format.hideUnit == 3) "" else UNIT_WATT
