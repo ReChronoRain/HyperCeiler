@@ -39,7 +39,8 @@ internal class WeChatTranslationPolicy {
     fun check(packages: Set<*>?, original: () -> Boolean): Boolean {
         // 已核对的小爱版本只检查前台包是否在原集合中。每次重新校验该集合，
         // 仅当它仍是只含微信的原生只读集合时，才处理当前线程的手动请求。
-        if (!isManual() || packages == null || packages.javaClass != SINGLETON || WECHAT != packages.single()) {
+        if (!isManual() || packages == null) return original()
+        if (packages.javaClass != SINGLETON || WECHAT != packages.single()) {
             return original()
         }
         val blocked = original()
