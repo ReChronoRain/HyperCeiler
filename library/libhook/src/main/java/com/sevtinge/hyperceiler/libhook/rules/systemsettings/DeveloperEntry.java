@@ -30,6 +30,11 @@ public final class DeveloperEntry extends BaseHook {
         } catch (ReflectiveOperationException ignored) {
             return;
         }
+        hookCountdownRefresh(type);
+        hookDeveloperOptionOpen(type);
+    }
+
+    private static void hookCountdownRefresh(Class<?> type) {
         // 只修改由本模块关闭后的一次原厂七次计数。保留用户校验、设备管理限制和系统原有开启流程。
         findAndHookMethod(type, "refreshDevHitCountdown", new IMethodHook() {
             @Override
@@ -44,6 +49,9 @@ public final class DeveloperEntry extends BaseHook {
                 }
             }
         });
+    }
+
+    private static void hookDeveloperOptionOpen(Class<?> type) {
         findAndHookMethod(type, "openDevOption", new IMethodHook() {
             @Override
             public void after(HookParam param) {
