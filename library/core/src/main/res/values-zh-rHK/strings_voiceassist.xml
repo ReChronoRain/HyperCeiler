@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="voiceassist_wechat_screen_translation">超級小愛螢幕翻譯支援微信</string>
+    <string name="voiceassist_wechat_screen_translation_desc">僅限手動翻譯微信一般頁面。使用前請留意螢幕內容隱私。若同時開啟解除螢幕翻譯應用程式黑名單，後者優先。</string>
+    <string name="aiasst_force_translation">強制翻譯</string>
+    <string name="aiasst_force_translation_desc">解除對部分應用程式的翻譯限制，如微信等。</string>
+</resources>
