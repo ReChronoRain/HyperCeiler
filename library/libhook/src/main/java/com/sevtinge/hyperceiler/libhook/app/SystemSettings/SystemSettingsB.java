@@ -27,6 +27,7 @@ import com.sevtinge.hyperceiler.libhook.rules.systemsettings.AddGoogleListHeader
 import com.sevtinge.hyperceiler.libhook.rules.systemsettings.AllowManageAllNotifications;
 import com.sevtinge.hyperceiler.libhook.rules.systemsettings.AntiQues;
 import com.sevtinge.hyperceiler.libhook.rules.systemsettings.AppsFreezerEnable;
+import com.sevtinge.hyperceiler.libhook.rules.systemsettings.DeveloperEntry;
 import com.sevtinge.hyperceiler.libhook.rules.systemsettings.ControlCenterStyle;
 import com.sevtinge.hyperceiler.libhook.rules.systemsettings.EnableSpeedMode;
 import com.sevtinge.hyperceiler.libhook.rules.systemsettings.HyperCeilerSettings;
@@ -91,6 +92,7 @@ public class SystemSettingsB extends BaseLoad {
         initHook(new QuickManagerAccessibilityPermission(), PrefsBridge.getBoolean("system_settings_permission_accessibility"));
 
         // 开发者选项
+        initHook(new DeveloperEntry(), com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreHyperOSVersion(4f));
         initHook(new UsbModeChoose(), PrefsBridge.getStringAsInt("system_settings_usb_mode_choose", 0) != 0
             || PrefsBridge.getBoolean("system_settings_usb_mode"));
         initHook(new AppsFreezerEnable(), PrefsBridge.getBoolean("system_settings_apps_freezer"));

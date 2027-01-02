@@ -1072,6 +1072,10 @@
     <string name="system_settings_permission_accessibility">Direct accessibility service permissions</string>
     <string name="system_settings_permission_accessibility_whitelist">Auto-grant accessibility whitelist</string>
     <string name="system_settings_permission_accessibility_whitelist_desc">Automatically enable accessibility service and close Settings for selected apps</string>
+    <string name="system_settings_close_developer_entry">Close Developer options entry</string>
+    <string name="system_settings_developer_entry_summary">Tap OS version five times to reopen it. Turning this switch off leaves system settings unchanged.</string>
+    <string name="system_settings_developer_entry_unknown">Unable to read Developer options status</string>
+    <string name="system_settings_developer_entry_failed">Could not close the entry. Check root access for HyperCeiler.</string>
     <string name="system_settings_develop_title">Developer options</string>
     <string name="system_settings_apps_freezer">Force showing freeze cached apps</string>
     <string name="system_settings_apps_freezer_more">Once enabled, this feature can be found in Developer options, but its functionality isn\'t guaranteed.</string>

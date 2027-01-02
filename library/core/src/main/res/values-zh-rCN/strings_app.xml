@@ -1033,6 +1033,10 @@
     <string name="system_settings_permission_accessibility">无障碍服务权限直达</string>
     <string name="system_settings_permission_accessibility_whitelist">无障碍权限自动授予白名单</string>
     <string name="system_settings_permission_accessibility_whitelist_desc">名单内的应用请求无障碍权限时自动开启并关闭设置页面</string>
+    <string name="system_settings_close_developer_entry">关闭开发者选项入口</string>
+    <string name="system_settings_developer_entry_summary">开启后关闭入口。连续点击 5 次 OS 版本可重新开启，关闭此开关不改变系统设置。</string>
+    <string name="system_settings_developer_entry_unknown">无法读取开发者选项状态</string>
+    <string name="system_settings_developer_entry_failed">关闭失败，请检查模块的 Root 授权。</string>
     <string name="system_settings_develop_title">开发者选项</string>
     <string name="system_settings_apps_freezer">强制显示暂停执行已缓存的应用</string>
     <string name="system_settings_apps_freezer_more">开启后可在 \"开发者选项\" 中找到此功能，为强制显示，不保证可用</string>
