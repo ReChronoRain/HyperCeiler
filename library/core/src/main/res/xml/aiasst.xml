@@ -31,6 +31,13 @@
             android:key="prefs_key_aiasst_unlock_split_screen_translation"
             android:title="@string/aiasst_unlock_split_screen_translation" />
 
+        <!-- 两个设置页共用一份配置，升级后保留原值。此入口不启用全应用选项。 -->
+        <SwitchPreference
+            android:defaultValue="false"
+            android:key="prefs_key_voiceassist_wechat_screen_translation"
+            android:summary="@string/aiasst_force_translation_desc"
+            android:title="@string/aiasst_force_translation" />
+
     </PreferenceCategory>
 
 </PreferenceScreen>

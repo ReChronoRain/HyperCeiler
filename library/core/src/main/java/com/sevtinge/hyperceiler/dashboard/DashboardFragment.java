@@ -165,13 +165,17 @@ public class DashboardFragment extends SettingsPreferenceFragment {
                         DialogHelper.showRestartSystemDialog(activity);
                     } else {
                         // AppsTool 会按包前缀结束该应用的全部进程。
-                        DialogHelper.showRestartDialog(activity, mQuickRestartPackageName);
+                        showQuickRestartDialog(activity, mQuickRestartPackageName);
                     }
                     return true;
                 }
                 return false;
             }
         }, getViewLifecycleOwner());
+    }
+
+    protected void showQuickRestartDialog(@NonNull Activity activity, @NonNull String packageName) {
+        DialogHelper.showRestartDialog(activity, packageName);
     }
 
     private String getQuickRestartPackageName(Context context, @XmlRes int xmlResId) {
