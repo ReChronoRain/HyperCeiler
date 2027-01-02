@@ -185,6 +185,25 @@ inline constexpr uint32_t index[]={
 inline constexpr uint32_t inverse[]={
     0xcb0203e0u,0xfc400021u,0x9e620002u,0x1e610840u,0xd65f03c0u,
 };
+inline constexpr auto start_producer_args=insert_word(start_producer,13,0xf9400364u);
+// Once _RecentsTaskListState's field offset crosses imm9's +255 ceiling,
+// Dart expands LDUR into MOVZ x17, #off + register-offset LDR in both readers.
+inline constexpr auto extent_wide=widen_field_load(extent,10,0xb8716822u);
+inline constexpr auto padding_wide=widen_field_load(padding,29,0xb8716840u);
+// 8.01.03.1675 ScrollStart notification producer: the 1383 args variant (88 words) with
+// `sub x30,x30,#0` compiled as `movz x17,#imm; add x30,x30,x17` (one extra word) and the
+// B.cond at word 9 moved by one instruction. 89 words; the factory call and the three
+// decoded fields are shifted by one extra word (prod_arg=2 below).
+inline constexpr auto start_producer_1675=[] {
+    const auto args=insert_word(start_producer,13,0xf9400364u);
+    std::array<uint32_t,std::size(args)+1> out{};
+    for(size_t i=0;i<14;++i)out[i]=args[i];
+    out[9]=0x540009c0u;
+    out[14]=0xd2800011u; // movz x17, #imm
+    out[15]=0x8b11001eu; // add x30, x30, x17
+    for(size_t i=15;i<std::size(args);++i)out[i+1]=args[i];
+    return out;
+}();
 } // namespace shapes
 
 inline std::optional<Plan> resolve_legacy(const features::Code& code) {
@@ -262,6 +281,14 @@ inline std::optional<Plan> resolve_legacy(const features::Code& code) {
 // family only after proving its notification owner and both extent producers.
 inline std::optional<Plan> resolve_tracker_grid(const features::Code& code) {
     using namespace home_dynamic;
+    struct VariantMatch {
+        const features::Function* fn=nullptr;
+        bool v2=false;
+        bool v3=false; // 8.01.03.1675 producer: two extra words before the factory call
+        explicit operator bool()const{return fn!=nullptr;}
+        const features::Function* operator->()const{return fn;}
+        const features::Function& operator*()const{return *fn;}
+    };
     const auto unique=[&](const auto& shape)->const features::Function* {
         const features::Function* found=nullptr;
         for(const auto& f:code.functions())if(shapes::matches(f.words,shape)){
@@ -269,31 +296,59 @@ inline std::optional<Plan> resolve_tracker_grid(const features::Code& code) {
         }
         return found;
     };
-    const auto phone=unique(shapes::phone_tracker),pad=unique(shapes::pad_tracker);
-    const auto begin=unique(shapes::tracker_begin);
+    const auto unique_pair=[&](std::span<const uint32_t> v1,std::span<const uint32_t> v2)->VariantMatch {
+        VariantMatch out;
+        for(const auto& f:code.functions()){
+            const bool m1=shapes::matches(f.words,v1);
+            const bool m2=!m1&&shapes::matches(f.words,v2);
+            if(!m1&&!m2)continue;
+            if(out.fn)return {};
+            out={&f,m2};
+        }
+        return out;
+    };
+    const auto phone=unique_pair(shapes::phone_tracker,shapes::phone_tracker_args);
+    const auto pad=unique_pair(shapes::pad_tracker,shapes::pad_tracker_args);
+    const auto begin=unique_pair(shapes::tracker_begin,shapes::tracker_begin_args);
     // The absent start-time arm now loads zero rather than Dart's -1
-    // sentinel. Both bodies join the same original tracker cleanup path.
-    // Count matches across both variants so mixed-generation duplicates fail.
+    // sentinel. Count matches across all variants so mixed-generation duplicates fail.
     constexpr auto end_zero=[] {
         auto shape=std::to_array(shapes::tracker_end);
         shape[39]=0xd2800002u; // movz x2, #0 (require zero, not any immediate)
         return shape;
     }();
-    const features::Function* end=nullptr;
+    VariantMatch end;
     for(const auto& f:code.functions()) {
-        if(!shapes::matches(f.words,shapes::tracker_end)
-            &&!(f.words.size()==end_zero.size()&&f.words[39]==end_zero[39]
-                &&shapes::matches(f.words,end_zero)))continue;
-        if(end)return {};
-        end=&f;
+        const bool m_v1=shapes::matches(f.words,shapes::tracker_end)
+            ||(f.words.size()==end_zero.size()&&f.words[39]==end_zero[39]&&shapes::matches(f.words,end_zero));
+        const bool m_v2=!m_v1&&f.words.size()==std::size(shapes::tracker_end_args)
+            &&f.words[66]==0xd2800002u&&shapes::matches(f.words,shapes::tracker_end_args);
+        if(!m_v1&&!m_v2)continue;
+        if(end.fn)return {};
+        end={&f,m_v2};
     }
     const auto grid=unique(shapes::grid),item=unique(shapes::item),single=unique(shapes::single);
-    const auto producer=unique(shapes::start_producer);
+    // The producer has three generations: v1 (87 words), the args variant shared by
+    // 8.01.03.1383 (88 words) and the 8.01.03.1675 form (89 words). Count matches
+    // across all variants so mixed-generation duplicates fail.
+    VariantMatch producer;
+    for(const auto& f:code.functions()){
+        const bool m1=shapes::matches(f.words,shapes::start_producer);
+        const bool m2=!m1&&shapes::matches(f.words,shapes::start_producer_args);
+        const bool m3=!m1&&!m2&&shapes::matches(f.words,shapes::start_producer_1675);
+        if(!m1&&!m2&&!m3)continue;
+        if(producer.fn)return {};
+        producer={&f,m2,m3};
+    }
     if(!phone||!pad||!begin||!end||!grid||!item||!single||!producer)return {};
+    if(phone.v2!=end.v2||pad.v2!=end.v2)return {};
+    const size_t end_arg=end.v2?1:0;
+    const size_t end_prologue=end.v2?15:0;
+    const size_t prod_arg=producer.v3?2:(producer.v2?1:0);
     const auto call=[](const features::Function& f,size_t i){uint32_t to=0;
         return target(f.words[i],f.va+uint32_t(i*4),to)?to:0;};
-    if(call(*phone,34)!=begin->va||call(*phone,41)!=end->va
-        ||call(*pad,31)!=begin->va||call(*pad,38)!=end->va
+    if(call(*phone,34)!=begin->va||call(*phone,41+end_arg)!=end->va
+        ||call(*pad,31)!=begin->va||call(*pad,38+end_arg)!=end->va
         ||call(*item,25)!=grid->va||call(*item,17)!=single->va)return {};
     // Both dispatchers pass the very same original pooled tracker to begin/end.
     const auto& b=phone->words;const auto& a=pad->words;
@@ -301,8 +356,8 @@ inline std::optional<Plan> resolve_tracker_grid(const features::Code& code) {
     for(auto at:{29u,36u})if(a[at]!=b[32]||a[at+1]!=b[33])return {};
     // The tracker methods read the same lazy singleton and initializer; their
     // original scenario-state checks and all managed calls remain in place.
-    for(auto i:{5u,6u,10u,11u})if(begin->words[i]!=end->words[i])return {};
-    if(!call(*begin,12)||call(*begin,12)!=call(*end,12))return {};
+    for(auto i:{5u,6u,10u,11u})if(begin->words[i]!=end->words[i+end_prologue])return {};
+    if(!call(*begin,12)||call(*begin,12)!=call(*end,12+end_prologue))return {};
     const auto classes=[](const Body& words){std::vector<uint32_t> ids;
         for(size_t i=0;i+2<words.size();++i)if(movz(words[i],17)
             &&(words[i+1]&0xfffffc1fu)==0xeb11001fu
@@ -315,21 +370,21 @@ inline std::optional<Plan> resolve_tracker_grid(const features::Code& code) {
     p.sites={phone->va,pad->va,0,0,grid->va,0,0};
     p.begin=begin->va;p.end=end->va;p.item=item->va;p.single=single->va;
     p.start_cid=ids[0];p.end_cid=ids[1];p.update_cid=ids[2];
-    p.depth=imm9(b[5]);p.metrics=imm9(b[48]);p.pixels=imm9(b[50]);p.payload=imm9(b[62]);
+    p.depth=imm9(b[5]);p.metrics=imm9(b[48+end_arg]);p.pixels=imm9(b[50+end_arg]);p.payload=imm9(b[62+end_arg]);
     if(p.depth!=imm9(a[5])||!field(p.depth)||!field(p.metrics)||!field(p.pixels)||!field(p.payload))return {};
-    p.start_producer=producer->va;p.start_factory=call(*producer,39);
+    p.start_producer=producer->va;p.start_factory=call(*producer,39+prod_arg);
     Body factory;uint32_t start_tag=0;
-    if(!p.start_factory||p.start_factory!=call(*producer,71)||!code.prefix(p.start_factory,3,factory)
+    if(!p.start_factory||p.start_factory!=call(*producer,71+prod_arg)||!code.prefix(p.start_factory,3,factory)
         ||!tag(factory,start_tag)||(factory[2]&0xfc000000u)!=0x14000000u
         ||(start_tag>>12)!=p.start_cid)return {};
-    p.drag_details=imm9(producer->words[74]);
+    p.drag_details=imm9(producer->words[74+prod_arg]);
     const uint32_t notification_size=((start_tag>>8)&15)*16;
     if(!field(p.drag_details)||p.drag_details==p.metrics||p.drag_details==p.depth
-        ||uint32_t(p.drag_details+5)>notification_size||p.metrics!=imm9(producer->words[76])
-        ||p.depth!=imm9(producer->words[79]))return {};
-    const uint32_t double_tag=zimm(b[72])|(zimm(b[73])<<16);
-    if(!double_tag||double_tag!=(zimm(b[82])|(zimm(b[83])<<16))||((double_tag>>8)&15)!=1
-        ||p.payload+9>16||p.payload!=imm9(b[75])||p.payload!=imm9(b[85]))return {};
+        ||uint32_t(p.drag_details+5)>notification_size||p.metrics!=imm9(producer->words[76+prod_arg])
+        ||p.depth!=imm9(producer->words[79+prod_arg]))return {};
+    const uint32_t double_tag=zimm(b[72+end_arg])|(zimm(b[73+end_arg])<<16);
+    if(!double_tag||double_tag!=(zimm(b[82+end_arg])|(zimm(b[83+end_arg])<<16))||((double_tag>>8)&15)!=1
+        ||p.payload+9>16||p.payload!=imm9(b[75+end_arg])||p.payload!=imm9(b[85+end_arg]))return {};
     p.double_cid=double_tag>>12;
     p.axis=imm9(grid->words[4]);p.horizontal_pool=uoff(grid->words[13]);p.spacing=imm9(grid->words[43]);
     if(!field(p.axis)||!field(p.spacing)||!p.horizontal_pool||p.spacing!=imm9(grid->words[32])
@@ -338,22 +393,30 @@ inline std::optional<Plan> resolve_tracker_grid(const features::Code& code) {
     // UPDATE notifications, although the original body only handles start/end.
     // Both layouts now use one feedback session and their actual rendered
     // extent producer publishes into that same lane. Grid lanes stay separate.
-    const auto list=unique(shapes::shared_list_tracker),extent=unique(shapes::extent);
-    const auto padding=unique(shapes::padding),index=unique(shapes::index),inverse=unique(shapes::inverse);
-    if(list&&extent&&padding&&index&&inverse&&classes(list->words)==std::vector<uint32_t>{ids[0],ids[1]}
-        &&call(*list,11)==begin->va&&call(*list,18)==end->va&&call(*extent,27)==padding->va
-        &&list->words[9]==b[32]&&list->words[10]==b[33]
-        &&list->words[16]==b[32]&&list->words[17]==b[33]
-        &&field(imm9(index->words[4]))&&imm9(index->words[4])==imm9(inverse->words[1])) {
-        unsigned callers=0;bool linked=true;
-        for(const auto& f:code.functions()){
-            unsigned edges=0;for(size_t i=0;i<f.words.size();++i)edges+=call(f,i)==index->va;
-            if(edges){if(edges!=2||!frame_size(f.words)){linked=false;break;}++callers;}
-        }
-        if(linked&&callers==1){
-            p.shared_list=true;p.site_mask|=(1u<<2)|(1u<<5)|(1u<<6);
-            p.sites[2]=list->va;p.sites[5]=extent->va+31*4;p.sites[6]=index->va;
-            p.padding=padding->va;p.inverse=inverse->va;p.stack_extent=imm9(index->words[4]);
+    const auto list=unique_pair(shapes::shared_list_tracker,shapes::shared_list_tracker_args);
+    const auto extent=unique_pair(shapes::extent,shapes::extent_wide);
+    const auto padding=unique_pair(shapes::padding,shapes::padding_wide);
+    const auto index=unique(shapes::index),inverse=unique(shapes::inverse);
+    if(list&&extent&&padding&&index&&inverse&&list.v2==end.v2&&extent.v2==padding.v2) {
+        const size_t wide=extent.v2?1:0;
+        const int32_t extent_field=extent.v2?int32_t(zimm(extent->words[10])):imm9(extent->words[10]);
+        const int32_t padding_field=padding.v2?int32_t(zimm(padding->words[29])):imm9(padding->words[29]);
+        const bool same_field=field(extent_field)&&extent_field==padding_field&&(!extent.v2||extent_field>255);
+        if(same_field&&classes(list->words)==std::vector<uint32_t>{ids[0],ids[1]}
+            &&call(*list,11)==begin->va&&call(*list,18+end_arg)==end->va&&call(*extent,27+wide)==padding->va
+            &&list->words[9]==b[32]&&list->words[10]==b[33]
+            &&list->words[16]==b[32]&&list->words[17]==b[33]
+            &&field(imm9(index->words[4]))&&imm9(index->words[4])==imm9(inverse->words[1])) {
+            unsigned callers=0;bool linked=true;
+            for(const auto& f:code.functions()){
+                unsigned edges=0;for(size_t i=0;i<f.words.size();++i)edges+=call(f,i)==index->va;
+                if(edges){if(edges!=2||!frame_size(f.words)){linked=false;break;}++callers;}
+            }
+            if(linked&&callers==1){
+                p.shared_list=true;p.site_mask|=(1u<<2)|(1u<<5)|(1u<<6);
+                p.sites[2]=list->va;p.sites[5]=extent->va+uint32_t((31+wide)*4);p.sites[6]=index->va;
+                p.padding=padding->va;p.inverse=inverse->va;p.stack_extent=imm9(index->words[4]);
+            }
         }
     }
     return p;
