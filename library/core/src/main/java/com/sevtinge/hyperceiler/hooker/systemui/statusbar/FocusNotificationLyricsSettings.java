@@ -19,6 +19,7 @@
 package com.sevtinge.hyperceiler.hooker.systemui.statusbar;
 
 import static com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.Miui.isPad;
+import static com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isHyperOSVersion;
 import static com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreAndroidVersion;
 
 import androidx.preference.SwitchPreference;
@@ -27,8 +28,6 @@ import com.sevtinge.hyperceiler.core.R;
 import com.sevtinge.hyperceiler.dashboard.DashboardFragment;
 
 public class FocusNotificationLyricsSettings extends DashboardFragment {
-    SwitchPreference mHideClock;
-
     @Override
     public int getPreferenceScreenResId() {
         return R.xml.system_ui_status_bar_music;
@@ -36,10 +35,22 @@ public class FocusNotificationLyricsSettings extends DashboardFragment {
 
     @Override
     public void initPrefs() {
-        mHideClock = findPreference("prefs_key_system_ui_statusbar_music_hide_clock");
+        boolean tablet = isPad();
+        if (!tablet && !isMoreAndroidVersion(36)) return;
 
-        if (isPad() || isMoreAndroidVersion(36)) {
-            setFuncHint(mHideClock, 1);
+        SwitchPreference hideClock = findPreference("prefs_key_system_ui_statusbar_music_hide_clock");
+        if (!tablet && isHyperOSVersion(4f)) {
+            // OS4 手机没有注册时钟切换接收器。子项随父项隐藏，旧配置仍可能单独为开启。
+            SwitchPreference clickClock = findPreference("prefs_key_system_ui_statusbar_music_click_clock");
+            if (clickClock != null && clickClock.isChecked()) clickClock.setChecked(false);
+            if (hideClock != null && hideClock.isChecked()) hideClock.setChecked(false);
+        } else {
+            if (hideClock != null) setFuncHint(hideClock, 1);
+            return;
+        }
+        if (hideClock != null) {
+            hideClock.setEnabled(false);
+            hideClock.setSummary(R.string.unsupported_system_func);
         }
     }
 }

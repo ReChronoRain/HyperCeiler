@@ -51,6 +51,9 @@ import com.sevtinge.hyperceiler.common.utils.PrefsBridge
 import com.sevtinge.hyperceiler.common.utils.api.ProjectApi
 import com.sevtinge.hyperceiler.libhook.R
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
+import com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.Miui.isPad
+import com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isHyperOSVersion
+import com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreAndroidVersion
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.tool.AppsTool
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.tool.getIdByName
 import io.github.lingqiqi5211.ezhooktool.xposed.EzXposed
@@ -90,7 +93,9 @@ abstract class MusicBaseHook : BaseHook() {
         PrefsBridge.getBoolean("system_ui_statusbar_music_show_app")
     }
     private val isClickClock by lazy {
-        PrefsBridge.getBoolean("system_ui_statusbar_music_click_clock")
+        // 升级后尚未进入设置页时，避免把歌词点击分发给未注册的时钟接收器。
+        PrefsBridge.getBoolean("system_ui_statusbar_music_click_clock") &&
+            !(isMoreAndroidVersion(36) && isHyperOSVersion(4f) && !isPad())
     }
 
     private val circlePaint by lazy {
