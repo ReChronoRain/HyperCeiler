@@ -19,6 +19,7 @@
 package com.sevtinge.hyperceiler.libhook.rules.systemframework.others;
 
 import static com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreAndroidVersion;
+import static com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreHyperOSVersion;
 import static com.sevtinge.hyperceiler.libhook.base.BaseHook.findAndHookConstructor;
 import static com.sevtinge.hyperceiler.libhook.base.BaseHook.setBooleanField;
 
@@ -39,6 +40,12 @@ public class ThermalBrightness extends BaseHook {
 
     @Override
     public void init() {
+        // 澎湃 OS 4 的空闲调暗有独立入口。未识别时保持原状，避免改动温控。
+        if (isMoreHyperOSVersion(4f)) {
+            ScreenIdleDimOS4.install();
+            return;
+        }
+
         try {
             findClass(displayPowerControllerImpl);
             findAndHookConstructor(displayPowerControllerImpl,
