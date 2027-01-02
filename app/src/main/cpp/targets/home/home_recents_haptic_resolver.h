@@ -190,6 +190,20 @@ inline constexpr auto start_producer_args=insert_word(start_producer,13,0xf94003
 // Dart expands LDUR into MOVZ x17, #off + register-offset LDR in both readers.
 inline constexpr auto extent_wide=widen_field_load(extent,10,0xb8716822u);
 inline constexpr auto padding_wide=widen_field_load(padding,29,0xb8716840u);
+// 8.01.03.1675 ScrollStart notification producer: the 1383 args variant (88 words) with
+// `sub x30,x30,#0` compiled as `movz x17,#imm; add x30,x30,x17` (one extra word) and the
+// B.cond at word 9 moved by one instruction. 89 words; the factory call and the three
+// decoded fields are shifted by one extra word (prod_arg=2 below).
+inline constexpr auto start_producer_1675=[] {
+    const auto args=insert_word(start_producer,13,0xf9400364u);
+    std::array<uint32_t,std::size(args)+1> out{};
+    for(size_t i=0;i<14;++i)out[i]=args[i];
+    out[9]=0x540009c0u;
+    out[14]=0xd2800011u; // movz x17, #imm
+    out[15]=0x8b11001eu; // add x30, x30, x17
+    for(size_t i=15;i<std::size(args);++i)out[i+1]=args[i];
+    return out;
+}();
 } // namespace shapes
 
 inline std::optional<Plan> resolve_legacy(const features::Code& code) {
@@ -270,6 +284,7 @@ inline std::optional<Plan> resolve_tracker_grid(const features::Code& code) {
     struct VariantMatch {
         const features::Function* fn=nullptr;
         bool v2=false;
+        bool v3=false; // 8.01.03.1675 producer: two extra words before the factory call
         explicit operator bool()const{return fn!=nullptr;}
         const features::Function* operator->()const{return fn;}
         const features::Function& operator*()const{return *fn;}
@@ -313,12 +328,23 @@ inline std::optional<Plan> resolve_tracker_grid(const features::Code& code) {
         end={&f,m_v2};
     }
     const auto grid=unique(shapes::grid),item=unique(shapes::item),single=unique(shapes::single);
-    const auto producer=unique_pair(shapes::start_producer,shapes::start_producer_args);
+    // The producer has three generations: v1 (87 words), the args variant shared by
+    // 8.01.03.1383 (88 words) and the 8.01.03.1675 form (89 words). Count matches
+    // across all variants so mixed-generation duplicates fail.
+    VariantMatch producer;
+    for(const auto& f:code.functions()){
+        const bool m1=shapes::matches(f.words,shapes::start_producer);
+        const bool m2=!m1&&shapes::matches(f.words,shapes::start_producer_args);
+        const bool m3=!m1&&!m2&&shapes::matches(f.words,shapes::start_producer_1675);
+        if(!m1&&!m2&&!m3)continue;
+        if(producer.fn)return {};
+        producer={&f,m2,m3};
+    }
     if(!phone||!pad||!begin||!end||!grid||!item||!single||!producer)return {};
     if(phone.v2!=end.v2||pad.v2!=end.v2)return {};
     const size_t end_arg=end.v2?1:0;
     const size_t end_prologue=end.v2?15:0;
-    const size_t prod_arg=producer.v2?1:0;
+    const size_t prod_arg=producer.v3?2:(producer.v2?1:0);
     const auto call=[](const features::Function& f,size_t i){uint32_t to=0;
         return target(f.words[i],f.va+uint32_t(i*4),to)?to:0;};
     if(call(*phone,34)!=begin->va||call(*phone,41+end_arg)!=end->va
